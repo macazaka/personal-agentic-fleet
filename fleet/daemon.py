@@ -64,6 +64,16 @@ class FleetDaemon:
         self.last_memory_trim_time = time.time()
         self.memory_trim_interval_sec = 900  # 15 minutes
         self._pulse_deferrals: Dict[str, int] = {}
+        # Observability Brain: low-overhead metric harvest, idle causal correlation & overnight self-upgrade
+        self.last_obs_harvest_time = time.time()
+        self.obs_harvest_interval_sec = 300  # 5 minutes
+        self.last_obs_causal_time = time.time()
+        self.obs_causal_interval_sec = 1800  # 30 minutes (idle-only)
+        self.last_obs_overnight_date = ""
+        self.last_obs_digest_date = ""
+        # Local SSD -> External Mirror Drive WAL Sync (Every 5 minutes when DB_MIRROR_PATH is configured)
+        self.last_db_mirror_sync_time = time.time()
+        self.db_mirror_sync_interval_sec = 300  # 5 minutes
 
     def _get_db(self) -> FleetDatabase:
         """Returns the shared FleetDatabase instance without redundant constructor/migration overhead."""
@@ -359,6 +369,69 @@ class FleetDaemon:
         if (now_ts - getattr(self, "last_memory_trim_time", 0.0)) >= getattr(self, "memory_trim_interval_sec", 900):
             self._trim_idle_working_set()
             self.last_memory_trim_time = now_ts
+
+        # 12b. Periodic Local SSD -> External Mirror Drive SQLite WAL Sync (Every 5 mins when configured)
+        if (now_ts - getattr(self, "last_db_mirror_sync_time", 0.0)) >= getattr(self, "db_mirror_sync_interval_sec", 300):
+            try:
+                from fleet.config import DB_MIRROR_PATH
+                from fleet.core.db.base import is_test_environment
+                if DB_MIRROR_PATH is not None and not is_test_environment():
+                    from fleet.core.db.backup import sync_database_to_mirror
+                    sync_res = sync_database_to_mirror(checkpoint_mode="PASSIVE", sync_wal_snapshot=True)
+                    if sync_res.get("status") == "synced":
+                        logger.info(
+                            "[FleetDaemon] Mirrored SSD SQLite DB + WAL -> %s (%s bytes, %sms)",
+                            sync_res.get("mirror"),
+                            sync_res.get("size_bytes"),
+                            sync_res.get("duration_ms"),
+                        )
+            except Exception as e:
+                logger.debug("DB mirror sync daemon note: %s", e)
+            self.last_db_mirror_sync_time = now_ts
+
+        # 13. Observability Brain: Low-Overhead Ring-Buffer Harvest & Batched DB Flush (Every 5 mins)
+        if (now_ts - getattr(self, "last_obs_harvest_time", 0.0)) >= getattr(self, "obs_harvest_interval_sec", 300):
+            try:
+                from fleet.core.observability_brain import observability_brain
+                observability_brain.harvest_live_telemetry_snapshot(db=self._get_db())
+                self.last_obs_harvest_time = now_ts
+            except Exception as e:
+                logger.debug("Observability harvest note: %s", e)
+
+        # 14. Observability Brain: Idle-Only 5-Gate Causal Correlation Sweep (Every 30 mins when idle)
+        if (now_ts - getattr(self, "last_obs_causal_time", 0.0)) >= getattr(self, "obs_causal_interval_sec", 1800):
+            if not self._should_defer_heavy_pulse("observability_causal_sweep"):
+                try:
+                    from fleet.core.observability_brain import observability_brain
+                    observability_brain.run_causal_analysis(db=self._get_db(), force=False)
+                    self.last_obs_causal_time = now_ts
+                except Exception as e:
+                    logger.debug("Observability causal sweep note: %s", e)
+
+        # 15. Observability Brain: Overnight Sleep-Window Auto-Upgrade (L1-L3) & Daily Digest Refresh
+        try:
+            from fleet.core.observability_brain import observability_brain
+            db_obs = self._get_db()
+            if (
+                observability_brain.is_in_night_sleep_window(now, db=db_obs)
+                and getattr(self, "last_obs_overnight_date", "") != today_date
+                and not self._should_defer_heavy_pulse("observability_overnight_upgrade")
+            ):
+                upg = observability_brain.run_overnight_auto_upgrade(db=db_obs, now=now, force=False, dry_run=False)
+                if upg.get("status") == "OVERNIGHT_UPGRADE_COMPLETE":
+                    self.last_obs_overnight_date = today_date
+                    self.last_obs_digest_date = today_date
+                    print(
+                        f"[{now.strftime('%H:%M:%S')}] Observability Overnight Upgrade complete "
+                        f"({upg.get('applied_count', 0)} L1-L3 upgraded, {upg.get('escalated_l4_count', 0)} L4 pending owner)."
+                    )
+            elif getattr(self, "last_obs_digest_date", "") != today_date and now.hour >= int(
+                observability_brain.get_config(db_obs).get("daily_refresh_hour", 6)
+            ):
+                observability_brain.refresh_daily_observability_digest(db=db_obs, force=True, now=now)
+                self.last_obs_digest_date = today_date
+        except Exception as e:
+            logger.debug("Observability overnight/daily pulse note: %s", e)
 
     def run_scheduled_log_scan_and_heal(self, now: Optional[datetime] = None):
         """Proactively scans logs, ring buffer and crash dumps, executing autonomous improvements."""

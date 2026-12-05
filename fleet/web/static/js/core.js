@@ -79,12 +79,14 @@
       const tabTriDevice = document.getElementById('tabBtnTriDevice');
       const tabBacklog = document.getElementById('tabBtnBacklog');
       const tabOptimizer = document.getElementById('tabBtnOptimizer');
+      const tabObservability = document.getElementById('tabBtnObservability');
       const viewOverview = document.getElementById('viewOverview');
       const viewAg = document.getElementById('viewAntigravity');
       const viewHealth = document.getElementById('viewHealth');
       const viewTriDevice = document.getElementById('viewTriDevice');
       const viewBacklog = document.getElementById('viewBacklog');
       const viewOptimizer = document.getElementById('viewOptimizer');
+      const viewObservability = document.getElementById('viewObservability');
       const viewStage = document.getElementById('viewActiveAgentStage');
 
       // Reset tabs
@@ -98,6 +100,7 @@
       if (viewTriDevice) viewTriDevice.style.display = 'none';
       if (viewBacklog) viewBacklog.style.display = 'none';
       if (viewOptimizer) viewOptimizer.style.display = 'none';
+      if (viewObservability) viewObservability.style.display = 'none';
       if (viewStage) viewStage.style.display = 'none';
 
       if (agInterval && tab !== 'antigravity' && !window.isAgRightDocked) {
@@ -150,6 +153,10 @@
         if (tabOptimizer) tabOptimizer.classList.add('active');
         if (viewOptimizer) viewOptimizer.style.display = 'flex';
         fetchOptimizerDiagnostics();
+      } else if (tab === 'observability') {
+        if (tabObservability) tabObservability.classList.add('active');
+        if (viewObservability) viewObservability.style.display = 'flex';
+        if (typeof fetchObservabilityDashboard === 'function') fetchObservabilityDashboard(false);
       }
       if (typeof FleetNavigator !== 'undefined' && typeof FleetNavigator.syncActiveTabUI === 'function') {
         FleetNavigator.syncActiveTabUI(tab);

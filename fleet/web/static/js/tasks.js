@@ -4,10 +4,12 @@
     window._activeTaskAgentFilter = 'ALL';
     window._editingTaskId = '';
     window._editingTaskDrafts = {};
+    window._notesTaskId = '';
+    window._notesTaskDrafts = {};
     window._maskSensitiveTaskData = localStorage.getItem('afcc_mask_sensitive_tasks') !== 'false';
 
     function isTaskEditingActive() {
-      if (window._editingTaskId) return true;
+      if (window._editingTaskId || window._notesTaskId) return true;
       const list = document.getElementById('taskList');
       const active = document.activeElement;
       if (list && active && typeof list.contains === 'function' && list.contains(active)) {
@@ -27,7 +29,8 @@
       const prioEl = document.getElementById(`editTaskPrio_${key}`);
       const srcEl = document.getElementById(`editTaskSource_${key}`);
       const descEl = document.getElementById(`editTaskDesc_${key}`);
-      if (!titleEl && !dueEl && !prioEl && !srcEl && !descEl) return;
+      const notesEl = document.getElementById(`editTaskNotes_${key}`);
+      if (!titleEl && !dueEl && !prioEl && !srcEl && !descEl && !notesEl) return;
       window._editingTaskDrafts = window._editingTaskDrafts || {};
       const prev = window._editingTaskDrafts[key] || {};
       window._editingTaskDrafts[key] = {
@@ -35,8 +38,18 @@
         due_date: dueEl ? dueEl.value : (prev.due_date !== undefined ? prev.due_date : ''),
         priority: prioEl ? prioEl.value : (prev.priority || 'P2'),
         source: srcEl ? srcEl.value : (prev.source || 'Monthly'),
-        description: descEl ? descEl.value : (prev.description !== undefined ? prev.description : '')
+        description: descEl ? descEl.value : (prev.description !== undefined ? prev.description : ''),
+        notes: notesEl ? notesEl.value : (prev.notes !== undefined ? prev.notes : '')
       };
+    }
+
+    function captureTaskNotesDraft(taskDomKey) {
+      const key = String(taskDomKey || window._notesTaskId || '');
+      if (!key) return;
+      const notesEl = document.getElementById(`quickTaskNotes_${key}`);
+      if (!notesEl) return;
+      window._notesTaskDrafts = window._notesTaskDrafts || {};
+      window._notesTaskDrafts[key] = notesEl.value;
     }
 
     function maskSensitiveTaskText(text) {
@@ -151,6 +164,37 @@
       };
     }
 
+    function _formatCycleKeyLabel(cycleKey) {
+      const ck = String(cycleKey || '').trim();
+      const m = ck.match(/^(\d{4})-(\d{2})$/);
+      if (m) {
+        const y = parseInt(m[1], 10);
+        const mi = parseInt(m[2], 10) - 1;
+        if (mi >= 0 && mi < 12) return `${_MONTH_SHORT[mi]} ${y}`;
+      }
+      return ck;
+    }
+
+    function _buildRecurringHistoryMeta(t) {
+      const lastCycle = t && t.last_completed_cycle ? String(t.last_completed_cycle).trim() : '';
+      const lastAtParts = t && t.last_completed_at ? _formatIsoDateParts(t.last_completed_at) : null;
+      const recent = Array.isArray(t && t.recent_completed_cycles) ? t.recent_completed_cycles : [];
+      if (!lastCycle) {
+        return { historyLabel: '', historyTooltip: '' };
+      }
+      const cycleLbl = _formatCycleKeyLabel(lastCycle);
+      const dateSuffix = lastAtParts ? ` (${lastAtParts.formattedDate})` : '';
+      const historyLabel = `🕘 Last Done: ${cycleLbl}${dateSuffix}`;
+      const historyLines = recent.map(item => {
+        const p = _formatIsoDateParts(item.completed_at);
+        return `${_formatCycleKeyLabel(item.cycle_key)}${p ? ` on ${p.formattedDate}` : ''}`;
+      });
+      const historyTooltip = historyLines.length > 0
+        ? `Recurring completion history (${t.completed_cycles_count || historyLines.length}): ${historyLines.join(' • ')}`
+        : historyLabel;
+      return { historyLabel, historyTooltip };
+    }
+
     function resolveTaskTemporalMeta(t) {
       const cyc = _getCurrentCycleParts();
       const srcLower = String(t.source || t.assigned_agent || 'Manual').toLowerCase();
@@ -168,6 +212,8 @@
       };
       const updatedParts = _formatIsoDateParts(t.updated_at || t.created_at) || createdParts;
       const isDone = t.status === 'completed';
+      const isSkipped = t.status === 'skipped';
+      const histMeta = _buildRecurringHistoryMeta(t);
 
       if (srcLower === 'monthly') {
         let dueText = rawDue;
@@ -182,12 +228,17 @@
             dueText = `By ${cyc.endOfMonthDate} (1st–${cyc.endOfMonthDate})`;
           }
         }
+        const donePeriodLabel = t.cycle_key ? _formatCycleKeyLabel(t.cycle_key) : updatedParts.shortMonthYear;
         return {
           periodLabel: `🗓️ Month: ${cyc.fullMonthYear}`,
           dueLabel: `📌 Due Date: ${dueText}`,
           statusLabel: isDone
-            ? `✓ Completed for ${cyc.shortMonthYear} (${updatedParts.formattedDate})`
-            : `⏳ Pending for ${cyc.shortMonthYear}`
+            ? `✓ Completed for ${donePeriodLabel} (${updatedParts.formattedDate})`
+            : (isSkipped
+              ? `⏭️ Skipped for ${donePeriodLabel}`
+              : `⏳ Pending for ${cyc.shortMonthYear}`),
+          historyLabel: histMeta.historyLabel,
+          historyTooltip: histMeta.historyTooltip
         };
       }
 
@@ -200,12 +251,17 @@
             dueText = `Annual ${cyc.year} Cycle (Jan–Dec ${cyc.year})`;
           }
         }
+        const doneYearLabel = t.cycle_key || String(updatedParts.year || cyc.year);
         return {
           periodLabel: `🗓️ Year: ${cyc.year} (FY ${cyc.year}–${cyc.nextYearShort})`,
           dueLabel: `📌 Due Date: ${dueText}`,
           statusLabel: isDone
-            ? `✓ Completed for ${cyc.year} (${updatedParts.formattedDate})`
-            : `⏳ Pending for Year ${cyc.year}–${cyc.nextYearShort}`
+            ? `✓ Completed for ${doneYearLabel} (${updatedParts.formattedDate})`
+            : (isSkipped
+              ? `⏭️ Skipped for ${doneYearLabel}`
+              : `⏳ Pending for Year ${cyc.year}–${cyc.nextYearShort}`),
+          historyLabel: histMeta.historyLabel,
+          historyTooltip: histMeta.historyTooltip
         };
       }
 
@@ -218,7 +274,9 @@
         dueLabel: `📌 Target Date: ${dueText}`,
         statusLabel: isDone
           ? `✓ Completed (${updatedParts.formattedDate})`
-          : `⏳ Pending (${createdParts.formattedDate})`
+          : (isSkipped ? `⏭️ Skipped (${updatedParts.formattedDate})` : `⏳ Pending (${createdParts.formattedDate})`),
+        historyLabel: '',
+        historyTooltip: ''
       };
     }
 
@@ -231,15 +289,16 @@
         ? tasks
         : tasks.filter(t => String(t.agent_id || 'overview') === agentFilter);
 
+      const isOpenTask = (t) => t.status !== 'completed' && t.status !== 'skipped';
       const allCount = scopedTasks.length;
       const dailyTasks = scopedTasks.filter(t => _getTaskCadence(t).toLowerCase() === 'daily');
-      const dailyPending = dailyTasks.filter(t => t.status !== 'completed').length;
+      const dailyPending = dailyTasks.filter(isOpenTask).length;
       const monthlyTasks = scopedTasks.filter(t => _getTaskCadence(t).toLowerCase() === 'monthly');
-      const monthlyPending = monthlyTasks.filter(t => t.status !== 'completed').length;
+      const monthlyPending = monthlyTasks.filter(isOpenTask).length;
       const yearlyTasks = scopedTasks.filter(t => _getTaskCadence(t).toLowerCase() === 'yearly');
-      const yearlyPending = yearlyTasks.filter(t => t.status !== 'completed').length;
-      const pendingCount = scopedTasks.filter(t => t.status !== 'completed').length;
-      const completedCount = scopedTasks.filter(t => t.status === 'completed').length;
+      const yearlyPending = yearlyTasks.filter(isOpenTask).length;
+      const pendingCount = scopedTasks.filter(isOpenTask).length;
+      const completedCount = scopedTasks.filter(t => t.status === 'completed' || t.status === 'skipped').length;
 
       const labels = {
         'ALL': `All (${allCount} • ${pendingCount} Pending)`,
@@ -291,6 +350,11 @@
       let activeSelEnd = null;
       if (window._editingTaskId) {
         captureEditTaskDraft(window._editingTaskId);
+      }
+      if (window._notesTaskId) {
+        captureTaskNotesDraft(window._notesTaskId);
+      }
+      if (window._editingTaskId || window._notesTaskId) {
         const activeEl = document.activeElement;
         if (activeEl && typeof list.contains === 'function' && list.contains(activeEl) && activeEl.id) {
           activeInputId = activeEl.id;
@@ -310,14 +374,14 @@
       const tasks = allTasks.filter(t => {
         if (agentFilter !== 'ALL' && String(t.agent_id || 'overview') !== agentFilter) return false;
         if (filter === 'ALL') return true;
-        if (filter === 'PENDING') return t.status !== 'completed';
-        if (filter === 'COMPLETED') return t.status === 'completed';
+        if (filter === 'PENDING') return t.status !== 'completed' && t.status !== 'skipped';
+        if (filter === 'COMPLETED') return t.status === 'completed' || t.status === 'skipped';
         return _getTaskCadence(t).toLowerCase() === String(filter).toLowerCase();
       });
 
       const counterEl = document.getElementById('taskCounter');
       if (counterEl) {
-        const pendingShown = tasks.filter(t => t.status !== 'completed').length;
+        const pendingShown = tasks.filter(t => t.status !== 'completed' && t.status !== 'skipped').length;
         counterEl.innerText = (filter === 'ALL' && agentFilter === 'ALL')
           ? `${allTasks.length} Total (${pendingShown} Pending)`
           : `${tasks.length} / ${allTasks.length} Shown (${pendingShown} Pending)`;
@@ -328,8 +392,10 @@
         return;
       }
 
+      const cycNow = _getCurrentCycleParts();
       list.innerHTML = tasks.map(t => {
         const isDone = t.status === 'completed';
+        const isSkipped = t.status === 'skipped';
         const badgeClass = t.priority === 'P1' ? 'badge-p1' : (t.priority === 'P2' ? 'badge-p2' : 'badge-p3');
         const cadenceText = _getTaskCadence(t);
         const srcLower = cadenceText.toLowerCase();
@@ -348,38 +414,42 @@
         const temporal = resolveTaskTemporalMeta({ ...t, source: cadenceText });
         const statusPillStyle = isDone
           ? 'background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);'
-          : 'background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4);';
+          : (isSkipped
+            ? 'background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4);'
+            : 'background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4);');
 
         const canToggleCheckbox = ['core_task', 'medication', 'routine', 'custom_agent_entry'].includes(actionType);
         const canEditTask = ['core_task', 'medication', 'routine', 'custom_agent_entry'].includes(actionType);
         const taskDomKey = String(t.id !== undefined ? t.id : rawId);
         const isEditingThis = String(window._editingTaskId || '') === taskDomKey;
-        const editBtnHtml = canEditTask
-          ? `<button class="btn-delete" title="Edit Task" style="color: #38bdf8; font-size: 13px; padding: 2px 6px;" onclick="openEditTaskInline('${escapeHtml(taskDomKey)}')">✏️</button>`
-          : '';
+        const taskNotesText = String(t.notes || '').trim();
+        const hasNotes = Boolean(taskNotesText);
+        // Combined single button for Edit Task, Notes & Skip-for-Cycle (amber highlight when a note is saved)
+        const editAndNotesBtnHtml = `<button class="btn-delete" title="${canEditTask ? (hasNotes ? 'Edit Task &amp; Saved Note / Skip Cycle' : 'Edit Task, Add Notes, or Skip for This Cycle') : (hasNotes ? 'View / Edit Note' : 'Add Note for Later')}" style="color: ${hasNotes ? '#fbbf24' : '#38bdf8'}; font-size: 13px; padding: 2px 6px; ${hasNotes ? 'background: rgba(245, 158, 11, 0.14); border-radius: 5px;' : ''}" onclick="openEditTaskInline('${escapeHtml(taskDomKey)}')">${hasNotes ? '📝' : '✏️'}</button>`;
 
         let inlineActionsHtml = '';
         if (actionType === 'hydration') {
-          inlineActionsHtml = `<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;" onclick="executeUnifiedTaskAction('hydration', 'hyd_today', 'health', 'log_water')">💧 +1 Glass (+250ml)</button>`;
+          inlineActionsHtml = `${editAndNotesBtnHtml}<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;" onclick="executeUnifiedTaskAction('hydration', 'hyd_today', 'health', 'log_water')">💧 +1 Glass (+250ml)</button>`;
         } else if (actionType === 'email_proposal') {
           inlineActionsHtml = `
+            ${editAndNotesBtnHtml}
             <button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #34d399;" onclick="executeUnifiedTaskAction('email_proposal', '${escapeHtml(String(rawId))}', 'gmail', 'approve')">✅ Approve</button>
             <button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #f87171;" onclick="executeUnifiedTaskAction('email_proposal', '${escapeHtml(String(rawId))}', 'gmail', 'reject')">✕ Reject</button>
           `;
         } else if (actionType === 'urgent_email') {
-          inlineActionsHtml = `<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;" onclick="if(typeof openEmailModal==='function') openEmailModal('${escapeHtml(String(rawId))}')">📧 Read Email</button>`;
+          inlineActionsHtml = `${editAndNotesBtnHtml}<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;" onclick="if(typeof openEmailModal==='function') openEmailModal('${escapeHtml(String(rawId))}')">📧 Read Email</button>`;
         } else if (actionType === 'optimizer') {
-          inlineActionsHtml = `<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(168, 85, 247, 0.18); border-color: rgba(168, 85, 247, 0.45); color: #c084fc;" onclick="executeUnifiedTaskAction('optimizer', 'opt_workstation_health', 'optimizer', 'optimize')">⚡ 1-Click Optimize PC</button>`;
+          inlineActionsHtml = `${editAndNotesBtnHtml}<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(168, 85, 247, 0.18); border-color: rgba(168, 85, 247, 0.45); color: #c084fc;" onclick="executeUnifiedTaskAction('optimizer', 'opt_workstation_health', 'optimizer', 'optimize')">⚡ 1-Click Optimize PC</button>`;
         } else if (actionType === 'optimizer_upgrade') {
-          inlineActionsHtml = `<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.45); color: #38bdf8;" onclick="executeUnifiedTaskAction('optimizer_upgrade', 'opt_os_software_upgrades', 'optimizer', 'upgrade')">⬆️ Auto-Upgrade</button>`;
+          inlineActionsHtml = `${editAndNotesBtnHtml}<button class="btn" style="font-size: 11px; padding: 3px 9px; background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.45); color: #38bdf8;" onclick="executeUnifiedTaskAction('optimizer_upgrade', 'opt_os_software_upgrades', 'optimizer', 'upgrade')">⬆️ Auto-Upgrade</button>`;
         } else if (actionType === 'core_task') {
-          inlineActionsHtml = `${editBtnHtml}<button class="btn-delete" title="Delete Task" onclick="deleteTask(${Number(rawId)})">✕</button>`;
+          inlineActionsHtml = `${editAndNotesBtnHtml}<button class="btn-delete" title="Delete Task" onclick="deleteTask(${Number(rawId)})">✕</button>`;
         } else {
-          inlineActionsHtml = editBtnHtml;
+          inlineActionsHtml = editAndNotesBtnHtml;
         }
 
         const checkboxHtml = canToggleCheckbox
-          ? `<input type="checkbox" class="task-checkbox" style="margin-top: 3px;" ${isDone ? 'checked' : ''} onchange="executeUnifiedTaskAction('${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'toggle')">`
+          ? `<input type="checkbox" class="task-checkbox" style="margin-top: 3px; cursor: pointer;" ${isDone ? 'checked' : ''} onchange="executeUnifiedTaskAction('${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'toggle')">`
           : `<span style="font-size: 15px; margin-top: 1px;">${escapeHtml(agentIcon)}</span>`;
 
         const draft = (isEditingThis && window._editingTaskDrafts && window._editingTaskDrafts[taskDomKey]) || null;
@@ -388,33 +458,55 @@
         const curPrio = (draft && draft.priority ? draft.priority : (t.priority || 'P2')).toUpperCase();
         const curSrc = draft && draft.source ? draft.source : (t.source || cadenceText || 'Monthly');
         const editDescVal = draft && draft.description !== undefined ? draft.description : (t.description || '');
+        const editNotesVal = draft && draft.notes !== undefined ? draft.notes : taskNotesText;
+        const cycleShortLbl = srcLower === 'monthly' ? cycNow.shortMonthYear : (srcLower === 'yearly' ? String(cycNow.year) : 'Today');
+        const showSkipControls = actionType === 'core_task' && (srcLower === 'monthly' || srcLower === 'yearly' || srcLower === 'daily');
         const editFormHtml = isEditingThis ? `
-          <div style="margin-top: 8px; padding: 10px 12px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 8px; display: flex; flex-direction: column; gap: 8px;">
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <input type="text" id="editTaskTitle_${escapeHtml(taskDomKey)}" value="${escapeHtml(editTitleVal)}" oninput="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" placeholder="Task title" style="flex: 2; min-width: 200px; font-size: 12.5px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.05); color: var(--text);">
-              <input type="text" id="editTaskDue_${escapeHtml(taskDomKey)}" value="${escapeHtml(editDueVal)}" oninput="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" placeholder="Due date (e.g. 04 Nov 2026)" style="flex: 1; min-width: 160px; font-size: 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.05); color: var(--text);">
-              <select id="editTaskPrio_${escapeHtml(taskDomKey)}" onchange="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" style="font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(15,23,42,0.95); color: var(--text);">
-                <option value="P1" ${curPrio === 'P1' ? 'selected' : ''}>🔴 P1 High</option>
-                <option value="P2" ${curPrio === 'P2' ? 'selected' : ''}>🟡 P2 Medium</option>
-                <option value="P3" ${curPrio === 'P3' ? 'selected' : ''}>🔵 P3 Low</option>
-              </select>
-              <select id="editTaskSource_${escapeHtml(taskDomKey)}" onchange="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" style="font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(15,23,42,0.95); color: var(--text);">
-                <option value="Daily" ${curSrc.toLowerCase() === 'daily' ? 'selected' : ''}>☀️ Daily</option>
-                <option value="Monthly" ${curSrc.toLowerCase() === 'monthly' ? 'selected' : ''}>📅 Monthly</option>
-                <option value="Yearly" ${curSrc.toLowerCase() === 'yearly' ? 'selected' : ''}>🗓️ Yearly</option>
-                <option value="Dashboard" ${!['daily','monthly','yearly'].includes(curSrc.toLowerCase()) ? 'selected' : ''}>💻 Dashboard</option>
-              </select>
-            </div>
-            <textarea id="editTaskDesc_${escapeHtml(taskDomKey)}" rows="2" oninput="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" placeholder="Task description / details" style="width: 100%; font-size: 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.05); color: var(--text); resize: vertical;">${escapeHtml(editDescVal)}</textarea>
-            <div style="display: flex; justify-content: flex-end; gap: 8px;">
-              <button type="button" class="btn" style="font-size: 11.5px; padding: 4px 12px;" onmousedown="event.preventDefault(); cancelEditTaskInline()" onclick="cancelEditTaskInline()">Cancel</button>
-              <button type="button" class="btn btn-primary" style="font-size: 11.5px; padding: 4px 14px;" onmousedown="event.preventDefault(); saveEditedTask('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}')" onclick="saveEditedTask('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}')">💾 Save Changes</button>
+          <div style="margin-top: 8px; padding: 10px 12px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(56, 189, 248, 0.42); border-radius: 8px; display: flex; flex-direction: column; gap: 8px;">
+            ${canEditTask ? `
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <input type="text" id="editTaskTitle_${escapeHtml(taskDomKey)}" value="${escapeHtml(editTitleVal)}" oninput="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" placeholder="Task title" style="flex: 2; min-width: 200px; font-size: 12.5px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.05); color: var(--text);">
+                <input type="text" id="editTaskDue_${escapeHtml(taskDomKey)}" value="${escapeHtml(editDueVal)}" oninput="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" placeholder="Due date (e.g. 04 Dec 2026)" style="flex: 1; min-width: 160px; font-size: 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.05); color: var(--text);">
+                <select id="editTaskPrio_${escapeHtml(taskDomKey)}" onchange="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" style="font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(15,23,42,0.95); color: var(--text);">
+                  <option value="P1" ${curPrio === 'P1' ? 'selected' : ''}>🔴 P1 High</option>
+                  <option value="P2" ${curPrio === 'P2' ? 'selected' : ''}>🟡 P2 Medium</option>
+                  <option value="P3" ${curPrio === 'P3' ? 'selected' : ''}>🔵 P3 Low</option>
+                </select>
+                <select id="editTaskSource_${escapeHtml(taskDomKey)}" onchange="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" style="font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(15,23,42,0.95); color: var(--text);">
+                  <option value="Daily" ${curSrc.toLowerCase() === 'daily' ? 'selected' : ''}>☀️ Daily</option>
+                  <option value="Monthly" ${curSrc.toLowerCase() === 'monthly' ? 'selected' : ''}>📅 Monthly</option>
+                  <option value="Yearly" ${curSrc.toLowerCase() === 'yearly' ? 'selected' : ''}>🗓️ Yearly</option>
+                  <option value="Dashboard" ${!['daily','monthly','yearly'].includes(curSrc.toLowerCase()) ? 'selected' : ''}>💻 Dashboard</option>
+                </select>
+              </div>
+              <textarea id="editTaskDesc_${escapeHtml(taskDomKey)}" rows="2" oninput="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" placeholder="Task description / details" style="width: 100%; font-size: 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--card-border); background: rgba(255,255,255,0.05); color: var(--text); resize: vertical;">${escapeHtml(editDescVal)}</textarea>
+            ` : `<div style="font-size: 11.5px; font-weight: 700; color: #fbbf24;">📝 Personal Notes (Saved Locally for Later)</div>`}
+            <textarea id="editTaskNotes_${escapeHtml(taskDomKey)}" rows="2" oninput="captureEditTaskDraft('${escapeHtml(taskDomKey)}')" placeholder="📝 Notes for later (e.g. skipping for ${escapeHtml(cycleShortLbl)} — already paid, confirmation ref, reminder)..." style="width: 100%; font-size: 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.06); color: var(--text); resize: vertical;">${escapeHtml(editNotesVal)}</textarea>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                ${showSkipControls && !isSkipped ? `<button type="button" class="btn" style="font-size: 11px; padding: 4px 10px; background: rgba(148, 163, 184, 0.16); border-color: rgba(148, 163, 184, 0.45); color: #e2e8f0;" onmousedown="event.preventDefault(); saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'skip_cycle')" onclick="saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'skip_cycle')">⏭️ Skip for ${escapeHtml(cycleShortLbl)}</button>` : ''}
+                ${showSkipControls && isSkipped ? `<button type="button" class="btn" style="font-size: 11px; padding: 4px 10px; background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7;" onmousedown="event.preventDefault(); saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'unskip_cycle')" onclick="saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'unskip_cycle')">↩️ Reopen for ${escapeHtml(cycleShortLbl)}</button>` : ''}
+                ${hasNotes ? `<button type="button" class="btn" style="font-size: 11px; padding: 4px 10px; border-color: rgba(239, 68, 68, 0.35); color: #fca5a5;" onmousedown="event.preventDefault(); saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'clear_notes')" onclick="saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'clear_notes')">🗑️ Clear Note</button>` : ''}
+              </div>
+              <div style="display: flex; gap: 8px;">
+                <button type="button" class="btn" style="font-size: 11.5px; padding: 4px 12px;" onmousedown="event.preventDefault(); cancelEditTaskInline()" onclick="cancelEditTaskInline()">Cancel</button>
+                ${canEditTask
+                  ? `<button type="button" class="btn btn-primary" style="font-size: 11.5px; padding: 4px 14px;" onmousedown="event.preventDefault(); saveEditedTask('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}')" onclick="saveEditedTask('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}')">💾 Save Changes</button>`
+                  : `<button type="button" class="btn btn-primary" style="font-size: 11.5px; padding: 4px 14px;" onmousedown="event.preventDefault(); saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'save_notes')" onclick="saveTaskNotes('${escapeHtml(taskDomKey)}', '${escapeHtml(actionType)}', '${escapeHtml(String(rawId))}', '${escapeHtml(agentId)}', 'save_notes')">💾 Save Note</button>`}
+              </div>
             </div>
           </div>
         ` : '';
 
+        const notesBannerHtml = (hasNotes && !isEditingThis) ? `
+          <div style="margin-top: 3px; padding: 5px 9px; border-radius: 6px; background: rgba(245, 158, 11, 0.1); border-left: 3px solid #f59e0b; font-size: 11.5px; color: #fde68a; line-height: 1.4; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+            <span><strong>📝 Note:</strong> ${formatTaskDescriptionHtml(taskNotesText)}</span>
+            <button type="button" style="background: transparent; border: none; color: #fbbf24; font-size: 10.5px; cursor: pointer; padding: 0 2px; flex-shrink: 0; text-decoration: underline;" onclick="openEditTaskInline('${escapeHtml(taskDomKey)}')">Edit</button>
+          </div>
+        ` : '';
+
         return `
-          <div class="task-item ${isDone ? 'completed' : ''}">
+          <div class="task-item ${isDone || isSkipped ? 'completed' : ''}" ${isSkipped ? 'style="opacity: 0.78;"' : ''}>
             <div class="task-left" style="align-items: flex-start; width: 100%;">
               ${checkboxHtml}
               <span class="badge ${badgeClass}" style="margin-top: 1px;">${escapeHtml(t.priority || 'P2')}</span>
@@ -430,8 +522,10 @@
                 <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
                   <span style="font-size: 11px; padding: 1px 7px; border-radius: 4px; background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); font-weight: 500;">${escapeHtml(temporal.periodLabel)}</span>
                   <span style="font-size: 11px; padding: 1px 7px; border-radius: 4px; background: rgba(56, 189, 248, 0.08); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.22); font-weight: 500;">${escapeHtml(temporal.dueLabel)}</span>
+                  ${temporal.historyLabel ? `<span style="font-size: 11px; padding: 1px 7px; border-radius: 4px; background: rgba(16, 185, 129, 0.1); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.28); font-weight: 500;" title="${escapeHtml(temporal.historyTooltip)}">${escapeHtml(temporal.historyLabel)}</span>` : ''}
                 </div>
                 <span class="task-desc" style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">${formatTaskDescriptionHtml(t.description)}</span>
+                ${notesBannerHtml}
                 ${editFormHtml}
               </div>
             </div>
@@ -452,6 +546,63 @@
             } catch (_) {}
           }
         }
+      }
+    }
+
+    function openTaskNotesInline(taskDomKey) {
+      // Unified into openEditTaskInline (one combined Edit + Notes + Skip panel)
+      openEditTaskInline(taskDomKey);
+      const nextKey = String(taskDomKey || '');
+      const notesEl = document.getElementById(`editTaskNotes_${nextKey}`);
+      if (notesEl && typeof notesEl.focus === 'function') {
+        notesEl.focus({ preventScroll: true });
+      }
+    }
+
+    function cancelTaskNotesInline() {
+      cancelEditTaskInline();
+    }
+
+    async function saveTaskNotes(taskDomKey, actionType, rawId, agentId, mode) {
+      if (window._savingTaskNotesInFlight) return;
+      const keyStr = String(taskDomKey || '');
+      const notesEl = document.getElementById(`editTaskNotes_${keyStr}`) || document.getElementById(`quickTaskNotes_${keyStr}`);
+      const editDraft = (window._editingTaskDrafts && window._editingTaskDrafts[keyStr]) ? window._editingTaskDrafts[keyStr] : null;
+      const draftVal = editDraft && editDraft.notes !== undefined
+        ? editDraft.notes
+        : ((window._notesTaskDrafts && window._notesTaskDrafts[keyStr] !== undefined) ? window._notesTaskDrafts[keyStr] : '');
+      const isClear = mode === 'clear_notes';
+      const notesText = isClear ? '' : String(notesEl ? notesEl.value : draftVal).trim();
+      const subAction = isClear ? 'save_notes' : (mode || 'save_notes');
+
+      window._savingTaskNotesInFlight = true;
+      try {
+        window._editingTaskId = '';
+        window._notesTaskId = '';
+        if (window._editingTaskDrafts) delete window._editingTaskDrafts[keyStr];
+        if (window._notesTaskDrafts) delete window._notesTaskDrafts[keyStr];
+        const res = await fetch('/api/tasks/unified_action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action_type: actionType || 'core_task',
+            raw_id: rawId,
+            agent_id: agentId || 'overview',
+            sub_action: subAction,
+            notes: notesText
+          })
+        });
+        if (!res.ok) {
+          const errTxt = await res.text().catch(() => '');
+          console.error('Server returned non-OK saving task notes:', res.status, errTxt);
+        }
+        await fetchTasks(true);
+        if (typeof fetchBriefing === 'function') fetchBriefing();
+        if (typeof fetchLogs === 'function') fetchLogs();
+      } catch (e) {
+        console.error('Failed to save task notes:', e);
+      } finally {
+        window._savingTaskNotesInFlight = false;
       }
     }
 
@@ -478,7 +629,8 @@
             due_date: found.due_date || '',
             priority: (found.priority || 'P2').toUpperCase(),
             source: found.source || _getTaskCadence(found) || 'Monthly',
-            description: found.description || ''
+            description: found.description || '',
+            notes: found.notes || ''
           };
         }
       }
@@ -504,11 +656,13 @@
       const draft = (window._editingTaskDrafts && window._editingTaskDrafts[keyStr]) ? window._editingTaskDrafts[keyStr] : {};
       const titleEl = document.getElementById(`editTaskTitle_${keyStr}`);
       const descEl = document.getElementById(`editTaskDesc_${keyStr}`);
+      const notesEl = document.getElementById(`editTaskNotes_${keyStr}`);
       const dueEl = document.getElementById(`editTaskDue_${keyStr}`);
       const prioEl = document.getElementById(`editTaskPrio_${keyStr}`);
       const srcEl = document.getElementById(`editTaskSource_${keyStr}`);
       const title = (titleEl ? titleEl.value : (draft.title || '')).trim();
       const description = (descEl ? descEl.value : (draft.description || '')).trim();
+      const notes = (notesEl ? notesEl.value : (draft.notes || '')).trim();
       const due_date = (dueEl ? dueEl.value : (draft.due_date || '')).trim();
       const priority = (prioEl ? prioEl.value : (draft.priority || 'P2')).trim();
       const source = (srcEl ? srcEl.value : (draft.source || 'Monthly')).trim();
@@ -524,6 +678,7 @@
             window._cachedTasksList[idx] = Object.assign({}, window._cachedTasksList[idx], {
               title,
               description,
+              notes,
               due_date,
               priority,
               source
@@ -546,6 +701,7 @@
             sub_action: 'edit',
             title,
             description,
+            notes,
             due_date,
             priority,
             source
@@ -567,24 +723,67 @@
     }
 
     async function executeUnifiedTaskAction(actionType, rawId, agentId, subAction) {
+      const actionName = subAction || 'toggle';
+      // Optimistic toggle feedback so clicking a task checkbox updates immediately
+      let prevCachedStatus = null;
+      let matchedIdx = -1;
+      if (actionName === 'toggle' && Array.isArray(window._cachedTasksList)) {
+        matchedIdx = window._cachedTasksList.findIndex(
+          t => String(t.action_type || 'core_task') === String(actionType) &&
+               String(t.raw_id !== undefined ? t.raw_id : t.id) === String(rawId)
+        );
+        if (matchedIdx !== -1) {
+          prevCachedStatus = window._cachedTasksList[matchedIdx].status;
+          const nextOptimistic = prevCachedStatus === 'completed' ? 'pending' : 'completed';
+          window._cachedTasksList[matchedIdx] = Object.assign({}, window._cachedTasksList[matchedIdx], {
+            status: nextOptimistic,
+            updated_at: new Date().toISOString()
+          });
+          renderTasksList();
+        }
+      }
+
       try {
-        await fetch('/api/tasks/unified_action', {
+        const res = await fetch('/api/tasks/unified_action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action_type: actionType,
             raw_id: rawId,
             agent_id: agentId,
-            sub_action: subAction || 'toggle',
+            sub_action: actionName,
             glasses_delta: 1
           })
         });
-        fetchTasks(true);
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errData = await res.json();
+            if (errData && errData.error) errMsg = errData.error;
+          } catch (_) {}
+          if (matchedIdx !== -1 && prevCachedStatus !== null && Array.isArray(window._cachedTasksList)) {
+            window._cachedTasksList[matchedIdx] = Object.assign({}, window._cachedTasksList[matchedIdx], { status: prevCachedStatus });
+            renderTasksList();
+          }
+          console.error('Task action failed:', errMsg);
+          if (window.AFCCUI && typeof window.AFCCUI.showToast === 'function') {
+            window.AFCCUI.showToast(`⚠️ Could not update task: ${errMsg}`, 'error');
+          }
+          return;
+        }
+        await fetchTasks(true);
         if (typeof fetchBriefing === 'function') fetchBriefing();
         if (typeof fetchRoutines === 'function') fetchRoutines();
         if (typeof fetchLogs === 'function') fetchLogs();
       } catch (e) {
-        console.error(e);
+        if (matchedIdx !== -1 && prevCachedStatus !== null && Array.isArray(window._cachedTasksList)) {
+          window._cachedTasksList[matchedIdx] = Object.assign({}, window._cachedTasksList[matchedIdx], { status: prevCachedStatus });
+          renderTasksList();
+        }
+        console.error('Task action error:', e);
+        if (window.AFCCUI && typeof window.AFCCUI.showToast === 'function') {
+          window.AFCCUI.showToast(`⚠️ Could not reach AFCC server to update task.`, 'error');
+        }
       }
     }
 
@@ -676,6 +875,10 @@ window.deleteTask = deleteTask;
 window.openEditTaskInline = openEditTaskInline;
 window.cancelEditTaskInline = cancelEditTaskInline;
 window.saveEditedTask = saveEditedTask;
+window.openTaskNotesInline = openTaskNotesInline;
+window.cancelTaskNotesInline = cancelTaskNotesInline;
+window.saveTaskNotes = saveTaskNotes;
+window.captureTaskNotesDraft = captureTaskNotesDraft;
 window.isTaskEditingActive = isTaskEditingActive;
 window.captureEditTaskDraft = captureEditTaskDraft;
 window.filterTasksBySource = filterTasksBySource;

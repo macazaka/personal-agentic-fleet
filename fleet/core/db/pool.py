@@ -55,15 +55,22 @@ class SQLiteConnectionPool:
                 except (sqlite3.ProgrammingError, sqlite3.OperationalError):
                     pass
             try:
-                # Probe connection vitality after TTL expires
-                conn.execute("SELECT 1")
+                # Probe real disk/WAL file-handle vitality after TTL expires
+                # (SELECT 1 is in-memory only and misses stale Windows/mapped-drive handles after sleep/wake)
+                conn.execute("PRAGMA schema_version").fetchone()
                 self._local.last_probe_ts = now_mono
                 with self._lock:
                     self._checkout_count += 1
                 return conn
-            except (sqlite3.ProgrammingError, sqlite3.OperationalError):
-                # Stale or closed connection, recreate
-                pass
+            except (sqlite3.ProgrammingError, sqlite3.OperationalError, sqlite3.DatabaseError):
+                # Stale, sleep-invalidated, or closed connection: close cleanly and recreate
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                self._local.conn = None
+                self._local.db_path = None
+                self._local.last_probe_ts = 0.0
 
         # Ensure parent directory exists safely
         if not db_path.parent.exists():
@@ -193,6 +200,11 @@ def prune_dead_thread_connections() -> int:
 def get_pool_stats() -> Dict[str, Any]:
     """Returns connection pool telemetry."""
     return _GLOBAL_POOL.get_pool_stats()
+
+
+def close_current_thread_pooled_connection() -> None:
+    """Closes and drops only the current thread's pooled SQLite connection (e.g. after disk I/O recovery)."""
+    _GLOBAL_POOL.close_current_thread_connection()
 
 
 def close_all_pooled_connections() -> None:

@@ -194,11 +194,12 @@ const FleetNavigator = {
       a: 'antigravity',
       b: 'backlog',
       p: 'optimizer',
+      v: 'observability',
       e: 'gmail',
       m: 'mcp_studio',
       l: 'local_llm',
     };
-    const ALT_DIGIT_TABS = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer', 'gmail', 'pr_review', 'remote_chat'];
+    const ALT_DIGIT_TABS = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer', 'observability', 'gmail', 'pr_review'];
 
     const clearAltXray = () => {
       if (this._altXrayTimer) {
@@ -471,6 +472,9 @@ const FleetNavigator = {
   },
 
   openKeyboardShortcutsModal() {
+    if (typeof window.AFCCUI !== 'undefined' && typeof window.AFCCUI.closeDesignSystemModal === 'function') {
+      window.AFCCUI.closeDesignSystemModal();
+    }
     const modal = document.getElementById('afccKeyboardShortcutsModal');
     const body = document.getElementById('afccKeyboardShortcutsModalBody');
     if (!modal || !body) return;
@@ -1351,7 +1355,7 @@ const FleetNavigator = {
     this.closeFleetDrawer();
     this.closeCommandPalette();
 
-    const standardTabs = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer'];
+    const standardTabs = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer', 'observability'];
     if (standardTabs.includes(agentId)) {
       if (typeof switchTab === 'function') switchTab(agentId);
       this.syncActiveTabUI(agentId);
@@ -1374,7 +1378,7 @@ const FleetNavigator = {
     window.lastNonAgTab = agentId;
 
     // Hide all standard view divs (except viewAntigravity when docked to the right panel)
-    ['viewOverview', 'viewAntigravity', 'viewHealth', 'viewTriDevice', 'viewBacklog', 'viewOptimizer'].forEach(id => {
+    ['viewOverview', 'viewAntigravity', 'viewHealth', 'viewTriDevice', 'viewBacklog', 'viewOptimizer', 'viewObservability'].forEach(id => {
       if (id === 'viewAntigravity' && window.isAgRightDocked) return;
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
@@ -3957,6 +3961,7 @@ const AFCCUI = {
       antigravity: { domain: 'AI & Research', label: '🤖 Antigravity 2.0 Live & Mahadev', status: '● Dual-Brain Router Online' },
       backlog: { domain: 'Governance & Roadmap', label: '📋 Feature Backlog & Evolution', status: '● SQLite WAL Synced' },
       optimizer: { domain: 'DevOps & System', label: '🚀 PC Performance Optimizer', status: '● Win32 PSAPI 0-Token' },
+      observability: { domain: 'Fleet Brain & SRE', label: '🔭 Observability & Causal Upgrade Brain', status: '● Daily Digest & Idle Guard' },
     };
 
     let info = builtins[cleanId];
@@ -4025,6 +4030,9 @@ const AFCCUI = {
   },
 
   openDesignSystemModal() {
+    if (typeof FleetNavigator !== 'undefined' && typeof FleetNavigator.closeKeyboardShortcutsModal === 'function') {
+      FleetNavigator.closeKeyboardShortcutsModal();
+    }
     const modal = document.getElementById('afccDesignSystemModal');
     const body = document.getElementById('afccDesignSystemModalBody');
     if (!modal) return;

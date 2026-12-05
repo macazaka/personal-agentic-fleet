@@ -6,6 +6,8 @@ folder labels (0-Meetings, 1-Respond, 2-Note, 3-FYI, 4-Ignore), and batch labeli
 Includes simulated mock mode if credentials.json is not yet provided.
 """
 
+import base64
+from email.message import EmailMessage
 import json
 import os
 import re
@@ -13,12 +15,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from fleet.config import DATA_DIR
+from fleet.config import DATA_DIR, USER_NAME
 from fleet.core.database import FleetDatabase
 from fleet.integrations.email_classifier import (
     CATEGORIES,
     CATEGORY_LABEL_MAP,
+    CATEGORY_NAME_TO_ID,
     EmailClassifier,
+    generate_reply_draft,
+    get_label_map,
+    parse_sender_identity,
 )
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
@@ -186,15 +192,61 @@ class GmailManager:
         self._ensure_labels_exist()
         return creds
 
+    def _get_email_automation_prefs(self) -> Dict[str, Any]:
+        """Reads Email Intelligence settings cleanly from SQLite settings table."""
+        def _bool_setting(key: str, default: bool) -> bool:
+            raw = self.db.get_setting(key, "") if hasattr(self.db, "get_setting") else ""
+            if raw == "":
+                return default
+            return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+        label_style = (
+            str(self.db.get_setting("email_label_style", "fleet_nested") or "fleet_nested").strip()
+            if hasattr(self.db, "get_setting")
+            else "fleet_nested"
+        )
+        raw_vips = (
+            str(self.db.get_setting("gmail_vip_senders", "") or self.db.get_setting("vip_senders", "") or "").strip()
+            if hasattr(self.db, "get_setting")
+            else ""
+        )
+        vip_list = [v.strip().lower() for v in raw_vips.split(",") if v.strip()]
+        default_tone = (
+            str(self.db.get_setting("email_draft_tone", "professional") or "professional").strip().lower()
+            if hasattr(self.db, "get_setting")
+            else "professional"
+        )
+        signature = (
+            str(self.db.get_setting("email_reply_signature", "") or "").strip()
+            if hasattr(self.db, "get_setting")
+            else ""
+        )
+        if not signature and USER_NAME and USER_NAME != "User":
+            signature = USER_NAME
+
+        return {
+            "label_style": label_style,
+            "move_to_folders": _bool_setting("email_auto_move_labels", True),
+            "auto_draft_respond": _bool_setting("email_auto_draft_respond", True),
+            "vip_senders": vip_list,
+            "draft_tone": default_tone,
+            "signature": signature,
+        }
+
+    def _get_active_label_map(self) -> Dict[int, str]:
+        prefs = self._get_email_automation_prefs()
+        return get_label_map(prefs.get("label_style", "fleet_nested"))
+
     def _ensure_labels_exist(self):
-        """Ensure all 5 categorization labels exist in Gmail."""
+        """Ensure all 5 categorization labels (Meetings, Respond, Note, FYI, Ignore) exist in Gmail."""
         if not self.service:
             return
         try:
             existing_labels = self.service.users().labels().list(userId="me").execute().get("labels", [])
             name_to_id = {l["name"]: l["id"] for l in existing_labels}
+            active_map = self._get_active_label_map()
 
-            for cat_id, label_name in CATEGORY_LABEL_MAP.items():
+            for cat_id, label_name in active_map.items():
                 if label_name in name_to_id:
                     self.label_ids[cat_id] = name_to_id[label_name]
                 else:
@@ -210,22 +262,44 @@ class GmailManager:
         except Exception as e:
             self.db.log_activity("GmailManager", "label_error", str(e))
 
-    def sync_and_classify(self, dry_run: bool = False, auto_archive_ignore: bool = False,
-                          force_refresh: bool = False) -> Dict[str, Any]:
+    def sync_and_classify(
+        self,
+        dry_run: bool = False,
+        auto_archive_ignore: bool = False,
+        force_refresh: bool = False,
+        move_to_folders: Optional[bool] = None,
+        auto_draft_respond: Optional[bool] = None,
+    ) -> Dict[str, Any]:
         """
-        Classifies all emails from this month and last month into the 5 folders.
-        Caches classified emails in SQLite database (zero-token deterministic Tier 0).
-        If force_refresh is False, loads directly from local database or only performs
-        incremental diff fetching for newly arrived message IDs.
+        Classifies all emails from this month and last month into the 5 folders
+        (Meetings, Respond, Note, FYI, Ignore), applies learned rules & VIP priority,
+        extracts deadlines/amounts/meeting links, moves emails to Gmail labels,
+        and automatically creates threaded reply drafts in Gmail for Respond emails.
         """
+        prefs = self._get_email_automation_prefs()
+        do_move = prefs["move_to_folders"] if move_to_folders is None else bool(move_to_folders)
+        do_draft = prefs["auto_draft_respond"] if auto_draft_respond is None else bool(auto_draft_respond)
+        custom_rules = self.db.list_email_rules() if hasattr(self.db, "list_email_rules") else []
+        vip_senders = prefs["vip_senders"]
+        label_style = prefs["label_style"]
+
         query = get_two_month_lookback_query()
         known_ids = self.db.get_known_email_ids()
+        moved_count = 0
+        drafts_created = 0
 
         if not self.is_connected or not self.service:
             # Mock / disconnected mode
             from fleet.core.db.base import is_test_environment
             if not is_test_environment():
-                cached = self._enrich_emails_with_attachment_security(self.db.get_classified_emails())
+                cached = self._enrich_emails_with_attachment_security(self.db.get_classified_emails(limit=100))
+                if not dry_run and do_draft and cached:
+                    draft_res = self.draft_replies_for_respond_emails(
+                        tone=prefs["draft_tone"],
+                        only_missing=True,
+                    )
+                    drafts_created = int(draft_res.get("drafts_created", 0))
+                    cached = self._enrich_emails_with_attachment_security(self.db.get_classified_emails(limit=100))
                 try:
                     from fleet.integrations.email_intelligence_proposals import (
                         discover_email_and_attachment_proposals,
@@ -237,6 +311,7 @@ class GmailManager:
                 for item in cached:
                     cname = item.get("category_name", "Ignore")
                     counts[cname] = counts.get(cname, 0) + 1
+                analytics = self.db.get_email_intelligence_analytics() if hasattr(self.db, "get_email_intelligence_analytics") else {}
                 return {
                     "status": "success",
                     "connected_to_live_gmail": False,
@@ -244,7 +319,11 @@ class GmailManager:
                     "query_used": query,
                     "total_processed": len(cached),
                     "counts": counts,
-                    "classified_sample": cached[:10],
+                    "moved_count": moved_count,
+                    "drafts_created": drafts_created,
+                    "analytics": analytics,
+                    "automation_prefs": prefs,
+                    "classified_sample": cached[:100],
                     "tokens_used": 0,
                     "cost_usd": "$0.00",
                     "tier": "Tier 0 Deterministic ($0.00 / 0 Tokens)",
@@ -252,12 +331,13 @@ class GmailManager:
                 }
 
             if not force_refresh and known_ids:
-                cached = self._enrich_emails_with_attachment_security(self.db.get_classified_emails())
+                cached = self._enrich_emails_with_attachment_security(self.db.get_classified_emails(limit=100))
                 if cached:
                     counts = {CATEGORIES[cid]: 0 for cid in CATEGORIES}
                     for item in cached:
                         cname = item.get("category_name", "Ignore")
                         counts[cname] = counts.get(cname, 0) + 1
+                    analytics = self.db.get_email_intelligence_analytics() if hasattr(self.db, "get_email_intelligence_analytics") else {}
                     return {
                         "status": "success",
                         "connected_to_live_gmail": False,
@@ -265,7 +345,11 @@ class GmailManager:
                         "query_used": query,
                         "total_processed": len(cached),
                         "counts": counts,
-                        "classified_sample": cached[:10],
+                        "moved_count": moved_count,
+                        "drafts_created": drafts_created,
+                        "analytics": analytics,
+                        "automation_prefs": prefs,
+                        "classified_sample": cached[:100],
                         "tokens_used": 0,
                         "cost_usd": "$0.00",
                         "tier": "Tier 0 Deterministic ($0.00 / 0 Tokens)",
@@ -273,24 +357,86 @@ class GmailManager:
                     }
 
             raw_emails = self._get_mock_sample_emails()
-            classified = self._enrich_emails_with_attachment_security(self.classifier.classify_batch(raw_emails))
+            classified = self._enrich_emails_with_attachment_security(
+                self.classifier.classify_batch(
+                    raw_emails,
+                    custom_rules=custom_rules,
+                    vip_senders=vip_senders,
+                    label_style=label_style,
+                )
+            )
             self.db.save_classified_emails(classified)
+            if not dry_run and do_draft:
+                draft_res = self.draft_replies_for_respond_emails(tone=prefs["draft_tone"], only_missing=True)
+                drafts_created = int(draft_res.get("drafts_created", 0))
+            classified = self._enrich_emails_with_attachment_security(self.db.get_classified_emails(limit=100))
         else:
             # Live connected Gmail mode
             if not force_refresh:
                 new_raw_emails = self._fetch_real_emails(query, known_ids=known_ids)
                 if new_raw_emails:
-                    new_classified = self.classifier.classify_batch(new_raw_emails)
+                    new_classified = self.classifier.classify_batch(
+                        new_raw_emails,
+                        custom_rules=custom_rules,
+                        vip_senders=vip_senders,
+                        label_style=label_style,
+                    )
+                    for item in new_classified:
+                        rid = item.get("matched_rule_id")
+                        if rid and hasattr(self.db, "increment_email_rule_hit"):
+                            try:
+                                self.db.increment_email_rule_hit(int(rid))
+                            except Exception:
+                                pass
                     self.db.save_classified_emails(new_classified)
                     if not dry_run and self.is_connected and self.service:
-                        self._apply_labels_to_gmail(new_classified, auto_archive_ignore)
-                classified = self.db.get_classified_emails()
+                        moved_count = self._apply_labels_to_gmail(
+                            new_classified,
+                            auto_archive_ignore=auto_archive_ignore,
+                            move_to_folders=do_move,
+                        )
+                        if do_draft:
+                            draft_res = self.draft_replies_for_respond_emails(
+                                tone=prefs["draft_tone"],
+                                only_missing=True,
+                            )
+                            drafts_created = int(draft_res.get("drafts_created", 0))
+                elif not dry_run and self.is_connected and self.service and do_draft:
+                    draft_res = self.draft_replies_for_respond_emails(
+                        tone=prefs["draft_tone"],
+                        only_missing=True,
+                    )
+                    drafts_created = int(draft_res.get("drafts_created", 0))
+                classified = self.db.get_classified_emails(limit=100)
             else:
                 raw_emails = self._fetch_real_emails(query, known_ids=set())
-                classified = self.classifier.classify_batch(raw_emails)
+                classified = self.classifier.classify_batch(
+                    raw_emails,
+                    custom_rules=custom_rules,
+                    vip_senders=vip_senders,
+                    label_style=label_style,
+                )
+                for item in classified:
+                    rid = item.get("matched_rule_id")
+                    if rid and hasattr(self.db, "increment_email_rule_hit"):
+                        try:
+                            self.db.increment_email_rule_hit(int(rid))
+                        except Exception:
+                            pass
                 self.db.save_classified_emails(classified)
                 if not dry_run and self.is_connected and self.service:
-                    self._apply_labels_to_gmail(classified, auto_archive_ignore)
+                    moved_count = self._apply_labels_to_gmail(
+                        classified,
+                        auto_archive_ignore=auto_archive_ignore,
+                        move_to_folders=do_move,
+                    )
+                    if do_draft:
+                        draft_res = self.draft_replies_for_respond_emails(
+                            tone=prefs["draft_tone"],
+                            only_missing=True,
+                        )
+                        drafts_created = int(draft_res.get("drafts_created", 0))
+                classified = self.db.get_classified_emails(limit=100)
 
         # Count distribution
         counts = {CATEGORIES[cid]: 0 for cid in CATEGORIES}
@@ -298,18 +444,13 @@ class GmailManager:
             cname = item.get("category_name", "Ignore")
             counts[cname] = counts.get(cname, 0) + 1
 
-        # Apply labels in Gmail if not dry run and connected and not cached
-        applied_count = 0
-        if not dry_run and self.is_connected and self.service and force_refresh:
-            applied_count = self._apply_labels_to_gmail(classified, auto_archive_ignore)
-        else:
-            applied_count = len(classified)
+        analytics = self.db.get_email_intelligence_analytics() if hasattr(self.db, "get_email_intelligence_analytics") else {}
 
         # Log action to database
         self.db.log_activity(
             "GmailManager",
             "classify_emails",
-            f"Processed {len(classified)} emails (DryRun: {dry_run}, ForceRefresh: {force_refresh}). Meetings: {counts.get('Meetings', 0)}, Respond: {counts.get('Respond', 0)}, Note: {counts.get('Note', 0)}, FYI: {counts.get('FYI', 0)}, Ignore: {counts.get('Ignore', 0)}"
+            f"Processed {len(classified)} emails (DryRun: {dry_run}, Moved: {moved_count}, Drafts: {drafts_created}). Meetings: {counts.get('Meetings', 0)}, Respond: {counts.get('Respond', 0)}, Note: {counts.get('Note', 0)}, FYI: {counts.get('FYI', 0)}, Ignore: {counts.get('Ignore', 0)}"
         )
 
         return {
@@ -319,7 +460,11 @@ class GmailManager:
             "query_used": query,
             "total_processed": len(classified),
             "counts": counts,
-            "classified_sample": classified[:10],
+            "moved_count": moved_count,
+            "drafts_created": drafts_created,
+            "analytics": analytics,
+            "automation_prefs": prefs,
+            "classified_sample": classified[:100],
             "tokens_used": 0,
             "cost_usd": "$0.00",
             "tier": "Tier 0 Deterministic ($0.00 / 0 Tokens)",
@@ -328,7 +473,7 @@ class GmailManager:
 
     def _fetch_real_emails(self, query: str, max_results: int = 100,
                            known_ids: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
-        """Fetch email metadata headers from Gmail, skipping known cached IDs."""
+        """Fetch thread-aware email metadata headers from Gmail, skipping known cached IDs."""
         if not self.service:
             return self._get_mock_sample_emails()
         try:
@@ -351,21 +496,45 @@ class GmailManager:
             try:
                 msg_data = self.service.users().messages().get(
                     userId="me", id=msg["id"], format="metadata",
-                    metadataHeaders=["From", "Subject", "Date", "Content-Type", "List-Unsubscribe", "List-Unsubscribe-Post"]
+                    metadataHeaders=[
+                        "From", "To", "Cc", "Subject", "Date", "Message-ID", "Reply-To",
+                        "Content-Type", "List-Unsubscribe", "List-Unsubscribe-Post",
+                        "List-Id", "Precedence", "Auto-Submitted",
+                    ]
                 ).execute()
 
                 headers = {h["name"].lower(): h["value"] for h in msg_data.get("payload", {}).get("headers", [])}
                 unsub_info = extract_unsubscribe_info(headers, msg_data.get("snippet", ""))
                 is_unsub = self.db.is_email_unsubscribed(msg["id"])
 
+                # Upgrade #6: accurate bulk-list & direct 1-on-1 detection
+                precedence = headers.get("precedence", "").lower()
+                auto_sub = headers.get("auto-submitted", "").lower()
+                is_bulk_list = bool(
+                    headers.get("list-id")
+                    or unsub_info.get("can_unsubscribe")
+                    or precedence in ("bulk", "list", "junk")
+                    or (auto_sub and auto_sub != "no")
+                )
+                to_hdr = headers.get("to", "")
+                cc_hdr = headers.get("cc", "")
+                to_count = len([x for x in to_hdr.split(",") if "@" in x])
+                is_direct_to = (not is_bulk_list) and (to_count <= 2) and (not cc_hdr or len(cc_hdr.split(",")) <= 2)
+
                 return {
                     "id": msg["id"],
+                    "thread_id": str(msg_data.get("threadId") or msg.get("threadId") or ""),
+                    "rfc_message_id": headers.get("message-id", ""),
+                    "reply_to": headers.get("reply-to", ""),
+                    "date": headers.get("date", ""),
                     "subject": headers.get("subject", "(No Subject)"),
                     "from": headers.get("from", "Unknown"),
                     "snippet": msg_data.get("snippet", ""),
                     "body": msg_data.get("snippet", ""),
                     "mime_type": headers.get("content-type", ""),
                     "has_calendar_part": "text/calendar" in headers.get("content-type", ""),
+                    "is_direct_to": is_direct_to,
+                    "is_bulk_list": is_bulk_list,
                     "can_unsubscribe": unsub_info["can_unsubscribe"],
                     "unsubscribe_url": unsub_info["unsubscribe_url"],
                     "unsubscribe_type": unsub_info["unsubscribe_type"],
@@ -383,13 +552,26 @@ class GmailManager:
 
         return email_list
 
-    def _apply_labels_to_gmail(self, classified: List[Dict[str, Any]], auto_archive_ignore: bool) -> int:
-        """Batch apply labels via Gmail API."""
+    def _apply_labels_to_gmail(
+        self,
+        classified: List[Dict[str, Any]],
+        auto_archive_ignore: bool = False,
+        move_to_folders: bool = True,
+    ) -> int:
+        """
+        Batch move/label classified emails into their target Gmail folders
+        (Meetings, Respond, Note, FYI, Ignore) via Gmail API batchModify.
+        When move_to_folders=True, adds the target label and removes INBOX + other Fleet category labels.
+        """
         if not self.service:
             return 0
+        active_map = self._get_active_label_map()
         grouped_by_cat: Dict[int, List[str]] = {cid: [] for cid in CATEGORIES}
         for item in classified:
-            grouped_by_cat[item["category_id"]].append(item["id"])
+            cid = int(item.get("category_id", 4))
+            mid = str(item.get("id") or "")
+            if mid and cid in grouped_by_cat:
+                grouped_by_cat[cid].append(mid)
 
         total_applied = 0
         for cat_id, msg_ids in grouped_by_cat.items():
@@ -399,19 +581,363 @@ class GmailManager:
             if not label_id:
                 continue
 
-            remove_labels = []
-            if auto_archive_ignore and cat_id in (3, 4):  # Auto-archive FYI & Ignore if configured
+            remove_labels: List[str] = []
+            if move_to_folders:
+                remove_labels.append("INBOX")
+                for other_cid, other_lid in self.label_ids.items():
+                    if other_cid != cat_id and other_lid and other_lid != label_id:
+                        remove_labels.append(other_lid)
+            elif auto_archive_ignore and cat_id in (3, 4):
                 remove_labels.append("INBOX")
 
             body = {
                 "ids": msg_ids,
                 "addLabelIds": [label_id],
-                "removeLabelIds": remove_labels
+                "removeLabelIds": remove_labels,
             }
             self.service.users().messages().batchModify(userId="me", body=body).execute()
             total_applied += len(msg_ids)
 
+            label_name = active_map.get(cat_id, CATEGORY_LABEL_MAP[cat_id])
+            if hasattr(self.db, "update_email_category_and_move"):
+                for mid in msg_ids:
+                    try:
+                        self.db.update_email_category_and_move(
+                            mid,
+                            category_id=cat_id,
+                            category_name=CATEGORIES[cat_id],
+                            moved_to_label=label_name,
+                        )
+                    except Exception:
+                        pass
+
         return total_applied
+
+    def move_email_to_label(
+        self,
+        message_id: str,
+        target_category: Any,
+        remove_from_inbox: bool = True,
+        learn_rule: bool = False,
+        auto_draft_if_respond: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Upgrade #1: Moves a single email into a specific Gmail label folder
+        (Meetings, Respond, Note, FYI, or Ignore), removing INBOX and previous Fleet labels.
+        Optionally learns a persistent sender rule and auto-drafts a Gmail reply if moved to Respond.
+        """
+        if isinstance(target_category, int) and target_category in CATEGORIES:
+            cat_id = target_category
+        else:
+            raw_cat = str(target_category or "").strip()
+            if raw_cat.isdigit() and int(raw_cat) in CATEGORIES:
+                cat_id = int(raw_cat)
+            else:
+                cat_id = CATEGORY_NAME_TO_ID.get(raw_cat.lower(), -1)
+        if cat_id not in CATEGORIES:
+            return {"status": "error", "error": f"Invalid target category: {target_category}"}
+
+        cat_name = CATEGORIES[cat_id]
+        active_map = self._get_active_label_map()
+        label_name = active_map.get(cat_id, CATEGORY_LABEL_MAP[cat_id])
+        gmail_moved = False
+        gmail_error = ""
+
+        if self.is_connected and self.service:
+            if cat_id not in self.label_ids:
+                self._ensure_labels_exist()
+            label_id = self.label_ids.get(cat_id)
+            if label_id:
+                remove_labels: List[str] = ["INBOX"] if remove_from_inbox else []
+                for other_cid, other_lid in self.label_ids.items():
+                    if other_cid != cat_id and other_lid and other_lid != label_id:
+                        remove_labels.append(other_lid)
+                try:
+                    self.service.users().messages().modify(
+                        userId="me",
+                        id=message_id,
+                        body={"addLabelIds": [label_id], "removeLabelIds": remove_labels},
+                    ).execute()
+                    gmail_moved = True
+                except Exception as exc:
+                    gmail_error = str(exc)
+                    self.db.log_activity("GmailManager", "move_label_error", gmail_error)
+
+        self.db.update_email_category_and_move(
+            message_id=message_id,
+            category_id=cat_id,
+            category_name=cat_name,
+            moved_to_label=label_name if (gmail_moved or not self.is_connected) else "",
+            reason=f"Moved to {cat_name} ({label_name})",
+        )
+
+        # Learn persistent sender rule if requested
+        rule_id = 0
+        cached = self.db.get_cached_email_body(message_id)
+        if learn_rule and cached and hasattr(self.db, "upsert_email_rule"):
+            _, sender_addr = parse_sender_identity(str(cached.get("from") or ""))
+            if sender_addr:
+                rule_id = self.db.upsert_email_rule(
+                    match_type="sender",
+                    match_value=sender_addr,
+                    target_category_id=cat_id,
+                    target_category_name=cat_name,
+                    is_vip=(cat_id == 1),
+                    auto_move=True,
+                    auto_draft=(cat_id == 1),
+                )
+
+        # If moved into Respond, auto-draft reply into Gmail Drafts!
+        draft_result: Optional[Dict[str, Any]] = None
+        if cat_id == 1 and auto_draft_if_respond:
+            if not (cached and cached.get("draft_body")):
+                draft_result = self.draft_reply_for_email(message_id)
+
+        self.db.log_activity(
+            "GmailManager",
+            "move_email",
+            f"Moved email {message_id} -> {label_name} (Gmail live={gmail_moved}, rule_id={rule_id})",
+        )
+        return {
+            "status": "success",
+            "message_id": message_id,
+            "category_id": cat_id,
+            "category_name": cat_name,
+            "label": label_name,
+            "moved_in_gmail": gmail_moved,
+            "gmail_error": gmail_error,
+            "learned_rule_id": rule_id,
+            "draft": draft_result,
+        }
+
+    def move_all_classified_to_labels(self, remove_from_inbox: bool = True) -> Dict[str, Any]:
+        """Moves every classified email in SQLite into its assigned Gmail folder label."""
+        emails = self.db.get_classified_emails(limit=200)
+        if not emails:
+            return {"status": "success", "moved_count": 0, "connected_to_live_gmail": self.is_connected}
+
+        active_map = self._get_active_label_map()
+        moved_count = 0
+        if self.is_connected and self.service:
+            if len(self.label_ids) < len(CATEGORIES):
+                self._ensure_labels_exist()
+            moved_count = self._apply_labels_to_gmail(
+                emails,
+                auto_archive_ignore=True,
+                move_to_folders=remove_from_inbox,
+            )
+        else:
+            # Offline/simulation bookkeeping
+            for em in emails:
+                cid = int(em.get("category_id", 4))
+                label_name = active_map.get(cid, CATEGORY_LABEL_MAP.get(cid, "Fleet/4-Ignore"))
+                self.db.update_email_category_and_move(
+                    em["id"],
+                    category_id=cid,
+                    category_name=CATEGORIES.get(cid, "Ignore"),
+                    moved_to_label=label_name,
+                )
+                moved_count += 1
+
+        self.db.log_activity(
+            "GmailManager",
+            "move_all_emails",
+            f"Moved {moved_count} classified emails to Gmail folder labels (live={self.is_connected})",
+        )
+        return {
+            "status": "success",
+            "moved_count": moved_count,
+            "connected_to_live_gmail": self.is_connected,
+        }
+
+    def draft_reply_for_email(
+        self,
+        message_id: str,
+        tone: str = "professional",
+        custom_body: Optional[str] = None,
+        custom_subject: Optional[str] = None,
+        force_regenerate: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Upgrade #2: Generates a context-aware threaded reply draft for an email and
+        stores (or updates) it directly in Gmail Drafts via `users().drafts().create/update`.
+        """
+        cached = self.db.get_cached_email_body(message_id)
+        if not cached:
+            full = self.get_email_full_body(message_id)
+            if not full or not full.get("subject"):
+                return {"status": "error", "error": f"Email '{message_id}' not found"}
+            cached = full
+
+        prefs = self._get_email_automation_prefs()
+        chosen_tone = str(tone or prefs.get("draft_tone") or "professional").strip().lower()
+        generated = generate_reply_draft(
+            cached,
+            tone=chosen_tone,
+            sender_signature=prefs.get("signature", ""),
+        )
+        draft_subject = str(custom_subject).strip() if custom_subject else generated["draft_subject"]
+        draft_body = str(custom_body) if (custom_body is not None and str(custom_body).strip()) else generated["draft_body"]
+        recipient_email = generated["recipient_email"] or str(cached.get("from") or "")
+        thread_id = str(cached.get("thread_id") or "")
+        rfc_msg_id = str(cached.get("rfc_message_id") or "")
+        existing_draft_id = str(cached.get("draft_id") or "")
+
+        # Build RFC 2822 MIME message for Gmail Drafts API
+        mime_msg = EmailMessage()
+        if recipient_email:
+            mime_msg["To"] = recipient_email
+        mime_msg["Subject"] = draft_subject
+        if rfc_msg_id:
+            mime_msg["In-Reply-To"] = rfc_msg_id
+            mime_msg["References"] = rfc_msg_id
+        mime_msg.set_content(draft_body)
+        raw_b64 = base64.urlsafe_b64encode(mime_msg.as_bytes()).decode("ascii")
+
+        gmail_draft_id = existing_draft_id
+        synced_to_gmail = False
+        gmail_error = ""
+
+        if self.is_connected and self.service:
+            draft_payload: Dict[str, Any] = {"message": {"raw": raw_b64}}
+            if thread_id:
+                draft_payload["message"]["threadId"] = thread_id
+            try:
+                if existing_draft_id and not force_regenerate:
+                    resp = self.service.users().drafts().update(
+                        userId="me",
+                        id=existing_draft_id,
+                        body=draft_payload,
+                    ).execute()
+                else:
+                    resp = self.service.users().drafts().create(
+                        userId="me",
+                        body=draft_payload,
+                    ).execute()
+                gmail_draft_id = str(resp.get("id") or existing_draft_id or "")
+                synced_to_gmail = True
+            except Exception as exc:
+                # Fallback to create if previous draft_id was deleted in Gmail
+                if existing_draft_id:
+                    try:
+                        resp = self.service.users().drafts().create(
+                            userId="me",
+                            body=draft_payload,
+                        ).execute()
+                        gmail_draft_id = str(resp.get("id") or "")
+                        synced_to_gmail = True
+                    except Exception as exc2:
+                        gmail_error = str(exc2)
+                else:
+                    gmail_error = str(exc)
+                if gmail_error:
+                    self.db.log_activity("GmailManager", "draft_create_error", gmail_error)
+
+        if not gmail_draft_id:
+            gmail_draft_id = f"local_draft_{message_id}"
+
+        self.db.save_email_draft(
+            message_id=message_id,
+            draft_id=gmail_draft_id,
+            draft_subject=draft_subject,
+            draft_body=draft_body,
+            draft_tone=chosen_tone,
+            synced_to_gmail=synced_to_gmail,
+        )
+        self.db.log_activity(
+            "GmailManager",
+            "draft_reply",
+            f"Saved reply draft ({chosen_tone}) for '{draft_subject[:45]}' (Gmail synced={synced_to_gmail}, draft_id={gmail_draft_id})",
+        )
+        return {
+            "status": "success",
+            "message_id": message_id,
+            "draft_id": gmail_draft_id,
+            "draft_subject": draft_subject,
+            "draft_body": draft_body,
+            "draft_tone": chosen_tone,
+            "recipient_email": recipient_email,
+            "thread_id": thread_id,
+            "draft_synced_to_gmail": synced_to_gmail,
+            "gmail_error": gmail_error,
+        }
+
+    def draft_replies_for_respond_emails(
+        self,
+        tone: str = "professional",
+        only_missing: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Automatically creates & stores reply drafts in Gmail for all emails marked 'Respond'.
+        """
+        respond_emails = self.db.get_classified_emails(limit=100, category_name="Respond")
+        created: List[Dict[str, Any]] = []
+        skipped = 0
+        for em in respond_emails:
+            if em.get("followup_status") == "done":
+                skipped += 1
+                continue
+            if only_missing and em.get("draft_body") and (em.get("draft_synced_to_gmail") or not self.is_connected):
+                skipped += 1
+                continue
+            res = self.draft_reply_for_email(em["id"], tone=tone)
+            if res.get("status") == "success":
+                created.append(res)
+        return {
+            "status": "success",
+            "total_respond_emails": len(respond_emails),
+            "drafts_created": len(created),
+            "skipped": skipped,
+            "synced_to_gmail": sum(1 for d in created if d.get("draft_synced_to_gmail")),
+            "drafts": created,
+        }
+
+    def set_email_followup(
+        self,
+        message_id: str,
+        followup_status: str,
+        snooze_hours: int = 0,
+    ) -> Dict[str, Any]:
+        """Upgrade #7: Sets follow-up status (needs_reply / draft_ready / snoozed / done) with optional snooze timer."""
+        snoozed_until = ""
+        if followup_status == "snoozed":
+            hrs = max(1, int(snooze_hours or 4))
+            snoozed_until = (datetime.now() + timedelta(hours=hrs)).isoformat()
+        ok = self.db.update_email_followup(message_id, followup_status, snoozed_until=snoozed_until)
+        return {
+            "status": "success" if ok else "not_found",
+            "message_id": message_id,
+            "followup_status": followup_status,
+            "snoozed_until": snoozed_until,
+        }
+
+    def bulk_action_sender(self, sender: str, action: str = "move_ignore") -> Dict[str, Any]:
+        """Upgrade #9: 1-click bulk cleanup for a noisy sender (Move All to Ignore or Unsubscribe All)."""
+        sender_clean = str(sender or "").strip().lower()
+        if not sender_clean:
+            return {"status": "error", "error": "Missing sender"}
+        emails = self.db.get_classified_emails(limit=300)
+        targets = [e for e in emails if sender_clean in str(e.get("from") or "").lower()]
+        processed = 0
+        for em in targets:
+            if action == "unsubscribe_all":
+                self.unsubscribe_from_email(
+                    message_id=em["id"],
+                    url=em.get("unsubscribe_url"),
+                    unsub_type=em.get("unsubscribe_type") or "http",
+                    sender=em.get("from") or "",
+                    subject=em.get("subject") or "",
+                )
+                processed += 1
+            else:
+                self.move_email_to_label(em["id"], target_category=4, remove_from_inbox=True, learn_rule=(processed == 0))
+                processed += 1
+        return {
+            "status": "success",
+            "sender": sender,
+            "action": action,
+            "processed_count": processed,
+        }
 
     def unsubscribe_from_email(self, message_id: str, url: Optional[str] = None,
                                unsub_type: str = "http", sender: str = "",

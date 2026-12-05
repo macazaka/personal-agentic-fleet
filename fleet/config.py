@@ -8,9 +8,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional, Tuple
 
 # Fleet Version & Minimum Runtime Requirement
-VERSION = "2.22.0"
+VERSION = "2.23.0"
 MIN_PYTHON_VERSION = (3, 10)
 SUPPORTED_PYTHON_VERSIONS = ("3.10", "3.11", "3.12", "3.13", "3.14")
 PORT = 7890
@@ -72,7 +73,60 @@ DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(exist_ok=True)
 (DATA_DIR / "user").mkdir(exist_ok=True)
 
-DB_PATH = DATA_DIR / "fleet_memory.db"
+REPO_DB_PATH = DATA_DIR / "fleet_memory.db"
+DB_LOCATION_CONFIG_PATH = DATA_DIR / "fleet_db_location.json"
+
+
+def resolve_db_paths(
+    data_dir: Path = DATA_DIR,
+    env: Optional[dict] = None,
+) -> Tuple[Path, Optional[Path]]:
+    """
+    Resolves the active SQLite database path and optional mirror sync path.
+    Priority:
+      1. Environment variables FLEET_DB_PATH / FLEET_DB_MIRROR_PATH
+      2. Local gitignored data_dir/fleet_db_location.json (for hosting live WAL DB on internal SSD
+         while mirroring back to an external/removable repository drive)
+      3. Default repository path: data_dir/fleet_memory.db (no mirror)
+    """
+    env_map = env if env is not None else os.environ
+    default_db = Path(data_dir) / "fleet_memory.db"
+
+    env_db = str(env_map.get("FLEET_DB_PATH") or "").strip()
+    env_mirror = str(env_map.get("FLEET_DB_MIRROR_PATH") or "").strip()
+    if env_db:
+        primary = Path(env_db).expanduser()
+        mirror = Path(env_mirror).expanduser() if env_mirror else (
+            default_db if primary.resolve() != default_db.resolve() else None
+        )
+        return primary, mirror
+
+    loc_file = Path(data_dir) / "fleet_db_location.json"
+    if loc_file.is_file():
+        try:
+            cfg_data = json.loads(loc_file.read_text(encoding="utf-8"))
+            if isinstance(cfg_data, dict):
+                cfg_db = str(cfg_data.get("db_path") or "").strip()
+                cfg_mirror = str(cfg_data.get("mirror_db_path") or "").strip()
+                if cfg_db:
+                    primary = Path(cfg_db).expanduser()
+                    mirror = Path(cfg_mirror).expanduser() if cfg_mirror else (
+                        default_db if primary.resolve() != default_db.resolve() else None
+                    )
+                    return primary, mirror
+        except Exception:
+            pass
+
+    return default_db, None
+
+
+DB_PATH, DB_MIRROR_PATH = resolve_db_paths(DATA_DIR)
+try:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+except Exception:
+    DB_PATH = REPO_DB_PATH
+    DB_MIRROR_PATH = None
+
 TEST_DB_PATH = DATA_DIR / "fleet_test_memory.db"
 NOTES_DIR = DATA_DIR / "notes"
 NOTES_DIR.mkdir(exist_ok=True)

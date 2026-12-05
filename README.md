@@ -1,6 +1,6 @@
 # ⚡ Personal Agentic Fleet
 
-[![Release: v2.22.0](https://img.shields.io/badge/Release-v2.22.0-00b4d8.svg?logo=github&logoColor=white)](CHANGELOG.md)
+[![Release: v2.23.0](https://img.shields.io/badge/Release-v2.23.0-00b4d8.svg?logo=github&logoColor=white)](CHANGELOG.md)
 [![GitHub Wiki: 17 Deep-Dive Guides](https://img.shields.io/badge/GitHub%20Wiki-17%20Deep--Dive%20Guides-0284c7.svg?logo=github&logoColor=white)](https://github.com/macazaka/personal-agentic-fleet/wiki)
 [![Python: 3.10 | 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-10b981.svg?logo=apache&logoColor=white)](https://opensource.org/licenses/Apache-2.0)
@@ -119,22 +119,29 @@ Personal Agentic Fleet is engineered with first-class native Windows architectur
 ## 🌟 Key Highlights
 
 <!-- AUTO-LATEST-RELEASE:START -->
-### 🆕 What's New in Release `v2.22.0` (Auto-Synchronized)
+### 🆕 What's New in Release `v2.23.0` (Auto-Synchronized)
 
-> **Live Telemetry**: `11` Core Agents • `223` REST API Endpoints • `37` Microkernel Engines • `22` Automation Tools • `586` Automated Unit Tests (`100%` Pass) • **[Full Release Notes (`CHANGELOG.md`)](CHANGELOG.md)** | **[Wiki Release Notes](https://github.com/macazaka/personal-agentic-fleet/wiki/Release-Notes)**
+> **Live Telemetry**: `12` Core Agents • `241` REST API Endpoints • `38` Microkernel Engines • `22` Automation Tools • `607` Automated Unit Tests (`100%` Pass) • **[Full Release Notes (`CHANGELOG.md`)](CHANGELOG.md)** | **[Wiki Release Notes](https://github.com/macazaka/personal-agentic-fleet/wiki/Release-Notes)**
 
 ### Added
-- **Multimodal Activity & Synchronized Audio Recorder → Headless Agent Studio (`[REC-01]`..`[REC-12]`)**:
-  - Added an end-to-end 11-step closed-loop Studio Recorder workflow covering Browser (CDP/Bookmarklet) and Desktop (Win32/UIA) action capture alongside synchronized user voice narration (`Start Recording` → UI actions + continuous speech → `Stop Recording` → audio transcription & activity fusion → Requirements Doc + Mermaid flowchart → isolated generated `pytest` suite → visible sandbox dry-run → Tier-1 deterministic self-healing + Tier-2 spoken audio refinement → explicit approval publish gate → live headless agent with HITL `waiting_for_input` checkpoint/resume).
-  - Implemented 14 Studio Recorder REST endpoints under `/api/studio/recorder/*`, Studio UI panel (`#studioActivityRecorderCard`), HLD (`docs/ACTIVITY_RECORDER_AGENT_HLD.md`), LLD (`docs/ACTIVITY_RECORDER_AGENT_LLD.md`), Wiki documentation (`wiki/Activity-Recorder-to-Headless-Agent-Architecture.md`), and [`tests/test_activity_recorder_agent.py`](tests/test_activity_recorder_agent.py).
-- **Browser vs. Desktop vs. Hybrid Evaluation & Smart Modality Advisor (`[REC-13]`)**:
-  - Documented the Browser vs. Desktop vs. Hybrid decision matrix and recommendation flowchart in the HLD, LLD, and Wiki.
-  - Added deterministic `recommend_recording_modality()`, `POST /api/studio/recorder/recommend_modality`, Studio Smart Modality Advisor strip (`#studioRecModalityAdvisorStrip`), and headless-first desktop adapter compiler (`compile_desktop_step_headless_capability()`).
-- **Mahadev Voice Command & Biometric Speaker Cockpit Architecture & Hardening (`[MV-01]`..`[MV-10]`)**:
-  - Rebranded the voice cockpit to **Mahadev Voice Command & Biometric Speaker Cockpit** and extended default speaker voiceprint calibration from 30 seconds to **60 seconds**.
-  - Added [`docs/MAHADEV_VOICE_BIOMETRIC_ARCHITECTURE.md`](docs/MAHADEV_VOICE_BIOMETRIC_ARCHITECTURE.md) and implemented 10 architectural improvements (`[MV-01]`..`[MV-10]`) for DSP, biometric verification, and local laptop efficiency.
-- **Antigravity Live via AFCC Architecture & Hardening (`[AGL-01]`..`[AGL-10]`)**:
-  - Added [`docs/ANTIGRAVITY_LIVE_AFCC_ARCHITECTURE.md`](docs/ANTIGRAVITY_LIVE_AFCC_ARCHITECTURE.md) and implemented 10 architectural improvements (`[AGL-01]`..`[AGL-10]`) for streaming latency, reliability, and resource bounds.
+- **Email Intelligence Agent v2 — Top 10 Upgrades ($0.00 / 0 Tokens)**:
+  - **True Gmail Folder Moves (`Meetings`, `Respond`, `Note`, `FYI`, `Ignore`)**: Moves classified emails out of `INBOX` into their target Gmail label (`Fleet/0-Meetings…Fleet/4-Ignore` or top-level `Meetings…Ignore`) via `users.messages.batchModify` / `modify`, plus 1-click **Move All to Labels** (`POST /api/emails/move_all`) and per-email folder pickers (`POST /api/emails/move`).
+  - **Automatic Threaded Reply Drafts in Gmail Drafts for `Respond` Emails**: Generates tone-selectable (`professional`, `concise`, `friendly`) RFC 2822 MIME reply drafts (`Re:`, `In-Reply-To`, `References`, `threadId`) stored/updated directly in Gmail Drafts via `users.drafts.create` / `update`, with inline Gmail Draft Composer, `POST /api/emails/draft_reply`, and `POST /api/emails/draft_respond_batch`.
+  - **Urgency & SLA Scoring, VIP & Self-Learning Routing Rules, Extraction, Follow-Up & Bulk Cleanup**: Added `0–100` urgency/SLA scoring, persistent `email_rules` SQLite memory (`/api/emails/rules*`), deterministic extraction of deadlines/amounts/invoice IDs/meeting join links, follow-up & snooze states (`/api/emails/followup`), noisy-sender 1-click bulk cleanup (`/api/emails/bulk_action`), and Executive Inbox Health Digest (`/api/emails/analytics`).
+- **Observability Brain Agent & Manual Upgrade Trigger**:
+  - Added the standalone `observability` agent package (`fleet/agents/observability/`), `fleet/core/observability_brain.py`, `/api/observability/*` endpoints (`fleet/api/observability_api.py`), UI panel (`fleet/web/static/js/observability.js`), **Initiate Upgrade Now** control, and unit test suite ([`tests/test_observability_brain.py`](tests/test_observability_brain.py)).
+- **Recurring Monthly & Yearly Task Rollover, Per-Cycle Completion Ledger, Notes & 1-Click Skip**:
+  - Added `task_cycle_completions` table, `tasks.cycle_key`, `tasks.notes`, and automatic `rollover_recurring_tasks()` with smart month-end/fixed-day due-date advancement so completed Monthly/Yearly tasks archive cleanly per cycle and reopen as `pending` in the next cycle.
+  - Added personal task notes, 1-click **Skip for Current Cycle** (`skipped` status with automatic next-cycle reopen), unified single **Edit + Notes** inline button (`editAndNotesBtnHtml`), and optimistic checkbox toggling with error rollback in [`tasks.js`](fleet/web/static/js/tasks.js).
+- **Local SSD SQLite Hosting & Automatic External-Drive WAL Mirror Sync**:
+  - Added `resolve_db_paths()` in [`config.py`](fleet/config.py) (`FLEET_DB_PATH` / `FLEET_DB_MIRROR_PATH` / gitignored `fleet_db_location.json`) and `sync_database_to_mirror()` in [`backup.py`](fleet/core/db/backup.py), wired into periodic daemon ticks (every 5 min) and clean shutdown in [`lifecycle.py`](fleet/core/lifecycle.py).
+
+### Fixed
+- **Antigravity CLI Live Bridge & Mahadev Voice Cockpit**:
+  - Migrated `agy.exe` invocation to the `stream-json` NDJSON stdin/stdout protocol, added live connection health telemetry, prevented recursive `personal-fleet` MCP loops during voice handover, aligned timeouts (`110s`/`165s`/`175s`), silenced redundant handover voice chatter, and included the last 2 Mahadev cockpit messages as explicit context on handover.
+  - Fixed **Speak Now** (synchronous `rec.start()` inside user click gesture with non-blocking DSP timeout guard) and **Full Page** (DOM-grounded dock toggle) buttons in [`antigravity.js`](fleet/web/static/js/antigravity.js).
+- **SQLite Stale Pooled File-Handle Recovery**:
+  - Replaced in-memory `SELECT 1` pool health probe with `PRAGMA schema_version` in [`pool.py`](fleet/core/db/pool.py) and added transparent single-retry `disk I/O error` recovery in [`base.py`](fleet/core/db/base.py) and [`tasks_api.py`](fleet/api/tasks_api.py).
 <!-- AUTO-LATEST-RELEASE:END -->
 
 - **🔌 Modular Plug-and-Play Agents**: Every dashboard view is a standalone, self-contained agent package inside `fleet/agents/` with least-privilege capability manifests (`manifest.json`) enforced by `ScopedDatabaseProxy`. See **[Wiki: 7 Built-in Agents](https://github.com/macazaka/personal-agentic-fleet/wiki/Built-in-Agents)** and **[Wiki: Customizing Agents](https://github.com/macazaka/personal-agentic-fleet/wiki/Customizing-Agents)**.

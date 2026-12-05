@@ -760,6 +760,401 @@ def test_task_editing_and_split_credit_cards():
         assert "isTaskEditingActive()" in app_js
 
 
+def test_recurring_monthly_and_yearly_task_rollover_and_cycle_history():
+    """Verify Monthly & Yearly recurring tasks auto-roll over cleanly with preserved per-cycle history."""
+    from datetime import datetime
+    from fleet.core.db.tasks import _advance_monthly_due_date, _advance_yearly_due_date
+
+    # 1. Smart end-of-month, fixed-day, leap-year, and secondary-suffix due-date advancement
+    assert _advance_monthly_due_date("By 30 Nov 2026 (Month: November • Year: 2026)", 2026, 12) == (
+        "By 31 Dec 2026 (Month: December • Year: 2026)"
+    )
+    assert _advance_monthly_due_date("By 31 Jan 2027 (Month: January • Year: 2027)", 2027, 2) == (
+        "By 28 Feb 2027 (Month: February • Year: 2027)"
+    )
+    assert _advance_monthly_due_date("By 31 Jan 2028 (Month: January • Year: 2028)", 2028, 2) == (
+        "By 29 Feb 2028 (Month: February • Year: 2028)"
+    )
+    assert _advance_monthly_due_date("04 Nov 2026 (4th of every month)", 2026, 12) == (
+        "04 Dec 2026 (4th of every month)"
+    )
+    assert _advance_monthly_due_date("By 30 Nov 2026 • GoDaddy (example.org): Jan 2027", 2026, 12) == (
+        "By 31 Dec 2026 • GoDaddy (example.org): Jan 2027"
+    )
+    assert _advance_monthly_due_date("Monthly (November 2026) • example.org: Jan 2027", 2026, 12) == (
+        "Monthly (December 2026) • example.org: Jan 2027"
+    )
+    assert _advance_yearly_due_date("17 Dec 2026", 2027) == "17 Dec 2027"
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        db = FleetDatabase(db_path=Path(tmpdir) / "rollover_test.db")
+
+        # Seed legacy November 2026 Monthly tasks (one completed on 12 Nov, one pending, one fixed-day completed)
+        with db._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                INSERT INTO tasks (title, description, source, priority, status, due_date, created_at, updated_at, assigned_agent, cycle_key)
+                VALUES (?, ?, 'Monthly', 'P1', 'completed', 'By 30 Nov 2026 (Month: November • Year: 2026)',
+                        '2026-11-05T08:13:07', '2026-11-12T09:05:49', 'AgendaAgent', '')
+                """,
+                ("Monthly — Bank Loan Payment", "Monthly EMI payment"),
+            )
+            loan_id = int(cur.lastrowid or 0)
+            cur.execute(
+                """
+                INSERT INTO tasks (title, description, source, priority, status, due_date, created_at, updated_at, assigned_agent, cycle_key)
+                VALUES (?, ?, 'Monthly', 'P1', 'completed', '04 Nov 2026 (4th of every month)',
+                        '2026-11-06T10:04:00', '2026-11-12T08:41:07', 'AgendaAgent', '')
+                """,
+                ("Monthly — Credit Card Bill Payment: Axis Bank", "Pay on 4th of every month"),
+            )
+            card_id = int(cur.lastrowid or 0)
+            cur.execute(
+                """
+                INSERT INTO tasks (title, description, source, priority, status, due_date, created_at, updated_at, assigned_agent, cycle_key)
+                VALUES (?, ?, 'Monthly', 'P2', 'pending', 'By 30 Nov 2026 (Month: November • Year: 2026)',
+                        '2026-11-05T08:13:07', '2026-11-05T08:13:07', 'AgendaAgent', '')
+                """,
+                ("Monthly — Check Auto Payments", "Verify auto-debits"),
+            )
+            auto_id = int(cur.lastrowid or 0)
+            cur.execute(
+                """
+                INSERT INTO tasks (title, description, source, priority, status, due_date, created_at, updated_at, assigned_agent, cycle_key)
+                VALUES (?, ?, 'Yearly', 'P1', 'completed', 'Annual 2026 Renewal (Jan–Dec 2026)',
+                        '2026-01-10T08:00:00', '2026-05-15T10:00:00', 'AgendaAgent', '2026')
+                """,
+                ("Yearly — Health Insurance Renewal", "Annual health policy"),
+            )
+            yearly_done_id = int(cur.lastrowid or 0)
+            cur.execute(
+                """
+                INSERT INTO tasks (title, description, source, priority, status, due_date, created_at, updated_at, assigned_agent, cycle_key)
+                VALUES (?, ?, 'Yearly', 'P1', 'pending', '25 Jan 2027 (Month: January • Year: 2027)',
+                        '2026-11-05T08:13:07', '2026-11-05T08:13:07', 'AgendaAgent', '')
+                """,
+                ("Yearly — Income Tax Proof Submission (Jan 25th)", "Submit proofs"),
+            )
+            yearly_future_id = int(cur.lastrowid or 0)
+            conn.commit()
+
+        # 2. Roll over on Dec 5, 2026
+        stats = db.rollover_recurring_tasks(now=datetime(2026, 12, 5, 7, 30, 0))
+        assert stats["reopened_monthly"] == 2
+        assert stats["advanced_due_monthly"] == 3
+        assert stats["archived_cycles"] == 2
+        assert stats["reopened_yearly"] == 0
+
+        # Idempotent on immediate second run in December
+        stats2 = db.rollover_recurring_tasks(now=datetime(2026, 12, 5, 7, 35, 0))
+        assert stats2["reopened_monthly"] == 0
+        assert stats2["advanced_due_monthly"] == 0
+
+        tasks_by_id = {t["id"]: t for t in db.list_tasks(limit=50)}
+        # Previously completed November tasks are now pending for Dec 2026 with preserved Nov history!
+        assert tasks_by_id[loan_id]["status"] == "pending"
+        assert tasks_by_id[loan_id]["cycle_key"] == "2026-12"
+        assert tasks_by_id[loan_id]["due_date"] == "By 31 Dec 2026 (Month: December • Year: 2026)"
+        assert tasks_by_id[loan_id]["last_completed_cycle"] == "2026-11"
+        assert tasks_by_id[loan_id]["last_completed_at"] == "2026-11-12T09:05:49"
+        assert tasks_by_id[loan_id]["completed_cycles_count"] == 1
+
+        assert tasks_by_id[card_id]["status"] == "pending"
+        assert tasks_by_id[card_id]["due_date"] == "04 Dec 2026 (4th of every month)"
+        assert tasks_by_id[card_id]["last_completed_cycle"] == "2026-11"
+
+        assert tasks_by_id[auto_id]["status"] == "pending"
+        assert tasks_by_id[auto_id]["due_date"] == "By 31 Dec 2026 (Month: December • Year: 2026)"
+        assert tasks_by_id[auto_id]["last_completed_cycle"] is None
+
+        # Yearly tasks untouched in Dec 2026
+        assert tasks_by_id[yearly_done_id]["status"] == "completed"
+        assert tasks_by_id[yearly_future_id]["status"] == "pending"
+        assert tasks_by_id[yearly_future_id]["due_date"] == "25 Jan 2027 (Month: January • Year: 2027)"
+
+        # 3. Complete loan task in Dec 2026, then uncheck it -> Nov 2026 history MUST remain preserved!
+        assert db.update_task_status(loan_id, "completed") is True
+        hist_after_dec = db.list_task_cycle_completions(task_id=loan_id)
+        assert len(hist_after_dec) == 2
+        assert db.update_task_status(loan_id, "pending") is True
+        hist_after_uncheck = db.list_task_cycle_completions(task_id=loan_id)
+        assert len(hist_after_uncheck) == 1
+        assert hist_after_uncheck[0]["cycle_key"] == "2026-11"
+
+        # 4. Roll over into Jan 2027 -> completed 2026 Yearly task reopens for 2027!
+        stats_2027 = db.rollover_recurring_tasks(now=datetime(2027, 1, 2, 8, 0, 0))
+        assert stats_2027["reopened_yearly"] == 1
+        with db._get_connection() as conn:
+            yr_row = conn.execute("SELECT status, due_date, cycle_key FROM tasks WHERE id = ?", (yearly_done_id,)).fetchone()
+            assert yr_row["status"] == "pending"
+            assert yr_row["cycle_key"] == "2027"
+            assert "2027" in yr_row["due_date"]
+
+        # 5. Frontend tasks.js uses cycle-accurate labels and renders Last Done history pill
+        root_dir = Path(__file__).resolve().parent.parent
+        tasks_js = (root_dir / "fleet" / "web" / "static" / "js" / "tasks.js").read_text(encoding="utf-8")
+        assert "function _formatCycleKeyLabel(" in tasks_js
+        assert "function _buildRecurringHistoryMeta(" in tasks_js
+        assert "🕘 Last Done:" in tasks_js
+        assert "donePeriodLabel" in tasks_js
+
+
+def test_task_notes_and_skip_current_cycle_rollover():
+    """Verify persistent notes on Daily/Monthly/Yearly tasks, Skip-for-Cycle, auto-reopen next cycle, and unified API."""
+    from datetime import datetime
+    from unittest.mock import MagicMock, patch
+    import fleet.server as srv
+    from fleet.api.tasks_api import collect_unified_fleet_tasks, post_unified_task_action
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        db = FleetDatabase(db_path=Path(tmpdir) / "task_notes_test.db")
+        tid_m = db.add_task(
+            title="Monthly — Rent Payment",
+            description="Monthly rent transfer",
+            priority="P1",
+            source="Monthly",
+            due_date="By 31 Dec 2026 (Month: December • Year: 2026)",
+            notes="Initial note",
+        )
+        tid_d = db.add_task(
+            title="Review cloud bill",
+            description="Check invoice line items",
+            priority="P2",
+            source="Daily",
+        )
+        assert tid_m > 0 and tid_d > 0
+
+        # 1. Save notes without changing status via unified_action
+        with patch.object(srv, "db", db):
+            h = MagicMock()
+            post_unified_task_action(h, {
+                "action_type": "core_task",
+                "raw_id": tid_d,
+                "sub_action": "save_notes",
+                "notes": "Wait for updated PDF from vendor",
+            })
+            assert h._send_json.call_args[0][0]["status"] == "updated"
+            assert h._send_json.call_args[0][0]["notes"] == "Wait for updated PDF from vendor"
+
+            # 2. Skip Monthly task for current cycle with reason note
+            h.reset_mock()
+            post_unified_task_action(h, {
+                "action_type": "core_task",
+                "raw_id": tid_m,
+                "sub_action": "skip_cycle",
+                "notes": "Skipping Dec 2026 — paid 2 months in advance",
+            })
+            skip_resp = h._send_json.call_args[0][0]
+            assert skip_resp["status"] == "updated"
+            assert skip_resp["notes"] == "Skipping Dec 2026 — paid 2 months in advance"
+
+            # Also verify notes on non-core unified tasks persist in unified_task_notes_json
+            h.reset_mock()
+            post_unified_task_action(h, {
+                "action_type": "hydration",
+                "raw_id": "hyd_today",
+                "sub_action": "save_notes",
+                "notes": "Add electrolytes after workout",
+            })
+            assert h._send_json.call_args[0][0]["status"] == "updated"
+
+        by_id = {t["id"]: t for t in db.list_tasks(limit=50)}
+        assert by_id[tid_m]["status"] == "skipped"
+        assert by_id[tid_m]["notes"] == "Skipping Dec 2026 — paid 2 months in advance"
+        assert by_id[tid_d]["status"] == "pending"
+        assert by_id[tid_d]["notes"] == "Wait for updated PDF from vendor"
+
+        # 3. Verify unified feed hydrates non-core task notes too
+        unified = collect_unified_fleet_tasks(db, None)
+        hyd_item = next((u for u in unified if u.get("action_type") == "hydration"), None)
+        if hyd_item is not None:
+            assert hyd_item.get("notes") == "Add electrolytes after workout"
+
+        # 4. Roll over into January 2027 -> skipped Dec task automatically reopens to pending!
+        with db._get_connection() as conn:
+            conn.execute("UPDATE tasks SET cycle_key = '2026-12' WHERE id = ?", (tid_m,))
+            conn.commit()
+        stats_jan = db.rollover_recurring_tasks(now=datetime(2027, 1, 2, 8, 0, 0))
+        assert stats_jan["reopened_monthly"] == 1
+        with db._get_connection() as conn:
+            row_jan = conn.execute("SELECT status, due_date, notes, cycle_key FROM tasks WHERE id = ?", (tid_m,)).fetchone()
+            assert row_jan["status"] == "pending"
+            assert row_jan["cycle_key"] == "2027-01"
+            assert "Jan 2027" in row_jan["due_date"]
+            assert row_jan["notes"] == "Skipping Dec 2026 — paid 2 months in advance"
+
+        # 5. Unskip / Reopen action works cleanly
+        res_skip2 = db.update_task_notes(tid_m, notes="Deferring Jan too", skip_current_cycle=True)
+        assert res_skip2["status"] == "skipped"
+        res_unskip = db.update_task_notes(tid_m, notes="Deferring Jan too", skip_current_cycle=False)
+        assert res_unskip["status"] == "pending"
+        assert res_unskip["notes"] == "Deferring Jan too"
+
+        # 6. Frontend tasks.js contains combined Edit + Notes handlers & skip-cycle support
+        root_dir = Path(__file__).resolve().parent.parent
+        tasks_js = (root_dir / "fleet" / "web" / "static" / "js" / "tasks.js").read_text(encoding="utf-8")
+        for sym in (
+            "function openTaskNotesInline(",
+            "function saveTaskNotes(",
+            "function captureTaskNotesDraft(",
+            "skip_cycle",
+            "unskip_cycle",
+            "window._notesTaskId",
+        ):
+            assert sym in tasks_js, f"Missing {sym} in tasks.js"
+
+
+def test_sqlite_pool_disk_io_recovery_and_combined_edit_notes_ui():
+    """Verify SQLite pool & tasks_api recover from stale disk I/O handles and tasks.js uses ONE combined Edit+Notes button."""
+    import sqlite3
+    from unittest.mock import patch
+    from fleet.core.db.pool import SQLiteConnectionPool, close_current_thread_pooled_connection
+    from fleet.api.tasks_api import _run_with_sqlite_io_recovery
+
+    # 1. SQLiteConnectionPool uses PRAGMA schema_version and recycles broken/stale handles transparently
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "io_recovery.db"
+        pool = SQLiteConnectionPool()
+        try:
+            c1 = pool.get_connection(db_path)
+            c1.execute("CREATE TABLE IF NOT EXISTS probe_t (id INTEGER PRIMARY KEY)")
+            c1.commit()
+            c1.close()
+
+            class _BrokenHandle:
+                in_transaction = False
+
+                def execute(self, sql, *args, **kwargs):
+                    if "PRAGMA schema_version" in sql:
+                        raise sqlite3.OperationalError("disk I/O error")
+                    return None
+
+                def close(self):
+                    return None
+
+            # Inject a stale OS file handle into the thread-local pool slot
+            pool._local.conn = _BrokenHandle()
+            pool._local.last_probe_ts = 0.0  # force TTL health probe
+            c2 = pool.get_connection(db_path)
+            assert c2 is not None
+            assert isinstance(c2, sqlite3.Connection)
+            assert c2.execute("PRAGMA schema_version").fetchone() is not None
+        finally:
+            pool.close_all()
+            close_current_thread_pooled_connection()
+
+    # 2. _run_with_sqlite_io_recovery resets pools once on transient 'disk I/O error'
+    attempts = {"n": 0}
+
+    def _flaky_op():
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise sqlite3.OperationalError("disk I/O error")
+        return {"status": "updated", "new_status": "completed"}
+
+    with patch("fleet.core.db.pool.close_all_pooled_connections") as mock_reset:
+        res = _run_with_sqlite_io_recovery(_flaky_op)
+        assert res["new_status"] == "completed"
+        assert attempts["n"] == 2
+        assert mock_reset.call_count == 1
+
+    # Non-I/O OperationalError must propagate immediately without silent swallowing
+    try:
+        _run_with_sqlite_io_recovery(lambda: (_ for _ in ()).throw(sqlite3.OperationalError("no such column: bogus")))
+        assert False, "Expected non-I/O OperationalError to re-raise"
+    except sqlite3.OperationalError as exc:
+        assert "no such column" in str(exc)
+
+    # 3. Frontend tasks.js combines Add Note + Edit Task into ONE button & handles checkbox errors visibly
+    root_dir = Path(__file__).resolve().parent.parent
+    tasks_js = (root_dir / "fleet" / "web" / "static" / "js" / "tasks.js").read_text(encoding="utf-8")
+    assert "const editAndNotesBtnHtml =" in tasks_js
+    assert "${editAndNotesBtnHtml}" in tasks_js
+    assert "notesBtnHtml" not in tasks_js, "Separate Add Note button should be merged into editAndNotesBtnHtml"
+    assert "notesDrawerHtml" not in tasks_js, "Separate Notes drawer should be merged into editFormHtml"
+    assert "if (!res.ok)" in tasks_js
+    assert "AFCCUI.showToast" in tasks_js
+
+
+def test_local_ssd_db_path_resolution_and_wal_mirror_sync():
+    """Verify resolve_db_paths() and sync_database_to_mirror() flush WAL transactions cleanly to mirror."""
+    import json as _json
+    import sqlite3
+    from fleet.config import resolve_db_paths
+    from fleet.core.db.backup import sync_database_to_mirror, verify_backup_integrity
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_root = Path(tmpdir)
+        repo_data = tmp_root / "repo_data"
+        repo_data.mkdir()
+        ssd_dir = tmp_root / "ssd_data"
+        ssd_dir.mkdir()
+
+        # 1. Default resolution without env or config file
+        p_def, m_def = resolve_db_paths(data_dir=repo_data, env={})
+        assert p_def == repo_data / "fleet_memory.db"
+        assert m_def is None
+
+        # 2. Resolution via fleet_db_location.json
+        ssd_db = ssd_dir / "fleet_memory.db"
+        mirror_db = repo_data / "fleet_memory.db"
+        (repo_data / "fleet_db_location.json").write_text(
+            _json.dumps({"db_path": str(ssd_db), "mirror_db_path": str(mirror_db)}),
+            encoding="utf-8",
+        )
+        p_cfg, m_cfg = resolve_db_paths(data_dir=repo_data, env={})
+        assert p_cfg == ssd_db
+        assert m_cfg == mirror_db
+
+        # 3. Env var override takes highest priority
+        custom_env_db = ssd_dir / "override.db"
+        p_env, m_env = resolve_db_paths(
+            data_dir=repo_data,
+            env={"FLEET_DB_PATH": str(custom_env_db), "FLEET_DB_MIRROR_PATH": str(mirror_db)},
+        )
+        assert p_env == custom_env_db
+        assert m_env == mirror_db
+
+        # 4. Write WAL transactions to SSD DB, keep an active reader open so WAL exists, and sync to mirror
+        c_write = sqlite3.connect(str(ssd_db))
+        c_write.execute("PRAGMA journal_mode=WAL")
+        c_write.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)")
+        c_write.execute("INSERT INTO items (label) VALUES (?)", ("from_ssd_wal_tx",))
+        c_write.commit()
+
+        # Sync while DB is in WAL mode
+        res = sync_database_to_mirror(
+            source_db_path=ssd_db,
+            mirror_db_path=mirror_db,
+            checkpoint_mode="PASSIVE",
+            sync_wal_snapshot=True,
+        )
+        c_write.close()
+
+        assert res["status"] == "synced"
+        assert mirror_db.is_file()
+        assert verify_backup_integrity(mirror_db)
+
+        # Verify the WAL-committed row is present in the synced mirror DB
+        c_mir = sqlite3.connect(str(mirror_db))
+        rows = [r[0] for r in c_mir.execute("SELECT label FROM items").fetchall()]
+        c_mir.close()
+        assert rows == ["from_ssd_wal_tx"]
+
+        # Verify wal_sync manifest written cleanly
+        manifest_path = repo_data / "wal_sync" / "last_sync.json"
+        assert manifest_path.is_file()
+        manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert manifest["sha256"] == res["sha256"]
+
+        # 5. Skip cleanly when mirror is None or same path
+        skip_same = sync_database_to_mirror(source_db_path=ssd_db, mirror_db_path=ssd_db)
+        assert skip_same["status"] == "skipped"
+
+
+
+
 
 
 

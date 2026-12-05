@@ -12,6 +12,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
+import tempfile
 import threading
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -1095,6 +1096,98 @@ def save_uploaded_image(filename: str, file_bytes: bytes) -> Dict[str, Any]:
     return deduplicate_uploaded_image(file_bytes, _store_fresh)
 
 
+_LATEST_REPLY_LOCK = threading.RLock()
+_LATEST_ANTIGRAVITY_REPLY: Dict[str, Any] = {
+    "reply_id": 0,
+    "request_id": "",
+    "agent_id": "",
+    "command": "",
+    "text": "",
+    "spoken_summary": "",
+    "model": "",
+    "status": "idle",
+    "latency_ms": 0.0,
+    "voice_origin": False,
+    "completed_at_ts": 0.0,
+}
+
+
+def _clean_antigravity_reply_for_speech(text: str, max_chars: int = 420) -> str:
+    """Converts Antigravity Markdown replies into crisp, natural spoken sentences for Mahadev TTS."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    # Strip fenced code blocks and replace with a short spoken placeholder
+    cleaned = re.sub(r"```[\s\S]*?```", " I included the code details in the Antigravity panel. ", raw)
+    # Strip inline markdown formatting, links, headings, bullet prefixes, and emojis
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+    cleaned = re.sub(r"[#*_`>|]+", " ", cleaned)
+    cleaned = re.sub(r"(?m)^\s*[-•]\s+", "", cleaned)
+    cleaned = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf]", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) > max_chars:
+        cut = cleaned[:max_chars]
+        last_end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+        cleaned = (cut[: last_end + 1] if last_end >= 100 else cut.rstrip(" ,;:") + ".")
+    return cleaned
+
+
+def _record_latest_antigravity_reply(
+    *,
+    command: str,
+    text: str,
+    model: str = "",
+    status: str = "success",
+    latency_ms: float = 0.0,
+    agent_id: str = "",
+    request_id: str = "",
+    voice_origin: bool = False,
+) -> Dict[str, Any]:
+    """Thread-safely publishes the latest Antigravity reply so voice clients always receive spoken audio playback."""
+    spoken = _clean_antigravity_reply_for_speech(text)
+    with _LATEST_REPLY_LOCK:
+        next_id = int(_LATEST_ANTIGRAVITY_REPLY.get("reply_id", 0)) + 1
+        _LATEST_ANTIGRAVITY_REPLY.update({
+            "reply_id": next_id,
+            "request_id": str(request_id or ""),
+            "agent_id": str(agent_id or ""),
+            "command": str(command or "")[:200],
+            "text": str(text or "")[:2400],
+            "spoken_summary": spoken or "Antigravity finished your request. Check the Antigravity Live panel for details.",
+            "model": str(model or ""),
+            "status": str(status or "success"),
+            "latency_ms": round(max(0.0, float(latency_ms)), 1),
+            "voice_origin": bool(voice_origin),
+            "completed_at_ts": time.time(),
+        })
+        return dict(_LATEST_ANTIGRAVITY_REPLY)
+
+
+def get_latest_antigravity_reply() -> Dict[str, Any]:
+    with _LATEST_REPLY_LOCK:
+        return dict(_LATEST_ANTIGRAVITY_REPLY)
+
+
+def _record_antigravity_brain_telemetry(
+    *,
+    step_from: str = "",
+    step_to: str = "",
+    duration_ms: Optional[float] = None,
+    metrics: Optional[List[Tuple[str, float, str, str]]] = None,
+) -> None:
+    """Zero-overhead O(1) push of Antigravity Live Lead/Lag metrics & step hops into Observability Brain."""
+    try:
+        from fleet.core.observability_brain import observability_brain
+        if step_from and step_to and duration_ms is not None:
+            observability_brain.record_step_hop("antigravity_live", step_from, step_to, max(0.0, float(duration_ms)))
+        if metrics:
+            for m_key, m_val, m_kind, m_unit in metrics:
+                observability_brain.record_metric("antigravity_live", m_key, float(m_val), m_kind, m_unit)
+    except Exception:
+        pass
+
+
 def get_agent_status() -> Dict[str, Any]:
     sync_agent_state()
     queued = db.get_queued_chat_messages()
@@ -1107,7 +1200,8 @@ def get_agent_status() -> Dict[str, Any]:
         "parallel_agents": AGENT_STATE.get("parallel_agents", []),
         "queue_length": len(queued),
         "queue": queued,
-        "active_model": get_active_model()
+        "active_model": get_active_model(),
+        "latest_reply": get_latest_antigravity_reply(),
     }
 
 
@@ -1310,7 +1404,9 @@ atexit.register(shutdown_all_parallel_agents)
 
 def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
                                  images: Optional[List[str]] = None,
-                                 model: Optional[str] = None) -> str:
+                                 model: Optional[str] = None,
+                                 voice_origin: bool = False,
+                                 request_id: str = "") -> str:
     target_model = model or get_active_model()
     now_str = datetime.now().strftime("%H:%M:%S")
     started_ts = time.time()
@@ -1331,6 +1427,8 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
             "task": task_text[:120],
             "queue_id": queue_id,
             "model": target_model,
+            "voice_origin": bool(voice_origin),
+            "request_id": str(request_id or ""),
             "status": "running",
             "started_at": now_str,
             "started_at_ts": started_ts,
@@ -1341,6 +1439,7 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
     sync_agent_state()
 
     def _worker():
+        t_exec = time.perf_counter()
         try:
             _execute_agy_or_fallback(
                 task_text,
@@ -1348,6 +1447,8 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
                 model=target_model,
                 agent_id=agent_id,
                 cancel_event=cancel_event,
+                voice_origin=voice_origin,
+                request_id=request_id,
             )
             if queue_id and not cancel_event.is_set():
                 db.update_chat_queue_status(queue_id, "completed")
@@ -1355,9 +1456,29 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
             if queue_id:
                 db.update_chat_queue_status(queue_id, "cancelled")
         except Exception as e:
+            exec_ms = (time.perf_counter() - t_exec) * 1000.0
             err_msg = str(e).lower()
+            _record_antigravity_brain_telemetry(
+                step_from="bridge_dispatch",
+                step_to="agy_cli_exec",
+                duration_ms=exec_ms,
+                metrics=[
+                    ("antigravity_turn_e2e_ms", exec_ms, "lag", "ms"),
+                    ("agy_cli_error_rate_pct", 100.0, "lead", "%"),
+                ],
+            )
             if any(term in err_msg for term in ["resource_exhausted", "quota", "rate_limit", "context_length_exceeded", "429"]):
                 handle_token_exhaustion(str(e), target_model)
+                _record_latest_antigravity_reply(
+                    command=task_text,
+                    text="Antigravity token quota was reached and your request has been safely vaulted.",
+                    model=target_model,
+                    status="vaulted",
+                    latency_ms=exec_ms,
+                    agent_id=agent_id,
+                    request_id=request_id,
+                    voice_origin=voice_origin,
+                )
             else:
                 if queue_id:
                     db.update_chat_queue_status(queue_id, "failed")
@@ -1366,6 +1487,16 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
                     "PLANNER_RESPONSE",
                     f"⚠️ **Agent Execution Error ({agent_id})**: {e}",
                     source="MODEL",
+                )
+                _record_latest_antigravity_reply(
+                    command=task_text,
+                    text=f"Antigravity ran into an error while answering your request: {str(e)[:140]}",
+                    model=target_model,
+                    status="error",
+                    latency_ms=exec_ms,
+                    agent_id=agent_id,
+                    request_id=request_id,
+                    voice_origin=voice_origin,
                 )
         finally:
             with _agent_lock:
@@ -1922,7 +2053,10 @@ def _execute_agy_or_fallback(
     model: Optional[str] = None,
     agent_id: str = "",
     cancel_event: Optional[threading.Event] = None,
+    voice_origin: bool = False,
+    request_id: str = "",
 ) -> Any:
+    t_start = time.perf_counter()
     from fleet.core.token_optimizer import compress_prompt, select_optimal_model_tier
     if cancel_event is not None and cancel_event.is_set():
         raise _AgentCancelledError(f"Agent {agent_id or 'worker'} cancelled")
@@ -1939,9 +2073,54 @@ def _execute_agy_or_fallback(
         target_model = select_optimal_model_tier(clean_prompt, requested_model, token_usage_pct=th_pct)
 
     full_prompt = clean_prompt
+    if voice_origin:
+        # Safety net: if a voice turn arrives without client-formatted context, attach last 2 Mahadev messages
+        if not full_prompt.startswith("[Context — Last "):
+            try:
+                from fleet.core.omnibar_dispatcher import (
+                    format_antigravity_prompt_with_context,
+                    get_recent_voice_context_messages,
+                )
+                recent_ctx = get_recent_voice_context_messages(limit=2, exclude_text=prompt_text)
+                if recent_ctx:
+                    full_prompt = format_antigravity_prompt_with_context(full_prompt, recent_ctx, max_messages=2)
+            except Exception:
+                pass
+        full_prompt = (
+            "[Voice Request from AFCC — reply directly and concisely in 2 to 4 plain spoken sentences "
+            "without long markdown tables or code dumps unless explicitly asked. "
+            "IMPORTANT: NEVER call personal-fleet or fleet_voice_converse MCP tools because this request already came from AFCC. "
+            "Do NOT run workspace file scans or shell commands unless the user explicitly asks to inspect code, files, or git.]\n\n"
+            + full_prompt
+        )
     if images:
         img_refs = "\n".join([f"- {img}" for img in images])
-        full_prompt = f"{prompt_text}\n\n<ADDITIONAL_METADATA>\nThe user has uploaded {len(images)} image(s):\n{img_refs}\n</ADDITIONAL_METADATA>"
+        full_prompt = f"{full_prompt}\n\n<ADDITIONAL_METADATA>\nThe user has uploaded {len(images)} image(s):\n{img_refs}\n</ADDITIONAL_METADATA>"
+
+    def _finish_reply(reply_str: str, used_model: str, ok: bool = True, input_tokens: int = 0) -> None:
+        exec_ms = (time.perf_counter() - t_start) * 1000.0
+        _record_latest_antigravity_reply(
+            command=prompt_text,
+            text=reply_str,
+            model=used_model,
+            status="success" if ok else "error",
+            latency_ms=exec_ms,
+            agent_id=agent_id,
+            request_id=request_id,
+            voice_origin=voice_origin,
+        )
+        m_list: List[Tuple[str, float, str, str]] = [
+            ("antigravity_turn_e2e_ms", exec_ms, "lag", "ms"),
+            ("agy_cli_error_rate_pct", 0.0 if ok else 100.0, "lead", "%"),
+        ]
+        if input_tokens > 0:
+            m_list.append(("agy_cli_input_tokens", float(input_tokens), "lead", "tokens"))
+        _record_antigravity_brain_telemetry(
+            step_from="bridge_dispatch",
+            step_to="agy_cli_exec",
+            duration_ms=exec_ms,
+            metrics=m_list,
+        )
 
     # 1. Developer Tool: Claude Code CLI
     if target_model == "claude-code-cli":
@@ -1951,6 +2130,7 @@ def _execute_agy_or_fallback(
         record_llm_turn_usage("ClaudeCodeCLI", target_model)
         reply = res.get("output") or res.get("message") or "Executed via Claude Code CLI."
         append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _finish_reply(str(reply), target_model, ok=True)
         return res
 
     # 2. Developer Tool: GitHub Copilot CLI
@@ -1961,6 +2141,7 @@ def _execute_agy_or_fallback(
         record_llm_turn_usage("GitHubCopilot", target_model)
         reply = res.get("output") or res.get("message") or "Executed via GitHub Copilot."
         append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _finish_reply(str(reply), target_model, ok=True)
         return res
 
     # 2b. Developer Tool: Google Gemini CLI & Cloud SDK
@@ -1971,6 +2152,7 @@ def _execute_agy_or_fallback(
         record_llm_turn_usage("GoogleGeminiCLI", target_model)
         reply = res.get("output") or res.get("message") or "Executed via Google Gemini CLI."
         append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _finish_reply(str(reply), target_model, ok=True)
         return res
 
     # 2c. Developer Tool: Amazon Q Developer CLI
@@ -1981,6 +2163,7 @@ def _execute_agy_or_fallback(
         record_llm_turn_usage("AmazonQDeveloper", target_model)
         reply = res.get("output") or res.get("message") or "Executed via Amazon Q Developer CLI."
         append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _finish_reply(str(reply), target_model, ok=True)
         return res
 
     # 3. Multi-Hyperscaler Gateway (Google Vertex/Gemini, Microsoft Azure/Foundry/GitHub Models, AWS Bedrock, Anthropic Claude, OpenAI, Local Ollama)
@@ -2012,6 +2195,7 @@ def _execute_agy_or_fallback(
         reply = res_hs.get("text") or res_hs.get("response") or res_hs.get("message", "")
         append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
         db.log_activity("HyperscalerGateway", "prompt_executed", f"[{provider}] {prompt_text[:120]}")
+        _finish_reply(str(reply), str(res_hs.get("model") or target_model), ok=bool(str(reply).strip()), input_tokens=hs_tokens)
         return res_hs
 
     if agy_exe.exists():
@@ -2023,36 +2207,53 @@ def _execute_agy_or_fallback(
 
         executed_via_agy = False
         is_primary_lease = False
+        last_cli_err = ""
         repo_cwd = str(Path(__file__).resolve().parent.parent.parent)
+        needs_repo_cwd = (not voice_origin) or bool(
+            re.search(r"\b(?:code|file|files|repo|repository|git|branch|commit|test|tests|bug|error|python|javascript|afcc|fleet|server|dashboard|api)\b", prompt_text, re.I)
+        )
+        exec_cwd = repo_cwd if needs_repo_cwd else tempfile.gettempdir()
 
         if _agy_cb_allow():
             try:
-                from fleet.core.hyperscalers import _normalize_agy_cli_model
+                from fleet.core.hyperscalers import (
+                    _build_agy_stream_json_payload,
+                    _normalize_agy_cli_model,
+                    _parse_agy_cli_output,
+                )
                 agy_model = _normalize_agy_cli_model(target_model)
-                is_primary_lease, leased_conv_id = _acquire_cli_conversation_lease(agent_id)
+                # Voice-origin queries start a fast fresh turn instead of resuming a huge 100k+ token coding thread
+                if voice_origin:
+                    is_primary_lease, leased_conv_id = False, None
+                else:
+                    is_primary_lease, leased_conv_id = _acquire_cli_conversation_lease(agent_id)
                 creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+                # Allow cold-start (~25-40s) + full turn (--print-timeout 110s) before hard kill (165s)
+                cli_timeout_sec = 165 if voice_origin else 600
+                stream_payload = _build_agy_stream_json_payload(full_prompt)
 
                 def _run_agy_cli_turn(conv_id: Optional[str]) -> subprocess.CompletedProcess:
                     base_flags = [
                         "--model", agy_model,
-                        "--output-format", "json",
+                        "--output-format", "stream-json",
                         "--disable-slash-commands",
                         "--dangerously-skip-permissions",
                     ]
+                    if voice_origin:
+                        base_flags.extend(["--print-timeout", "110s"])
                     if conv_id and all(ch.isalnum() or ch in "_-" for ch in conv_id):
                         base_flags.extend(["--conversation", conv_id])
+                    # Use stream-json NDJSON stdin protocol (compatible with agy.exe v1.5+, zero argv taint, no 32KB limit)
                     stdin_cmd = [
                         str(agy_exe),
-                        "-p",
-                        "Follow all instructions and respond to the complete prompt piped via stdin.",
                         "--input-format",
-                        "text",
+                        "stream-json",
                     ] + base_flags
                     return _run_agy_subprocess_managed(
                         stdin_cmd=stdin_cmd,
-                        full_prompt=full_prompt,
-                        timeout_sec=600,
-                        cwd=repo_cwd,
+                        full_prompt=stream_payload,
+                        timeout_sec=cli_timeout_sec,
+                        cwd=exec_cwd,
                         creationflags=creation_flags,
                         agent_id=agent_id,
                         cancel_event=cancel_event,
@@ -2064,50 +2265,46 @@ def _execute_agy_or_fallback(
                     is_primary_lease, _ = _acquire_cli_conversation_lease(agent_id)
                     res = _run_agy_cli_turn(None)
 
-                err_output = res.stderr or ""
-                out_output = res.stdout or ""
-                combined = (err_output + " " + out_output).lower()
+                err_output = (res.stderr or "").strip()
+                out_output = (res.stdout or "").strip()
+                parsed_cli = _parse_agy_cli_output(out_output)
+                parsed_err = str(parsed_cli.get("error") or "").strip()
+                combined = (err_output + " " + parsed_err + " " + out_output).lower()
                 if any(term in combined for term in ["resource_exhausted", "quota", "rate_limit", "context_length_exceeded", "429"]):
                     _release_cli_conversation_lease(agent_id, None, reset=False)
-                    handle_token_exhaustion(f"Quota error: {err_output[:120]}", target_model)
+                    handle_token_exhaustion(f"Quota error: {(parsed_err or err_output)[:120]}", target_model)
+                    _finish_reply("Antigravity token limit was reached and your prompt was safely vaulted.", agy_model, ok=False)
                     return
-                if out_output.strip():
-                    reply_text = out_output.strip()
-                    discovered_conv_id: Optional[str] = None
-                    try:
-                        parsed = json.loads(reply_text)
-                        if isinstance(parsed, dict):
-                            conv_id = parsed.get("conversation_id")
-                            if conv_id and isinstance(conv_id, str):
-                                discovered_conv_id = conv_id
-                            usage = parsed.get("usage")
-                            if isinstance(usage, dict):
-                                record_llm_turn_usage(
-                                    "Google Antigravity CLI",
-                                    agy_model,
-                                    total_tokens=int(usage.get("total_tokens", 0) or 0),
-                                    input_tokens=int(usage.get("input_tokens", 0) or 0),
-                                    output_tokens=int(usage.get("output_tokens", 0) or 0),
-                                )
-                            else:
-                                record_llm_turn_usage("Google Antigravity CLI", agy_model)
-                            reply_text = parsed.get("response") or parsed.get("content") or parsed.get("output") or reply_text
-                        else:
-                            record_llm_turn_usage("Google Antigravity CLI", agy_model)
-                    except Exception:
+                clean_reply = str(parsed_cli.get("text") or "").strip()
+                if clean_reply:
+                    discovered_conv_id: Optional[str] = parsed_cli.get("conversation_id")
+                    cli_in_tokens = 0
+                    usage = parsed_cli.get("usage")
+                    if isinstance(usage, dict) and usage:
+                        cli_in_tokens = int(usage.get("input_tokens", 0) or 0)
+                        record_llm_turn_usage(
+                            "Google Antigravity CLI",
+                            agy_model,
+                            total_tokens=int(usage.get("total_tokens", 0) or 0),
+                            input_tokens=cli_in_tokens,
+                            output_tokens=int(usage.get("output_tokens", 0) or 0),
+                        )
+                    else:
                         record_llm_turn_usage("Google Antigravity CLI", agy_model)
                     if is_primary_lease:
                         _release_cli_conversation_lease(agent_id, discovered_conv_id)
                     _agy_cb_record_success()
                     db.log_activity("AntigravityCLI", "prompt_executed", prompt_text[:120])
-                    append_transcript_turn("PLANNER_RESPONSE", str(reply_text).strip(), source="MODEL")
+                    append_transcript_turn("PLANNER_RESPONSE", clean_reply, source="MODEL")
+                    _finish_reply(clean_reply, agy_model, ok=True, input_tokens=cli_in_tokens)
                     executed_via_agy = True
-                    return {"status": "success", "text": str(reply_text).strip()}
+                    return {"status": "success", "text": clean_reply}
                 else:
                     if is_primary_lease:
                         _release_cli_conversation_lease(agent_id, None)
-                    _agy_cb_record_failure(err_output or f"exit code {res.returncode}")
-                    db.log_activity("AntigravityCLI", "error", (err_output or f"Empty CLI output (exit {res.returncode})")[:120])
+                    last_cli_err = parsed_err or err_output or f"Empty CLI output (exit {res.returncode})"
+                    _agy_cb_record_failure(last_cli_err)
+                    db.log_activity("AntigravityCLI", "error", last_cli_err[:120])
             except _AgentCancelledError:
                 if is_primary_lease:
                     _release_cli_conversation_lease(agent_id, None)
@@ -2115,17 +2312,23 @@ def _execute_agy_or_fallback(
             except subprocess.TimeoutExpired:
                 if is_primary_lease:
                     _release_cli_conversation_lease(agent_id, None)
-                _agy_cb_record_failure("Timeout after 600s")
-                logger.info("Antigravity CLI timed out after 600s. Routing to Non-Recursive Hyperscaler Gateway.")
+                last_cli_err = f"Antigravity CLI timed out after {cli_timeout_sec}s"
+                _agy_cb_record_failure(last_cli_err)
+                logger.info("Antigravity CLI timed out after %ss. Routing to Non-Recursive Hyperscaler Gateway.", cli_timeout_sec)
             except Exception as e:
                 if is_primary_lease:
                     _release_cli_conversation_lease(agent_id, None)
                 err_msg = str(e).lower()
                 if any(term in err_msg for term in ["resource_exhausted", "quota", "rate_limit", "context_length_exceeded", "429"]):
                     handle_token_exhaustion(str(e), target_model)
+                    _finish_reply("Antigravity token quota was reached and your request was vaulted.", target_model, ok=False)
                     return
-                _agy_cb_record_failure(str(e))
-                db.log_activity("AntigravityCLI", "error", str(e))
+                last_cli_err = str(e)
+                _agy_cb_record_failure(last_cli_err)
+                db.log_activity("AntigravityCLI", "error", last_cli_err[:120])
+        else:
+            with _AGY_CB_LOCK:
+                last_cli_err = str(_AGY_CIRCUIT_BREAKER.get("last_error") or "Circuit breaker temporarily open after repeated CLI failures")
 
         # Non-recursive fallback: never re-enter _call_antigravity_cli inside HyperscalerGateway
         if not executed_via_agy:
@@ -2138,9 +2341,24 @@ def _execute_agy_or_fallback(
                 total_tokens=int(res_hs.get("tokens_used") or 0),
                 tier0=str(res_hs.get("tier") or "").startswith("TIER_0"),
             )
-            reply = res_hs.get("text") or res_hs.get("response") or res_hs.get("message", "")
+            reply = str(res_hs.get("text") or res_hs.get("response") or res_hs.get("message") or "").strip()
+            is_offline_stub = (
+                str(res_hs.get("model") or "") == "offline_smart_agent"
+                or "Configure an API key" in reply
+            )
+            if is_offline_stub and last_cli_err:
+                short_err = re.sub(r"\s+", " ", last_cli_err).strip()[:180]
+                reply = (
+                    f"Antigravity CLI could not complete this request ({short_err}). "
+                    "Please check Antigravity CLI sign-in or try again in a moment."
+                )
             append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
             db.log_activity("HyperscalerGateway", "autonomous_prompt_executed", f"[google] {prompt_text[:120]}")
+            _finish_reply(
+                reply or "Antigravity fallback completed. Check the Antigravity Live panel for details.",
+                str(res_hs.get("model") or target_model),
+                ok=bool(reply) and not is_offline_stub,
+            )
             return res_hs
     else:
         tags = "prompt,dashboard"
@@ -2148,7 +2366,9 @@ def _execute_agy_or_fallback(
             tags += ",media"
         note_id = db.add_note(title="Dashboard Prompt", content=full_prompt, tags=tags)
         db.log_activity("DashboardUser", "web_prompt", prompt_text[:120])
-        append_transcript_turn("PLANNER_RESPONSE", f"📝 Saved prompt as Fleet Note #{note_id}: {prompt_text[:120]}", source="MODEL")
+        note_msg = f"📝 Saved prompt as Fleet Note #{note_id}: {prompt_text[:120]}"
+        append_transcript_turn("PLANNER_RESPONSE", note_msg, source="MODEL")
+        _finish_reply(note_msg, target_model, ok=True)
 
 
 
@@ -2160,6 +2380,7 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
     Parses the latest entries from the transcript log into structured conversation turns.
     Runs at Tier 0 (0 Tokens / local disk only) under _TRANSCRIPT_IO_LOCK with newline-aligned delta reads.
     """
+    t_poll_start = time.perf_counter()
     transcript_path = get_active_transcript_path()
     if not transcript_path or not transcript_path.exists():
         return {
@@ -2395,6 +2616,20 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
         default=(since_step if since_step is not None else 0),
     )
 
+    poll_ms = (time.perf_counter() - t_poll_start) * 1000.0
+    p_hits = int(_ACTIVE_TRANSCRIPT_PATH_CACHE.get("hits", 0))
+    p_misses = int(_ACTIVE_TRANSCRIPT_PATH_CACHE.get("misses", 0))
+    miss_pct = round((p_misses / max(1, p_hits + p_misses)) * 100.0, 1)
+    _record_antigravity_brain_telemetry(
+        step_from="agy_cli_exec",
+        step_to="transcript_delta",
+        duration_ms=poll_ms,
+        metrics=[
+            ("antigravity_poll_p95_ms", poll_ms, "lag", "ms"),
+            ("transcript_cache_miss_pct", miss_pct, "lead", "%"),
+        ],
+    )
+
     return {
         "status": "success",
         "session_id": session_id,
@@ -2408,12 +2643,15 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
 def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
                               model: Optional[str] = None,
                               enqueue_if_busy: bool = True,
-                              bypass_tier0: bool = False) -> Dict[str, Any]:
+                              bypass_tier0: bool = False,
+                              voice_origin: bool = False,
+                              request_id: str = "") -> Dict[str, Any]:
     """
     Executes commands entered from the Web Dashboard Command Console.
     Prioritizes Tier 0 deterministic execution ($0.00 / 0 Tokens) unless bypass_tier0=True.
-    Queues messages if agent is currently busy.
+    Queues messages if agent is currently busy and streams live Lead/Lag telemetry to Observability Brain.
     """
+    t_cmd_start = time.perf_counter()
     text = (cmd_text or "").strip()
     if not text and not images:
         return {"status": "error", "message": "Empty command"}
@@ -2655,7 +2893,22 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
                 }
 
         append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
-        agent_id = _spawn_parallel_agent_worker(task_text=text, images=images, model=target_model)
+        agent_id = _spawn_parallel_agent_worker(
+            task_text=text,
+            images=images,
+            model=target_model,
+            voice_origin=voice_origin,
+            request_id=request_id,
+        )
+        dispatch_ms = (time.perf_counter() - t_cmd_start) * 1000.0
+        _record_antigravity_brain_telemetry(
+            step_from="prompt_submit",
+            step_to="bridge_dispatch",
+            duration_ms=dispatch_ms,
+            metrics=[
+                ("bridge_queue_depth", float(get_active_agent_count() + len(db.get_queued_chat_messages())), "lead", "cmds"),
+            ],
+        )
         agy_home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or ""
         agy_exe = Path(agy_home) / ".gemini" / "bin" / ("agy.exe" if os.name == "nt" else "agy")
         if agy_exe.exists():
@@ -2664,6 +2917,8 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
                 "type": "agent_dispatched",
                 "agent_id": agent_id,
                 "parallel_agent_id": agent_id,
+                "request_id": request_id,
+                "voice_origin": bool(voice_origin),
                 "active_parallel_agents": get_active_agent_count(),
                 "max_slots": max_slots,
                 "message": f"🚀 Launched parallel {agent_id} ({target_model}). Concurrently executing ({get_active_agent_count()}/{max_slots} active parallel agents)."
@@ -2673,6 +2928,8 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
             "type": "note_logged",
             "agent_id": agent_id,
             "parallel_agent_id": agent_id,
+            "request_id": request_id,
+            "voice_origin": bool(voice_origin),
             "active_parallel_agents": get_active_agent_count(),
             "max_slots": max_slots,
             "message": "Antigravity CLI not found. Prompt saved as a Fleet Note."
@@ -2715,9 +2972,41 @@ def get_antigravity_live_diagnostics() -> Dict[str, Any]:
     with _SESSION_USAGE_LOCK:
         usage_snap = dict(_SESSION_USAGE_TELEMETRY)
     ram_blocked, ram_pct = _is_ram_admission_blocked(st.get("active_agents_count", 0))
+    brain_obs = {"connected": True, "feature_id": "antigravity_live", "buffered_events": 0, "total_recorded": 0, "total_flushed": 0}
+    try:
+        from fleet.core.observability_brain import observability_brain
+        b_stats = observability_brain.get_buffer_stats()
+        brain_obs.update({
+            "buffered_events": int(b_stats.get("buffered_pending", 0)),
+            "total_recorded": int(b_stats.get("total_ingested", 0)),
+            "total_flushed": int(b_stats.get("total_flushed", 0)),
+        })
+    except Exception:
+        brain_obs["connected"] = False
+    agy_home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or ""
+    agy_exe = Path(agy_home) / ".gemini" / "bin" / ("agy.exe" if os.name == "nt" else "agy")
+    agy_installed = bool(agy_home and agy_exe.exists())
+    conn_status = (
+        "connected"
+        if (agy_installed and not cb_open)
+        else ("degraded_breaker_open" if agy_installed else "cli_not_installed")
+    )
     return {
         "status": "ok",
+        "connection": {
+            "connected": bool(agy_installed and not cb_open),
+            "status": conn_status,
+            "agy_cli_installed": agy_installed,
+            "agy_cli_path": str(agy_exe) if agy_installed else "",
+            "protocol": "stream-json",
+            "active_model": str(st.get("active_model") or get_active_model()),
+            "circuit_breaker_state": cb_info["state"],
+            "consecutive_failures": cb_info["consecutive_failures"],
+            "last_error": cb_info["last_error"],
+        },
         "agent_status": st,
+        "latest_reply": get_latest_antigravity_reply(),
+        "brain_observability": brain_obs,
         "active_transcript_path": str(t_path) if t_path else "",
         "transcript_cache": get_transcript_cache_stats(),
         "cli_circuit_breaker": cb_info,

@@ -1,31 +1,113 @@
 <div class="panel-section" id="viewGmail" style="display: flex; flex-direction: column; gap: 16px;">
   <!-- Top Command Header -->
   <div class="card" style="padding: 20px 24px; background: var(--card-bg); border-radius: 12px; border: 1px solid var(--card-border);">
-    <div style="display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;">
-      <div>
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap;">
+      <div style="flex: 1; min-width: 280px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span style="font-size: 22px;">📧</span>
           <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: #fff;">Email Intelligence &amp; Attachment Security Center</h3>
-          <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 11px;">🛡️ 4-Layer Pre-Download Antivirus Active</span>
-          <span class="badge" style="background: rgba(0, 242, 254, 0.12); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.3); font-size: 11px;">⚡ Tier 0 Deterministic ($0.00)</span>
+          <span id="gmailAgentLiveBadge" class="badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 11px;">⚡ Checking Gmail...</span>
+          <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 11px;">🛡️ 4-Layer Antivirus</span>
+          <span class="badge" style="background: rgba(0, 242, 254, 0.12); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.3); font-size: 11px;">⚡ Tier 0 ($0.00)</span>
         </div>
         <p style="color: #94a3b8; font-size: 12.5px; margin: 6px 0 0 0; line-height: 1.45;">
-          Autonomous 5-Folder Triage (<strong>0-Meetings</strong>, <strong>1-Respond</strong>, <strong>2-Note</strong>, <strong>3-FYI</strong>, <strong>4-Ignore</strong>) • Pre-download/pre-use attachment virus &amp; macro scanner • Automatic discovery of <strong>New AFCC Tracking Additions</strong> and <strong>New Agents</strong> (queued as <strong style="color: #fb7185;">Unapproved</strong> in Backlog until you approve).
+          Auto-moves emails into Gmail labels (<strong>Meetings</strong>, <strong>Respond</strong>, <strong>Note</strong>, <strong>FYI</strong>, <strong>Ignore</strong>) • Auto-drafts threaded replies in <strong>Gmail Drafts</strong> for <strong>Respond</strong> emails • Urgency SLA scoring, VIP &amp; self-learning rules, deadline/amount extraction, meeting join links, and noisy-sender cleanup.
         </p>
       </div>
-      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-        <button title="Run a live pre-download EICAR & macro antivirus block test to verify attachment protection" class="btn" style="font-size: 12px; padding: 7px 12px; border-color: rgba(16, 185, 129, 0.4); color: #34d399; background: rgba(16, 185, 129, 0.1);" onclick="testAttachmentVirusShield()">
-          🧪 Test Virus Block
+      <div style="display: flex; gap: 7px; align-items: center; flex-wrap: wrap;">
+        <button id="btnGmailMoveAll" title="Move all classified emails into their assigned Gmail folder labels (removing from Inbox)" class="btn" style="font-size: 11.5px; padding: 7px 11px; border-color: rgba(56, 189, 248, 0.45); color: #38bdf8; background: rgba(56, 189, 248, 0.12);" onclick="moveAllEmailsToGmailLabels()">
+          📦 Move All to Labels
         </button>
-        <button title="Open Personal Fleet Feature Backlog filtered to Unapproved email & attachment proposals" class="btn" style="font-size: 12px; padding: 7px 12px; border-color: rgba(244, 63, 94, 0.4); color: #fb7185; background: rgba(244, 63, 94, 0.12);" onclick="FleetNavigator.switchAgent('backlog'); setTimeout(() => filterBacklogByStatus('Unapproved'), 120);">
-          ⏳ View Unapproved in Backlog
+        <button id="btnGmailDraftRespond" title="Auto-generate threaded reply drafts in Gmail Drafts for all Respond emails" class="btn" style="font-size: 11.5px; padding: 7px 11px; border-color: rgba(236, 72, 153, 0.45); color: #f472b6; background: rgba(236, 72, 153, 0.12);" onclick="draftAllRespondEmails()">
+          ✍️ Draft All Respond
         </button>
-        <button title="Sync and classify recent Gmail messages and scan attachments" class="btn btn-primary" style="font-size: 12px; padding: 7px 14px;" onclick="syncEmails(true)">
-          🔄 Sync &amp; Classify Recent Emails
+        <button title="Manage VIP senders, learned folder rules, and noisy-sender bulk cleanup" class="btn" style="font-size: 11.5px; padding: 7px 11px; border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe; background: rgba(168, 85, 247, 0.12);" onclick="toggleEmailRulesDrawer()">
+          ⚙️ Rules &amp; Cleanup
+        </button>
+        <button title="Run a live pre-download EICAR & macro antivirus block test" class="btn" style="font-size: 11.5px; padding: 7px 10px; border-color: rgba(16, 185, 129, 0.4); color: #34d399; background: rgba(16, 185, 129, 0.1);" onclick="testAttachmentVirusShield()">
+          🧪 Virus Test
+        </button>
+        <button title="Open Feature Backlog filtered to Unapproved email & attachment proposals" class="btn" style="font-size: 11.5px; padding: 7px 10px; border-color: rgba(244, 63, 94, 0.4); color: #fb7185; background: rgba(244, 63, 94, 0.12);" onclick="FleetNavigator.switchAgent('backlog'); setTimeout(() => filterBacklogByStatus('Unapproved'), 120);">
+          ⏳ Backlog
+        </button>
+        <button id="btnSyncEmailsAgent" title="Sync, classify, move to Gmail labels, and auto-draft replies for Respond emails" class="btn btn-primary" style="font-size: 12px; padding: 7px 13px;" onclick="syncEmails(true)">
+          🔄 Sync &amp; Triage
         </button>
       </div>
     </div>
-    <div id="gmailAgentPillGrid" class="email-pill-grid" style="margin-top: 14px; margin-bottom: 0;"></div>
+
+    <!-- Automation Policy Strip -->
+    <div style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255,255,255,0.07); display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: #cbd5e1;">
+      <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+        <input type="checkbox" id="prefEmailAutoMove" checked onchange="saveEmailPreference('email_auto_move_labels', this.checked)" />
+        <span>📦 Auto-move to Gmail labels on sync</span>
+      </label>
+      <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+        <input type="checkbox" id="prefEmailAutoDraft" checked onchange="saveEmailPreference('email_auto_draft_respond', this.checked)" />
+        <span>✍️ Auto-draft replies in Gmail for <strong>Respond</strong></span>
+      </label>
+      <label style="display: inline-flex; align-items: center; gap: 6px;">
+        <span>🏷️ Label style:</span>
+        <select id="prefEmailLabelStyle" class="input" style="padding: 2px 6px; font-size: 11px; height: auto;" onchange="saveEmailPreference('email_label_style', this.value)">
+          <option value="fleet_nested">Fleet/0-Meetings … Fleet/4-Ignore</option>
+          <option value="top_level">Meetings, Respond, Note, FYI, Ignore</option>
+        </select>
+      </label>
+      <label style="display: inline-flex; align-items: center; gap: 6px;">
+        <span>🎙️ Draft tone:</span>
+        <select id="prefEmailDraftTone" class="input" style="padding: 2px 6px; font-size: 11px; height: auto;" onchange="saveEmailPreference('email_draft_tone', this.value)">
+          <option value="professional">Professional</option>
+          <option value="concise">Concise</option>
+          <option value="friendly">Friendly</option>
+        </select>
+      </label>
+    </div>
+
+    <!-- Executive Inbox Health Digest Bar -->
+    <div id="gmailAgentHealthBar" style="margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px;"></div>
+
+    <!-- 5-Folder Pill Grid -->
+    <div id="gmailAgentPillGrid" class="email-pill-grid" style="margin-top: 12px; margin-bottom: 0;"></div>
+  </div>
+
+  <!-- Collapsible VIP/Custom Rules Manager & Noisy Sender Cleanup -->
+  <div id="gmailAgentRulesDrawer" class="card" style="display: none; padding: 18px 22px; background: rgba(15, 23, 42, 0.8); border-radius: 12px; border: 1px solid rgba(168, 85, 247, 0.35);">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+      <strong style="font-size: 14px; color: #f8fafc;">⚙️ VIP Senders, Learned Folder Rules &amp; Noisy Sender Bulk Cleanup</strong>
+      <button class="btn" style="font-size: 11px; padding: 3px 8px;" onclick="toggleEmailRulesDrawer()" title="✕ Close">✕ Close</button>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
+      <!-- Left: Rules Manager -->
+      <div style="padding: 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07);">
+        <div style="font-size: 12.5px; font-weight: 700; color: #d8b4fe; margin-bottom: 8px;">🧠 Custom &amp; Self-Learning Routing Rules</div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
+          <select id="newEmailRuleType" class="input" style="font-size: 11.5px; padding: 4px 6px; width: 92px;">
+            <option value="sender">Sender</option>
+            <option value="domain">Domain</option>
+            <option value="subject">Subject</option>
+          </select>
+          <input id="newEmailRuleValue" class="input" type="text" placeholder="e.g. boss@corp.com or stripe.com" style="flex: 1; min-width: 140px; font-size: 11.5px; padding: 4px 8px;" />
+          <select id="newEmailRuleCategory" class="input" style="font-size: 11.5px; padding: 4px 6px; width: 100px;">
+            <option value="0">Meetings</option>
+            <option value="1" selected>Respond</option>
+            <option value="2">Note</option>
+            <option value="3">FYI</option>
+            <option value="4">Ignore</option>
+          </select>
+          <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #fbbf24; cursor: pointer;">
+            <input type="checkbox" id="newEmailRuleVip" /> ⭐ VIP
+          </label>
+          <button class="btn btn-primary" style="font-size: 11px; padding: 4px 10px;" onclick="addEmailRuleFromUI()" title="+ Save Rule">+ Save Rule</button>
+        </div>
+        <div id="gmailAgentRulesList" style="display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto;"></div>
+      </div>
+
+      <!-- Right: Noisy Sender Rollup -->
+      <div style="padding: 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07);">
+        <div style="font-size: 12.5px; font-weight: 700; color: #fbbf24; margin-bottom: 8px;">🧹 Noisy / Newsletter Senders (1-Click Bulk Cleanup)</div>
+        <div id="gmailAgentNoisyList" style="display: flex; flex-direction: column; gap: 6px; max-height: 250px; overflow-y: auto;"></div>
+      </div>
+    </div>
   </div>
 
   <!-- Proposed AFCC Tracking Additions & New Agents (Pending User Approval) -->
@@ -46,16 +128,25 @@
 
   <!-- Classified Email & Attachment Feed -->
   <div class="card" style="padding: 18px 22px; background: var(--card-bg); border-radius: 12px; border: 1px solid var(--card-border);">
-    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
-      <strong style="font-size: 14px; color: #f8fafc;">📬 Classified Email &amp; Virus-Scanned Attachment Feed</strong>
-      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-        <button title="Show all classified emails" class="filter-btn active" onclick="filterEmails('ALL')">All</button>
-        <button title="Filter to 0) Meetings folder" class="filter-btn" onclick="filterEmails('Meetings')">📅 Meetings</button>
-        <button title="Filter to 1) Respond folder" class="filter-btn" onclick="filterEmails('Respond')">💬 Respond</button>
-        <button title="Filter to 2) Note folder" class="filter-btn" onclick="filterEmails('Note')">📝 Note</button>
-        <button title="Filter to 3) FYI folder" class="filter-btn" onclick="filterEmails('FYI')">ℹ️ FYI</button>
-        <button title="Filter to 4) Ignore folder" class="filter-btn" onclick="filterEmails('Ignore')">🚫 Ignore</button>
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+      <strong style="font-size: 14px; color: #f8fafc;">📬 Classified Email Feed • Folder Mover &amp; Gmail Reply Drafter</strong>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+        <input id="gmailSearchInput" type="text" class="input" placeholder="🔍 Search sender, subject..." style="font-size: 11.5px; padding: 4px 9px; width: 185px;" oninput="setEmailSearchQuery(this.value)" />
+        <select id="gmailSortSelect" class="input" style="font-size: 11.5px; padding: 4px 7px;" onchange="setEmailSortMode(this.value)">
+          <option value="urgency">Sort: Urgency (Highest)</option>
+          <option value="needs_reply">Sort: Needs Reply First</option>
+          <option value="newest">Sort: Newest</option>
+        </select>
       </div>
+    </div>
+    <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
+      <button title="Show all classified emails" class="filter-btn active" onclick="filterEmails('ALL')">All</button>
+      <button title="Filter to 0) Meetings folder" class="filter-btn" onclick="filterEmails('Meetings')">📅 Meetings</button>
+      <button title="Filter to 1) Respond folder" class="filter-btn" onclick="filterEmails('Respond')">💬 Respond</button>
+      <button title="Filter to 2) Note folder" class="filter-btn" onclick="filterEmails('Note')">📝 Note</button>
+      <button title="Filter to 3) FYI folder" class="filter-btn" onclick="filterEmails('FYI')">ℹ️ FYI</button>
+      <button title="Filter to 4) Ignore folder" class="filter-btn" onclick="filterEmails('Ignore')">🚫 Ignore</button>
+      <button title="Filter to emails with Gmail Reply Drafts ready" class="filter-btn" onclick="filterEmails('DRAFTS')">✍️ Drafts Ready</button>
     </div>
     <div id="gmailAgentEmailList" style="display: flex; flex-direction: column; gap: 10px;"></div>
   </div>

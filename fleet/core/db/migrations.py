@@ -135,6 +135,97 @@ def migration_v5_cognitive_mind(conn: sqlite3.Connection):
     """)
 
 
+@migration(6, "Add Observability Brain lead/lag metrics, causal insights, overnight upgrades & daily digests")
+def migration_v6_observability_brain(conn: sqlite3.Connection):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS observability_metric_defs (
+            feature_id TEXT NOT NULL,
+            metric_key TEXT NOT NULL,
+            metric_kind TEXT NOT NULL,
+            label TEXT NOT NULL,
+            unit TEXT DEFAULT '',
+            slo_threshold REAL DEFAULT 0.0,
+            metadata_json TEXT DEFAULT '{}',
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (feature_id, metric_key)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS observability_samples (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            feature_id TEXT NOT NULL,
+            metric_key TEXT NOT NULL,
+            metric_kind TEXT NOT NULL,
+            step_from TEXT DEFAULT '',
+            step_to TEXT DEFAULT '',
+            value REAL NOT NULL,
+            unit TEXT DEFAULT '',
+            bucket_key TEXT NOT NULL,
+            ts REAL NOT NULL,
+            meta_json TEXT DEFAULT '{}'
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_obs_samples_lookup
+        ON observability_samples(feature_id, metric_key, ts)
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_obs_samples_ts
+        ON observability_samples(ts)
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS observability_causal_insights (
+            insight_id TEXT PRIMARY KEY,
+            feature_id TEXT NOT NULL,
+            lead_metric TEXT NOT NULL,
+            lag_metric TEXT NOT NULL,
+            verdict TEXT NOT NULL,
+            failed_gate TEXT DEFAULT '',
+            pearson_r REAL DEFAULT 0.0,
+            r_forward_lag1 REAL DEFAULT 0.0,
+            r_reverse_lag1 REAL DEFAULT 0.0,
+            partial_r_controlled REAL DEFAULT 0.0,
+            cohens_d REAL DEFAULT 0.0,
+            causal_confidence_pct REAL DEFAULT 0.0,
+            criticality_level TEXT NOT NULL,
+            criticality_score INTEGER NOT NULL,
+            criticality_json TEXT DEFAULT '{}',
+            mechanism TEXT DEFAULT '',
+            remediation_id TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'OPEN',
+            owner_decision TEXT DEFAULT '',
+            owner_notes TEXT DEFAULT '',
+            evidence_json TEXT DEFAULT '{}',
+            detected_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS observability_upgrade_runs (
+            run_id TEXT PRIMARY KEY,
+            mode TEXT NOT NULL,
+            insight_id TEXT DEFAULT '',
+            feature_id TEXT DEFAULT '',
+            criticality_level TEXT DEFAULT 'L1',
+            remediation_id TEXT DEFAULT '',
+            status TEXT NOT NULL,
+            verified INTEGER DEFAULT 0,
+            rolled_back INTEGER DEFAULT 0,
+            summary TEXT NOT NULL,
+            details_json TEXT DEFAULT '{}',
+            started_at TEXT NOT NULL,
+            completed_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS observability_daily_digests (
+            digest_date TEXT PRIMARY KEY,
+            payload_json TEXT NOT NULL,
+            refreshed_at TEXT NOT NULL
+        )
+    """)
+
+
 def get_current_schema_version(conn: sqlite3.Connection) -> int:
     """Reads current PRAGMA user_version."""
     cursor = conn.cursor()

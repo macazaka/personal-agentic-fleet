@@ -129,6 +129,16 @@ def execute_clean_shutdown(exit_code: int = 0) -> None:
     # 3. Checkpoint SQLite WAL
     checkpoint_sqlite_wal()
 
+    # 3b. Sync local SSD SQLite DB + WAL state to external mirror drive (if configured & mounted)
+    try:
+        from fleet.config import DB_MIRROR_PATH
+        from fleet.core.db.base import is_test_environment
+        if DB_MIRROR_PATH is not None and not is_test_environment():
+            from fleet.core.db.backup import sync_database_to_mirror
+            sync_database_to_mirror(checkpoint_mode="TRUNCATE", sync_wal_snapshot=True)
+    except Exception:
+        pass
+
     # 4. Remove PID lock
     remove_pid_file()
 

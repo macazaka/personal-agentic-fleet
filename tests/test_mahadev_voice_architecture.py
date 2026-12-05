@@ -391,3 +391,482 @@ def test_mv09_mv10_enrolled_anchor_anti_drift_reset_and_enriched_diagnostics(iso
     assert "voiceEngineDiagnosticsBox" in dash_html
     assert "resetVoiceprintToAnchor()" in dash_html
     settings_api._invalidate_voiceprint_mem_cache()
+
+
+def test_voiceprint_calibration_dsp_48khz_deep_voice_and_asr_isolation():
+    import json
+    import shutil
+    import subprocess
+
+    ag_js = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").read_text(encoding="utf-8")
+    dash_html = (REPO_ROOT / "fleet" / "web" / "templates" / "dashboard.html").read_text(encoding="utf-8")
+
+    for required in (
+        "calibrationPitchSamples",
+        "pauseSpeechRecognitionForAudioCapture",
+        "resumeSpeechRecognitionAfterAudioCapture",
+        "silentSink",
+        "highPass.frequency.value = 65",
+        "sampleRate * 0.020",
+        "readyState === 'live'",
+    ):
+        assert required in ag_js, f"Missing calibration DSP/isolation safeguard in antigravity.js: {required}"
+
+    assert "F<sub>1</sub>/F<sub>2</sub>/F<sub>3</sub>" in dash_html
+    assert "$F_1/F_2/F_3$" not in dash_html
+
+    node_bin = shutil.which("node")
+    assert node_bin, "Node.js binary is required to verify live JS NSDF DSP behavior"
+
+    js_path = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").as_posix()
+    node_script = f"""
+const fs = require('fs');
+const src = fs.readFileSync({json.dumps(js_path)}, 'utf8');
+const nsdfMatch = src.match(/const _SHARED_NSDF_BUF = new Float32Array\\(1024\\);/);
+const fnMatch = src.match(/function computeAutocorrelationPitchHz\\([\\s\\S]*?\\n\\}}/);
+if (!nsdfMatch || !fnMatch) {{
+  throw new Error('Could not extract computeAutocorrelationPitchHz from antigravity.js');
+}}
+const fn = new Function(nsdfMatch[0] + '\\n' + fnMatch[0] + '\\nreturn computeAutocorrelationPitchHz;')();
+
+const sr = 48000;
+const makeTone = (f0, amp, withHarmonics) => {{
+  const buf = new Float32Array(2048);
+  for (let i = 0; i < buf.length; i++) {{
+    const t = i / sr;
+    let s = Math.sin(2 * Math.PI * f0 * t);
+    if (withHarmonics) {{
+      s = 0.65 * s + 0.25 * Math.sin(4 * Math.PI * f0 * t) + 0.10 * Math.sin(6 * Math.PI * f0 * t);
+    }}
+    buf[i] = amp * s;
+  }}
+  return buf;
+}};
+
+const quiet104 = makeTone(104, 0.0099, false); // rms ~ 0.007
+const normal104 = makeTone(104, 0.055, true);  // rms ~ 0.028 with harmonics
+const child285 = makeTone(285, 0.0425, true);  // rms ~ 0.022 child voice
+const muted = new Float32Array(2048);
+
+// Deterministic xorshift32 white noise (rms ~ 0.025)
+const noise = new Float32Array(2048);
+let seed = 0x12345678;
+for (let i = 0; i < noise.length; i++) {{
+  seed ^= (seed << 13);
+  seed ^= (seed >>> 17);
+  seed ^= (seed << 5);
+  const u = ((seed >>> 0) / 4294967296) * 2 - 1;
+  noise[i] = 0.043 * u;
+}}
+
+const out = {{
+  quiet104: fn(quiet104, sr),
+  normal104: fn(normal104, sr),
+  child285: fn(child285, sr),
+  muted: fn(muted, sr),
+  noise: fn(noise, sr),
+}};
+console.log(JSON.stringify(out));
+"""
+    proc = subprocess.run(
+        [node_bin, "-e", node_script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Node DSP verification failed: {proc.stderr}"
+    res = json.loads(proc.stdout.strip())
+    assert 98 <= res["quiet104"] <= 110, f"Quiet 104Hz deep voice failed: {res}"
+    assert 98 <= res["normal104"] <= 110, f"Normal 104Hz harmonic deep voice failed: {res}"
+    assert 275 <= res["child285"] <= 295, f"285Hz child voice failed: {res}"
+    assert res["muted"] == 0, f"Muted buffer should yield 0Hz: {res}"
+    assert res["noise"] == 0, f"White noise should yield 0Hz: {res}"
+
+
+def test_mahadev_six_diagnostics_fixes_and_brain_lead_lag_telemetry(tmp_path, monkeypatch):
+    import fleet.core.omnibar_dispatcher as od
+    from fleet.api.observability_api import post_observability_ingest_endpoint
+    from fleet.core.database import FleetDatabase
+    from fleet.core.observability_brain import observability_brain
+    import fleet.server as srv
+
+    db = FleetDatabase(tmp_path / "mahadev_6_fixes.db")
+    monkeypatch.setattr(srv, "db", db)
+    od.reset_voice_topic_stack()
+
+    # Seed tasks out of priority order (P3 first, P1 second) to verify priority sorting (Fix 5)
+    db.add_task("Low priority backlog tidy", "Routine housekeeping", priority="P3", source="Manual")
+    p1_id = db.add_task("Pay urgent utility bill", "Due today", priority="P1", source="Manual")
+    db.add_feature_backlog_item(
+        "Unapproved Email Proposal Test",
+        "Sample email proposal waiting review",
+        status="Unapproved",
+    )
+
+    # Fix 1: Concise spoken replies for briefing & agent roster must NEVER truncate at an empty colon header
+    res_brief = od.transcribe_and_dispatch_voice_command(
+        "Mahadev give me my daily briefing", db=db, concise_mode=True, channel="stream"
+    )
+    conc_brief = str(res_brief.get("spoken_reply_concise") or "").strip()
+    assert conc_brief and not conc_brief.endswith(":"), f"Briefing concise truncated at colon: {conc_brief!r}"
+    assert len(conc_brief.split()) >= 8, f"Briefing concise missing real data: {conc_brief!r}"
+
+    res_agents = od.transcribe_and_dispatch_voice_command(
+        "Mahadev list my agents", db=db, concise_mode=True, channel="stream"
+    )
+    conc_agents = str(res_agents.get("spoken_reply_concise") or "").strip()
+    assert conc_agents and not conc_agents.endswith(":"), f"Agent roster concise truncated at colon: {conc_agents!r}"
+    assert len(conc_agents.split()) >= 10, f"Agent roster concise missing agent names: {conc_agents!r}"
+
+    # Fix 2: Technical/debugging open questions must NOT hijack Google News RSS
+    def _fail_if_rss_called(*args, **kwargs):
+        raise AssertionError("Google News RSS should NOT be invoked for technical/debugging queries!")
+
+    monkeypatch.setattr(od, "_fetch_live_news_and_web_digest", _fail_if_rss_called)
+    res_tech = od.transcribe_and_dispatch_voice_command(
+        "Mahadev explain why my docker container keeps restarting", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_tech["status"] == "ok"
+    assert res_tech["mode"] == "antigravity_auto_fallback"
+    assert "Antigravity Live" in res_tech["spoken_reply"]
+
+    # Fix 3: "... and why" must NOT split into a dangling noise fragment or poison ignored_noise
+    res_why = od.transcribe_and_dispatch_voice_command(
+        "Mahadev summarize what I should focus on this afternoon and why", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_why["status"] == "ok"
+    assert not res_why.get("ignored_noise"), f"Valid query poisoned by ignored_noise: {res_why}"
+
+    # Fix 4: "check my emails" must be non-blocking (<50ms SQLite read, zero sync IMAP scan) with async UI refresh
+    import fleet.integrations.email_intelligence_proposals as eip
+
+    def _fail_if_sync_email_called(*args, **kwargs):
+        raise AssertionError("Synchronous discover_email_and_attachment_proposals should NOT block voice turns!")
+
+    monkeypatch.setattr(eip, "discover_email_and_attachment_proposals", _fail_if_sync_email_called)
+    res_email = od.transcribe_and_dispatch_voice_command(
+        "Mahadev check my emails", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_email["status"] == "ok"
+    assert res_email["mode"] == "voice_activity"
+    assert any(a.get("type") == "refresh_emails" for a in res_email.get("ui_actions") or [])
+    assert "1 unapproved" in res_email["spoken_reply"].lower() or "1" in res_email["title"]
+
+    # Fix 5A: Open action items review surfaces P1 before P3
+    res_items = od.transcribe_and_dispatch_voice_command(
+        "Mahadev discuss action items", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_items["mode"] == "voice_action_items_open_review"
+    active = res_items.get("active_action_item") or {}
+    assert int(active.get("id") or 0) == p1_id, f"Expected P1 task #{p1_id} first, got: {active}"
+    assert "P1" in str(res_items.get("spoken_reply_concise") or "")
+
+    # Fix 5B: Conversational filler ("Mahadev okay") resolves locally in <1ms without Antigravity escalation
+    res_ack = od.transcribe_and_dispatch_voice_command(
+        "Mahadev okay", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_ack["status"] == "ok"
+    assert res_ack["mode"] == "voice_ack"
+    assert not res_ack.get("escalated_to_antigravity")
+    assert res_ack.get("ui_actions") == []
+
+    # Fix 6: End-to-end client + server Lead & Lag telemetry flows into BOTH Diagnostics Panel & Observability Brain
+    h_ingest = _DummyHandler()
+    post_observability_ingest_endpoint(
+        h_ingest,
+        {
+            "events": [
+                {"feature_id": "mahadev_voice", "step_from": "speech_end", "step_to": "asr_endpoint", "duration_ms": 210},
+                {"feature_id": "mahadev_voice", "step_from": "biometric_gate", "step_to": "http_rtt", "duration_ms": 28},
+                {"feature_id": "mahadev_voice", "step_from": "server_dispatch", "step_to": "tts_first_audio", "duration_ms": 95},
+                {"feature_id": "mahadev_voice", "metric_key": "biometric_reject_rate_pct", "value": 100.0, "metric_kind": "lead", "unit": "%"},
+            ],
+            "flush": True,
+        },
+    )
+    assert h_ingest.last_status == 200
+    assert h_ingest.last_json["ingested"] == 4
+
+    diag = od.get_jarvis_voice_diagnostics()
+    assert "lead_lag_metrics" in diag and "brain_observability" in diag
+    lag = diag["lead_lag_metrics"]["lag"]
+    lead = diag["lead_lag_metrics"]["lead"]
+    assert lag["avg_asr_ms"] > 0 and lag["avg_http_rtt_ms"] > 0 and lag["avg_tts_ttfa_ms"] > 0
+    assert lag["estimated_ttfa_ms"] > 0
+    assert lead["concise_truncations"] == 0
+    assert lead["rss_hijacks_prevented"] >= 1
+    assert lead["filler_acks"] >= 1
+    assert lead["client_bio_rejections"] >= 1
+    assert diag["brain_observability"]["connected"] is True
+    assert diag["brain_observability"]["total_recorded"] > 0
+
+    charts = observability_brain.get_feature_charts_payload(db=db, feature_id="mahadev_voice")
+    assert charts["feature"]["feature_id"] == "mahadev_voice"
+    assert any(h["to"] == "server_dispatch" and h["samples"] >= 1 for h in charts["step_hop_waterfall"]["hops"])
+
+    ag_js = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").read_text(encoding="utf-8")
+    assert "reportMahadevVoiceTelemetryToBrain" in ag_js
+    assert "DSP 65–3800Hz" in ag_js
+    assert "Brain Telemetry Active" in ag_js
+
+
+def test_repeated_greeting_local_and_antigravity_voice_audio_reply_telemetry(tmp_path, monkeypatch):
+    import fleet.core.antigravity_mirror as agm
+    import fleet.core.omnibar_dispatcher as od
+    from fleet.core.database import FleetDatabase
+    from fleet.core.observability_brain import observability_brain
+
+    db = FleetDatabase(tmp_path / "ag_voice_audio_reply.db")
+    od.reset_voice_topic_stack()
+
+    # 1. Repeated greeting ("Mahadev hello hello" / "hello hello") must answer locally at $0.00 (NEVER escalate to Antigravity)
+    for phrase in ("Mahadev hello hello", "hello hello", "hi hi", "testing 1 2 3"):
+        r = od.transcribe_and_dispatch_voice_command(phrase, db=db, concise_mode=True, channel="stream")
+        assert r["status"] == "ok"
+        assert r["mode"] != "antigravity_auto_fallback", f"{phrase!r} erroneously escalated to Antigravity!"
+        assert not r.get("escalated_to_antigravity")
+        assert r.get("spoken_reply_concise")
+
+    # 2. Latest Antigravity reply helper cleans markdown/code blocks for natural TTS speech and exposes via get_agent_status()
+    rec = agm._record_latest_antigravity_reply(
+        command="Explain blue-green deployment",
+        text="### Blue-Green Deployment\nRun two identical **production** environments.\n```yaml\nreplicas: 2\n```\nSwitch traffic instantly.",
+        model="gemini-4-argon-medium",
+        status="success",
+        latency_ms=1420.5,
+        agent_id="Agent-1",
+        request_id="voice_ag_test_123",
+        voice_origin=True,
+    )
+    assert rec["request_id"] == "voice_ag_test_123"
+    assert "###" not in rec["spoken_summary"] and "```" not in rec["spoken_summary"]
+    assert "Blue-Green Deployment" in rec["spoken_summary"]
+
+    st = agm.get_agent_status()
+    assert st["latest_reply"]["request_id"] == "voice_ag_test_123"
+    assert st["latest_reply"]["spoken_summary"] == rec["spoken_summary"]
+
+    # 3. Antigravity Lead & Lag telemetry flows into Observability Brain under feature_id="antigravity_live"
+    agm._record_antigravity_brain_telemetry(
+        step_from="bridge_dispatch",
+        step_to="agy_cli_exec",
+        duration_ms=1420.5,
+        metrics=[
+            ("antigravity_turn_e2e_ms", 1420.5, "lag", "ms"),
+            ("agy_cli_input_tokens", 2400.0, "lead", "tokens"),
+            ("agy_cli_error_rate_pct", 0.0, "lead", "%"),
+        ],
+    )
+    observability_brain.flush_to_db(db, force=True)
+    charts = observability_brain.get_feature_charts_payload(db=db, feature_id="antigravity_live")
+    assert charts["feature"]["feature_id"] == "antigravity_live"
+    hop_targets = {h["to"] for h in charts["step_hop_waterfall"]["hops"]}
+    assert {"bridge_dispatch", "agy_cli_exec", "transcript_delta", "dom_render", "voice_tts_reply"}.issubset(hop_targets)
+
+    diag = agm.get_antigravity_live_diagnostics()
+    assert diag["brain_observability"]["connected"] is True
+    assert diag["latest_reply"]["request_id"] == "voice_ag_test_123"
+
+    # 4. Frontend watcher & telemetry bridge present in antigravity.js
+    ag_js = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").read_text(encoding="utf-8")
+    for token in (
+        "startAntigravityVoiceReplyWatcher",
+        "_deliverAntigravityAudioReply",
+        "reportAntigravityTelemetryToBrain",
+        "voice_origin: voiceOrigin",
+    ):
+        assert token in ag_js, f"Missing Antigravity voice audio/telemetry hook in antigravity.js: {token}"
+
+
+def test_uninterrupted_tts_polite_interrupt_and_mid_speech_queue(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import fleet.core.omnibar_dispatcher as od
+    from fleet.core.database import FleetDatabase
+
+    db = FleetDatabase(tmp_path / "mahadev_uninterrupted.db")
+    od.reset_voice_topic_stack()
+
+    # 1. Backend polite interrupt resolves locally at $0.00 (no Antigravity escalation)
+    res_int = od.transcribe_and_dispatch_voice_command(
+        "sorry to interrupt", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_int["status"] == "ok"
+    assert res_int["mode"] == "voice_interrupt_ack"
+    assert not res_int.get("escalated_to_antigravity")
+
+    # 2. Verify JS safeguards: no blind acoustic barge-in cutoff, utterance GC pinning, passive listening & queue drain
+    ag_js = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").read_text(encoding="utf-8")
+    assert "if (window.AFCCVoice.bargeInFrames >= 3)" not in ag_js
+    for required in (
+        "_activeUtterances",
+        "classifyMidSpeechUtterance",
+        "enqueuePendingUserUtterance",
+        "handleUtteranceWhileMahadevSpeaking",
+        "resumeOrDrainAfterMahadevFinishesSpeaking",
+        "pendingUserUtteranceQueue",
+        "passiveWhileSpeaking",
+        "sorry\\s+to\\s+interrupt",
+    ):
+        assert required in ag_js, f"Missing uninterrupted speech/queue safeguard in antigravity.js: {required}"
+
+    # 3. Execute classifyMidSpeechUtterance live in Node.js to prove interrupt vs echo vs mid-speech queue logic
+    node_bin = shutil.which("node")
+    assert node_bin, "Node.js binary is required to verify JS mid-speech turn classifier"
+    js_path = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").as_posix()
+    node_script = f"""
+const fs = require('fs');
+const src = fs.readFileSync({json.dumps(js_path)}, 'utf8');
+const reMatch = src.match(/const _POLITE_INTERRUPT_RE = .*?;/);
+const fnMatch = src.match(/function classifyMidSpeechUtterance\\([\\s\\S]*?\\n\\}}/);
+if (!reMatch || !fnMatch) {{
+  throw new Error('Could not extract classifyMidSpeechUtterance from antigravity.js');
+}}
+const fn = new Function(reMatch[0] + '\\n' + fnMatch[0] + '\\nreturn classifyMidSpeechUtterance;')();
+const spoken = 'Hello! Loud and clear — all 14 Fleet agents are online at zero token cost.';
+const out = {{
+  polite_only: fn('sorry to interrupt', spoken, 'Mahadev'),
+  polite_with_cmd: fn('sorry to interrupt, check my emails', spoken, 'Mahadev'),
+  self_echo: fn('loud and clear all 14 fleet agents are online', spoken, 'Mahadev'),
+  queued_followup: fn('what are my pending tasks today', spoken, 'Mahadev'),
+}};
+console.log(JSON.stringify(out));
+"""
+    proc = subprocess.run(
+        [node_bin, "-e", node_script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Node classifier test failed: {proc.stderr}"
+    out = json.loads(proc.stdout.strip())
+    assert out["polite_only"] == {"action": "interrupt", "remainder": ""}
+    assert out["polite_with_cmd"] == {"action": "interrupt", "remainder": "check my emails"}
+    assert out["self_echo"]["action"] == "ignore_echo"
+    assert out["queued_followup"] == {"action": "queue", "remainder": "what are my pending tasks today"}
+
+
+def test_multi_variant_voiceprint_range_and_silent_antigravity_handover(tmp_path, monkeypatch):
+    import fleet.api.settings_api as settings_api
+    import fleet.core.omnibar_dispatcher as od
+    from fleet.core.database import FleetDatabase
+    import fleet.server as srv
+
+    db = FleetDatabase(tmp_path / "mahadev_variants.db")
+    monkeypatch.setattr(srv, "db", db)
+    settings_api._invalidate_voiceprint_mem_cache()
+    od.reset_voice_topic_stack()
+
+    primary_profile = {
+        "pitchMeanHz": 118,
+        "pitchStdHz": 12,
+        "pitchMinHz": 104,
+        "pitchMaxHz": 134,
+        "centroidMeanHz": 1260,
+        "f1MeanHz": 480,
+        "f2MeanHz": 1460,
+        "f3MeanHz": 2550,
+        "vtlCm": 17.0,
+        "chestResonanceRatio": 1.38,
+        "rolloffMeanHz": 2320,
+        "subBandVector": [0.46, 0.42, 0.39, 0.36, 0.33, 0.28, 0.24, 0.18],
+        "strictnessThreshold": 78,
+    }
+
+    # 1. Enroll primary baseline voiceprint
+    h_save = _DummyHandler()
+    settings_api.save_voiceprint_profile_endpoint(h_save, {"profile": primary_profile, "confirmed": True})
+    assert h_save.last_status == 200
+    assert h_save.last_json["enrolled"] is True
+
+    # 2. Raspy throat-infection / post-sleep voice sample (much deeper F0 & shifted formants)
+    throat_sample = {
+        "pitchMeanHz": 78,
+        "pitchStdHz": 10,
+        "pitchMinHz": 68,
+        "pitchMaxHz": 90,
+        "centroidMeanHz": 920,
+        "f1MeanHz": 390,
+        "f2MeanHz": 1180,
+        "f3MeanHz": 2180,
+        "vtlCm": 17.8,
+        "chestResonanceRatio": 1.62,
+        "rolloffMeanHz": 1750,
+        "subBandVector": [0.58, 0.48, 0.35, 0.26, 0.20, 0.16, 0.12, 0.09],
+    }
+    before_check = settings_api.evaluate_speaker_biometric_match(h_save.last_json["profile"], throat_sample, 78)
+    assert before_check["allowed"] is False, f"Expected throat-infection sample to need variant enrollment first: {before_check}"
+
+    # 3. Add the throat-infection voice as an additional owner voiceprint variant
+    h_add = _DummyHandler()
+    settings_api.save_voiceprint_profile_endpoint(
+        h_add,
+        {"add_variant": True, "label": "Throat Infection / Cold", "variant": throat_sample},
+    )
+    assert h_add.last_status == 200
+    assert h_add.last_json["status"] == "variant_added"
+    assert h_add.last_json["variants_count"] == 1
+    assert h_add.last_json["voice_range"]["minPitchHz"] == 78
+    assert h_add.last_json["voice_range"]["maxPitchHz"] == 118
+    assert h_add.last_json["voice_range"]["totalProfiles"] == 2
+    updated_prof = h_add.last_json["profile"]
+    added_vid = h_add.last_json["variant"]["id"]
+
+    # 4. Now BOTH the throat-infection voice AND the original primary voice are authorized!
+    after_throat = settings_api.evaluate_speaker_biometric_match(updated_prof, throat_sample, 78)
+    assert after_throat["allowed"] is True
+    assert after_throat["matched_variant_label"] == "Throat Infection / Cold"
+    assert after_throat["variants_evaluated"] == 2
+
+    after_primary = settings_api.evaluate_speaker_biometric_match(updated_prof, primary_profile, 78)
+    assert after_primary["allowed"] is True
+    assert after_primary["matched_variant_label"] == "Primary Baseline"
+
+    # 5. Child / high-pitch impostor MUST STILL BE STRICTLY REJECTED across all variants!
+    child_impostor = {
+        "pitchMeanHz": 275,
+        "centroidMeanHz": 2250,
+        "f1MeanHz": 760,
+        "f2MeanHz": 2280,
+        "f3MeanHz": 3450,
+        "vtlCm": 12.6,
+        "chestResonanceRatio": 0.42,
+        "rolloffMeanHz": 3400,
+    }
+    child_check = settings_api.evaluate_speaker_biometric_match(updated_prof, child_impostor, 78)
+    assert child_check["allowed"] is False
+
+    # 6. Removing the variant cleanly restores 1-profile baseline without deleting primary
+    h_rem = _DummyHandler()
+    settings_api.save_voiceprint_profile_endpoint(h_rem, {"remove_variant_id": added_vid})
+    assert h_rem.last_status == 200
+    assert h_rem.last_json["status"] == "variant_removed"
+    assert h_rem.last_json["variants_count"] == 0
+
+    # 7. Silent instant handover to Antigravity (no filler announcement!)
+    res_fb = od.transcribe_and_dispatch_voice_command(
+        "Mahadev explain why my docker container keeps restarting", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_fb["mode"] == "antigravity_auto_fallback"
+    assert res_fb.get("silent_handover") is True
+
+    res_dir = od.transcribe_and_dispatch_voice_command(
+        "Ask Antigravity to design a caching layer", db=db, concise_mode=True, channel="stream"
+    )
+    assert res_dir["mode"] == "antigravity_direct"
+    assert res_dir.get("silent_handover") is True
+
+    # 8. Verify cockpit HTML + JS expose both features cleanly
+    ag_js = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").read_text(encoding="utf-8")
+    dash_html = (REPO_ROOT / "fleet" / "web" / "templates" / "dashboard.html").read_text(encoding="utf-8")
+    assert "isSilentAgHandover" in ag_js
+    assert "quickAddRejectedVoiceToVoiceprint" in ag_js
+    assert "renderVoiceprintVariantsStrip" in ag_js
+    assert "voiceprintVariantsStrip" in dash_html
+    assert "voiceprintAddVariantPanel" in dash_html
+    settings_api._invalidate_voiceprint_mem_cache()

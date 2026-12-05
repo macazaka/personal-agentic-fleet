@@ -1,0 +1,13 @@
+{
+  "id": "observability",
+  "name": "Observability",
+  "version": "1.0.0",
+  "icon": "\ud83d\udd2d",
+  "description": "Fleet Brain Lead/Lag observability, step-to-step hop waterfalls, 5-gate causal verification, objective L1-L4 criticality matrix, overnight auto-upgrades, and daily digest.",
+  "permissions": [
+    "db:read",
+    "db:write",
+    "system:diagnostics",
+    "ui:render"
+  ]
+}

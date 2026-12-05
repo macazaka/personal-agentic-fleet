@@ -181,4 +181,85 @@ def test_email_proposals_unapproved_backlog_and_user_approval_flow(tmp_path):
     assert rej_res["backlog_status"] == "Deferred"
 
 
+def test_email_intelligence_top10_classifier_upgrades():
+    from fleet.integrations.email_classifier import (
+        EmailClassifier,
+        extract_email_intelligence,
+        generate_reply_draft,
+        get_label_map,
+        score_email_urgency,
+    )
+
+    # 1. Label style helper supports both nested Fleet labels and top-level labels
+    assert get_label_map("fleet_nested")[1] == "Fleet/1-Respond"
+    assert get_label_map("top_level")[0] == "Meetings"
+    assert get_label_map("top_level")[1] == "Respond"
+    assert get_label_map("top_level")[2] == "Note"
+    assert get_label_map("top_level")[3] == "FYI"
+    assert get_label_map("top_level")[4] == "Ignore"
+
+    # 2. Structured extraction: meeting join URL, deadline, amount, invoice ref, questions, bullets
+    sample = {
+        "id": "em_intel_1",
+        "from": "Sarah Chen <sarah.chen@company.com>",
+        "subject": "Urgent: Client Proposal Review & $29.00 Invoice INV-2026-10-8941",
+        "snippet": "Please share feedback by 4:00 PM today.",
+        "body": (
+            "Hi,\n\n"
+            "Join us at https://meet.google.com/abc-road-sync to review INV-2026-10-8941 ($29.00).\n"
+            "- 99.9% uptime SLA commitments\n"
+            "- Milestone 1 delivery schedule\n\n"
+            "Could you please confirm sign-off by 4:00 PM today?\n"
+        ),
+        "is_direct_to": True,
+    }
+    intel = extract_email_intelligence(sample)
+    assert "https://meet.google.com/abc-road-sync" in intel["meeting_links"]
+    assert any("29.00" in a for a in intel["amounts"])
+    assert any("INV-2026-10-8941" in r for r in intel["reference_ids"])
+    assert len(intel["deadlines"]) >= 1
+    assert len(intel["bullet_points"]) >= 2
+    assert len(intel["questions"]) >= 1
+
+    # 3. Urgency scoring + VIP boost + SLA reply-by hours
+    score_norm, tier_norm, sla_norm = score_email_urgency(sample, category_id=1, is_vip=False, intel=intel)
+    score_vip, tier_vip, sla_vip = score_email_urgency(sample, category_id=1, is_vip=True, intel=intel)
+    assert score_vip >= score_norm
+    assert score_vip >= 85
+    assert tier_vip == "Critical"
+    assert sla_vip == 4
+
+    # 4. Learned custom rules & VIP priority override in EmailClassifier
+    classifier = EmailClassifier()
+    rules = [
+        {"id": 7, "match_type": "domain", "match_value": "vipclient.io", "target_category_id": 1, "is_vip": True},
+        {"id": 8, "match_type": "subject", "match_value": "receipt archive", "target_category_id": 2, "is_vip": False},
+    ]
+    batch = classifier.classify_batch(
+        [
+            {"id": "v1", "from": "ceo@vipclient.io", "subject": "Quick note", "snippet": "Let us chat"},
+            {"id": "n1", "from": "vendor@other.com", "subject": "Receipt Archive Q4", "snippet": "Stored"},
+        ],
+        custom_rules=rules,
+        vip_senders=["boss@corp.com"],
+        label_style="top_level",
+    )
+    assert batch[0]["category_id"] == 1
+    assert batch[0]["label"] == "Respond"
+    assert batch[0]["is_vip"] is True
+    assert batch[0]["matched_rule_id"] == 7
+    assert batch[1]["category_id"] == 2
+    assert batch[1]["label"] == "Note"
+
+    # 5. Reply draft generator across all 3 tones
+    for tone in ("professional", "concise", "friendly"):
+        draft = generate_reply_draft(sample, tone=tone, sender_signature="Alex")
+        assert draft["draft_subject"].startswith("Re: ")
+        assert draft["recipient_email"] == "sarah.chen@company.com"
+        assert "Sarah" in draft["draft_body"]
+        assert "Alex" in draft["draft_body"]
+        assert draft["draft_tone"] == tone
+
+
+
 

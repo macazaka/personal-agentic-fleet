@@ -216,14 +216,21 @@ def _get_process_rss_mb() -> float:
             pmc = PROCESS_MEMORY_COUNTERS()
             pmc.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
             kernel32 = ctypes.windll.kernel32
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
             h_proc = kernel32.GetCurrentProcess()
             ok = False
             try:
-                ok = bool(ctypes.windll.psapi.GetProcessMemoryInfo(h_proc, ctypes.byref(pmc), pmc.cb))
+                psapi_fn = ctypes.windll.psapi.GetProcessMemoryInfo
+                psapi_fn.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+                psapi_fn.restype = wintypes.BOOL
+                ok = bool(psapi_fn(h_proc, ctypes.byref(pmc), pmc.cb))
             except Exception:
                 ok = False
             if not ok and hasattr(kernel32, "K32GetProcessMemoryInfo"):
-                ok = bool(kernel32.K32GetProcessMemoryInfo(h_proc, ctypes.byref(pmc), pmc.cb))
+                k32_fn = kernel32.K32GetProcessMemoryInfo
+                k32_fn.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+                k32_fn.restype = wintypes.BOOL
+                ok = bool(k32_fn(h_proc, ctypes.byref(pmc), pmc.cb))
             if ok:
                 return round(float(pmc.WorkingSetSize) / (1024 * 1024), 2)
         except Exception:
@@ -838,7 +845,20 @@ class FleetDashboardHandler(BaseHTTPRequestHandler):
             cmd = body.get("command", "")
             images = body.get("images", [])
             model = body.get("model", None)
-            res = execute_dashboard_command(cmd, images=images, model=model)
+            voice_origin = bool(body.get("voice_origin", False))
+            request_id = str(body.get("request_id") or "").strip()
+            bypass_tier0 = bool(body.get("bypass_tier0", False))
+            try:
+                res = execute_dashboard_command(
+                    cmd,
+                    images=images,
+                    model=model,
+                    bypass_tier0=bypass_tier0,
+                    voice_origin=voice_origin,
+                    request_id=request_id,
+                )
+            except TypeError:
+                res = execute_dashboard_command(cmd, images=images, model=model)
             self._send_json(res)
 
         elif path == "/api/antigravity/models":
@@ -934,13 +954,14 @@ class FleetDashboardHandler(BaseHTTPRequestHandler):
             priority = body.get("priority", "P2")
             source = body.get("source", "Dashboard").strip() or "Dashboard"
             due_date = (body.get("due_date") or "").strip() or None
+            notes = str(body.get("notes") or "").strip()
             if not title:
                 self._send_json({"error": "Title required"}, 400)
                 return
             if not description:
                 self._send_json({"error": "Description required"}, 400)
                 return
-            task_id = db.add_task(title, description=description, priority=priority, due_date=due_date, source=source)
+            task_id = db.add_task(title, description=description, priority=priority, due_date=due_date, source=source, notes=notes)
             self._send_json({"id": task_id, "status": "created"})
 
         elif path == "/api/tasks/toggle":

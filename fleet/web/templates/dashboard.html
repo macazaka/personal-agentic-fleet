@@ -33,7 +33,7 @@
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
               <h1 style="margin: 0; white-space: nowrap;">Personal Agentic Fleet</h1>
               <span class="badge" style="background: rgba(0, 242, 254, 0.15); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.35); font-size: 11px; font-weight: 700; cursor: pointer; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;" onclick="openReleaseNotesModal()" title="View Release Notes & Versions">
-                <span id="fleetHeaderVerBadge">v2.22.0</span>
+                <span id="fleetHeaderVerBadge">v2.23.0</span>
                 <span style="font-size: 9px; opacity: 0.8;">📜</span>
               </span>
             </div>
@@ -159,6 +159,7 @@
           <button title="🤖 Antigravity Live (Alt+4 or g then a)" data-shortcut="Alt+4" class="nav-tab" id="tabBtnAntigravity" onclick="switchTab('antigravity')">🤖 Antigravity Live</button>
           <button title="📋 Feature Backlog (Alt+5 or g then b)" data-shortcut="Alt+5" class="nav-tab" id="tabBtnBacklog" onclick="switchTab('backlog')">📋 Feature Backlog</button>
           <button title="🚀 PC Optimizer (Alt+6 or g then p)" data-shortcut="Alt+6" class="nav-tab" id="tabBtnOptimizer" onclick="switchTab('optimizer')">🚀 PC Optimizer</button>
+          <button title="🔭 Observability, Causation &amp; Overnight Self-Upgrade Brain (Alt+7 or g then v)" data-shortcut="g v" class="nav-tab" id="tabBtnObservability" onclick="switchTab('observability')">🔭 Observability</button>
           <div id="pinnedAgentsNavTray" class="pinned-agents-tray" style="display: inline-flex; align-items: center; gap: 4px;"></div>
           <button class="nav-tab fleet-hub-trigger-btn" id="btnFleetNavigator" onclick="toggleFleetNavigator(true)" title="Fleet Hub: Browse & Filter 100+ Agents by Domain">
             🤖 Fleet Hub <span id="fleetAgentCountNavBadge" class="badge" style="background: rgba(0, 242, 254, 0.18); color: var(--accent-cyan); font-size: 10px; padding: 1px 6px; margin-left: 4px;">6</span>
@@ -2073,6 +2074,118 @@
       </div>
     </div>
   </div>
+
+  <!-- View 7: Observability Brain (Lead/Lag Metrics, Step-Hop Waterfalls, 5-Gate Causation & Overnight Auto-Upgrade) -->
+  <div id="viewObservability" style="display: none; flex-direction: column; gap: 18px;">
+    <div class="card" style="background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(14, 42, 68, 0.78)); border: 1px solid rgba(56, 189, 248, 0.35);">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span style="font-size: 20px;">🔭</span>
+            <h2 style="margin: 0; font-size: 17px; color: #f8fafc;">Fleet Brain Observability, Causation &amp; Overnight Self-Upgrade</h2>
+            <span id="obsDailyDigestDateBadge" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 10.5px;">📅 Daily Digest</span>
+            <span id="obsIdleGuardBadge" class="badge" style="background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 10.5px;">🟢 Idle Guard</span>
+          </div>
+          <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 5px;">
+            Auto-discovered Lead &amp; Lag telemetry (bounded ring buffer, 0 hot-path DB I/O) • Idle-only 5-Gate Correlation-to-Causation proof • Autonomous L1–L3 overnight upgrades while you sleep • Only L4 Critical decisions escalated to you.
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="btn" id="btnObsRefreshDigest" onclick="window.ObservabilityUI.refresh()" style="font-size: 11.5px; padding: 5px 10px;" title="🔄 Refresh Daily Digest">🔄 Refresh Daily Digest</button>
+          <button type="button" class="btn" id="btnObsRunCausalScan" onclick="window.ObservabilityUI.runCausalScanNow(true)" style="font-size: 11.5px; padding: 5px 10px; border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe;" title="🧠 Run 5-Gate Causal Scan">🧠 Run 5-Gate Causal Scan</button>
+          <button type="button" class="btn" id="btnObsDryRunOvernight" onclick="window.ObservabilityUI.runOvernightUpgrade(true)" style="font-size: 11.5px; padding: 5px 10px; border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc;" title="🌙 Preview queued L1–L3 upgrades without modifying anything">🌙 Dry-Run Preview</button>
+          <button type="button" class="btn btn-primary" id="btnObsUpgradeNow" onclick="window.ObservabilityUI.initiateUpgradeNow()" style="font-size: 11.5px; padding: 5px 12px; background: linear-gradient(135deg, #10b981, #06b6d4); border: none; font-weight: 700;" title="⚡ Apply all queued L1–L3 verified causal upgrades immediately with verification &amp; automatic rollback (L4 still requires your approval)">⚡ Initiate Upgrade Now</button>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.16); font-size: 11.5px;">
+        <span id="obsActionStatusText" style="color: #7dd3fc;">Loading daily observability snapshot...</span>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <label style="color: var(--text-muted); font-size: 11px;">Night Sleep Window:
+            <input type="number" id="obsSleepStartHour" min="0" max="23" value="1" style="width: 48px; padding: 2px 5px; border-radius: 5px; background: rgba(2,6,23,0.7); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">:00 –
+            <input type="number" id="obsSleepEndHour" min="0" max="23" value="5" style="width: 48px; padding: 2px 5px; border-radius: 5px; background: rgba(2,6,23,0.7); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">:00
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 11px; cursor: pointer;">
+            <input type="checkbox" id="obsAutoUpgradeToggle" checked> Auto-Upgrade L1–L3 Overnight
+          </label>
+          <button type="button" class="btn" onclick="window.ObservabilityUI.saveConfig()" style="font-size: 10.5px; padding: 3px 8px;" title="💾 Save Schedule">💾 Save Schedule</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Daily KPI Summary Strip -->
+    <div id="obsKpiSummaryGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px;"></div>
+
+    <!-- L4 Critical Owner Decision Queue (Top Criticality Only) -->
+    <div class="card" style="border-color: rgba(244, 63, 94, 0.35);">
+      <div class="card-title">
+        <span>🛑 L4 Critical Owner Decision Queue (Only Top-Criticality Items Escalate Here)</span>
+        <span style="font-size: 11px; color: var(--text-muted);">L1–L3 auto-upgrade safely overnight</span>
+      </div>
+      <div id="obsL4DecisionQueue"></div>
+    </div>
+
+    <!-- Feature / Agent Selector + Visual Charts Suite -->
+    <div class="card">
+      <div class="card-title">
+        <span>📊 Per-Feature &amp; Agent Visual Telemetry (Step-to-Step Hop Waterfall, Lead vs. Lag &amp; SLOs)</span>
+        <span style="font-size: 11px; color: var(--text-muted);">Lazy-rendered SVG • 0% offscreen CPU</span>
+      </div>
+      <div id="obsFeatureSelectorBar" style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;"></div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px;">
+        <div class="ds-card" style="padding: 12px 14px; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid rgba(148,163,184,0.16);">
+          <strong style="font-size: 12.5px; color: #38bdf8; display: block; margin-bottom: 8px;">1. Step-to-Step Hop Latency Waterfall (P50 / P95 / % Share)</strong>
+          <div id="obsStepHopChartContainer"></div>
+        </div>
+        <div class="ds-card" style="padding: 12px 14px; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid rgba(148,163,184,0.16);">
+          <strong style="font-size: 12.5px; color: #fbbf24; display: block; margin-bottom: 8px;">2. Lead Indicator vs. Lag Outcome Trend Overlay</strong>
+          <div id="obsLeadLagTrendContainer"></div>
+        </div>
+      </div>
+
+      <div style="margin-top: 14px;" class="ds-card">
+        <div style="padding: 12px 14px; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid rgba(148,163,184,0.16);">
+          <strong style="font-size: 12.5px; color: #34d399; display: block; margin-bottom: 8px;">3. P50 / P95 Percentile Distribution &amp; SLO Thresholds</strong>
+          <div id="obsPercentileSloContainer"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5-Gate Correlation-to-Causation Proof Board -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px;">
+      <div class="card">
+        <div class="card-title">
+          <span>✅ Verified Causal Issues (Passed All 5 Proof Gates)</span>
+          <span style="font-size: 10.5px; color: var(--text-muted);">r · Granger Δt · Partial r|CPU · DAG · Cohen's d</span>
+        </div>
+        <div id="obsVerifiedCausationsList"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <span>🛡️ Rejected Non-Causal / Spurious Correlations</span>
+          <span style="font-size: 10.5px; color: var(--text-muted);">Prevented false optimizations</span>
+        </div>
+        <div id="obsRejectedSpuriousList"></div>
+      </div>
+    </div>
+
+    <!-- Objective 4-Level Criticality Rubric + Overnight Upgrade Ledger -->
+    <div class="card">
+      <div class="card-title">
+        <span>⚖️ Objective 4-Level Criticality Definition Matrix (0–100 Composite Risk + Hard L4 Triggers)</span>
+        <span style="font-size: 11px; color: var(--text-muted);">5 scored axes (0–20 pts each)</span>
+      </div>
+      <div id="obsCriticalityRubricGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>🌙 Overnight Autonomous Fleet Upgrade History</span>
+        <span style="font-size: 11px; color: var(--text-muted);">Verified + automatic rollback protected</span>
+      </div>
+      <div id="obsOvernightLedger"></div>
+    </div>
+  </div>
       </main>
       <!-- Right Dock Slot for Persistent Antigravity Live & Zero-Token Fleet Chat (Open by Default) -->
       <aside id="agRightDockSlot" class="ag-right-dock-panel" style="display: flex;" role="complementary" aria-label="Right Docked Antigravity &amp; Fleet Chat Panel">
@@ -2192,6 +2305,9 @@
                 <button id="btnEnrollVoiceprint" type="button" title="Open the 60-Second 5-Phase Guided Voiceprint Teleprompter &amp; 12-D Biometric Calibration Studio (10s / 12s / 15s / 20s / 25s / 30s / 45s / 60s)" class="btn" onclick="openVoiceprintGuidedTeleprompter(true)" style="font-size: 10px; padding: 3px 8px; border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe; background: rgba(168, 85, 247, 0.14);">
                   🧬 Calibrate My Voice (60s)
                 </button>
+                <button id="btnAddVoiceprintVariant" type="button" title="Add another voice state to your voiceprint range (e.g. Morning / Post-Sleep, Throat Infection / Cold, Headset)" class="btn" onclick="openAddVoiceprintVariantPanel()" style="display: none; font-size: 10px; padding: 3px 8px; border-color: rgba(16, 185, 129, 0.48); color: #6ee7b7; background: rgba(16, 185, 129, 0.14);">
+                  ➕ Add Voice Variant
+                </button>
                 <button id="btnOpenVoiceprintSandbox" type="button" title="Open the Voiceprint Accuracy &amp; Child/Impostor Rejection Sandbox in Settings" class="btn" onclick="openVoiceprintAccuracySandbox()" style="font-size: 10px; padding: 3px 8px; border-color: rgba(56, 189, 248, 0.45); color: #38bdf8; background: rgba(56, 189, 248, 0.14);">
                   🧪 Accuracy Sandbox
                 </button>
@@ -2214,6 +2330,39 @@
               </div>
               <div id="voiceAcousticTelemetryBar" style="display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-muted); font-family: monospace;">
                 <span class="badge" style="background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); font-size: 9.5px;">🧬 12-D Biometric Studio</span>
+              </div>
+            </div>
+
+            <!-- Saved Owner Voiceprint Range Strip (Primary + Cold / Morning / Headset Variants) -->
+            <div id="voiceprintVariantsStrip" style="display: none; margin-bottom: 6px; padding: 6px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(16, 185, 129, 0.3); align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 10px;">
+            </div>
+
+            <!-- Inline Add Voice Variant Recorder Panel (Throat Infection / Post-Sleep / Headset / Custom) -->
+            <div id="voiceprintAddVariantPanel" style="display: none; margin-bottom: 8px; padding: 10px 12px; border-radius: 9px; background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.95)); border: 1px solid rgba(16, 185, 129, 0.48); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+                <strong style="font-size: 11px; color: #6ee7b7;">➕ Expand Your Personal Voiceprint Range (Keep Primary Baseline Intact)</strong>
+                <div style="display: inline-flex; align-items: center; gap: 6px;">
+                  <span id="voiceprintVariantRecBadge" class="badge" style="background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.38); font-family: monospace; font-size: 9.5px;">Ready • 12s Quick Add</span>
+                  <button type="button" class="btn" onclick="closeAddVoiceprintVariantPanel()" style="font-size: 9.5px; padding: 2px 7px;" title="Close Add Voice Variant panel">✕</button>
+                </div>
+              </div>
+              <div style="font-size: 10.5px; color: #cbd5e1; margin-bottom: 7px;">
+                Save an extra voice profile when your voice sounds different (e.g. post-sleep morning voice, throat infection/cold, or a different mic). Strict child &amp; stranger blocking stays active on every saved profile.
+              </div>
+              <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 7px;">
+                <span style="font-size: 10px; color: #94a3b8;">Quick label:</span>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setVoiceprintVariantLabel('Morning / Post-Sleep')" title="🌅 Morning / Post-Sleep">🌅 Morning / Post-Sleep</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setVoiceprintVariantLabel('Throat Infection / Cold')" title="🤒 Throat Infection / Cold">🤒 Throat Infection / Cold</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setVoiceprintVariantLabel('Headset / External Mic')" title="🎧 Headset / Mic">🎧 Headset / Mic</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setVoiceprintVariantLabel('Soft / Low Volume')" title="🔇 Soft Voice">🔇 Soft Voice</button>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <input id="voiceprintVariantLabelInput" type="text" value="Morning / Post-Sleep" placeholder="Label (e.g. Throat Infection, Morning Voice)" style="flex: 1; min-width: 170px; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(16, 185, 129, 0.45); color: #f8fafc; border-radius: 6px; padding: 4px 8px; font-size: 11px;" />
+                <button type="button" id="btnStartVariantRec" class="btn btn-primary" onclick="recordAndAddVoiceprintVariant(12)" style="font-size: 10.5px; padding: 4px 11px; background: linear-gradient(135deg, #10b981, #06b6d4); border: none; font-weight: 700;" title="🎙️ Record 12s Variant">🎙️ Record 12s Variant</button>
+                <button type="button" id="btnFinishVariantRecEarly" class="btn" onclick="finishVoiceprintVariantRecordingNow()" style="display: none; font-size: 10px; padding: 4px 10px; border-color: rgba(56, 189, 248, 0.5); color: #38bdf8;" title="✅ Save Now">✅ Save Now</button>
+              </div>
+              <div id="voiceprintVariantStatusMsg" style="font-size: 10px; color: #94a3b8; margin-top: 5px;">
+                Speak naturally for 8–12 seconds (e.g. &ldquo;Mahadev, good morning, check my action items and daily briefing&rdquo;).
               </div>
             </div>
 
@@ -2245,7 +2394,7 @@
               </div>
 
               <div style="font-size: 10.5px; color: #cbd5e1; margin-bottom: 8px;">
-                📖 <strong>Read the 5 multi-variation lines below aloud at your natural pace</strong> as each box lights up (captures your deep chest resonance, rising question pitch, full $F_1/F_2/F_3$ vowel triangle, rapid numerals, and soft-to-firm projection so child &amp; secondary voices are strictly rejected):
+                📖 <strong>Read the 5 multi-variation lines below aloud at your natural pace</strong> as each box lights up (captures your deep chest resonance, rising question pitch, full F<sub>1</sub>/F<sub>2</sub>/F<sub>3</sub> vowel triangle, rapid numerals, and soft-to-firm projection so child &amp; secondary voices are strictly rejected):
               </div>
 
               <!-- 5-Phase Reading Script Cards -->
@@ -2680,7 +2829,7 @@
           <span style="font-size: 22px;">📜</span>
           <div>
             <strong style="font-size: 16px; color: var(--text);">Fleet Release Notes & Version History</strong>
-            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.22.0</div>
+            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.23.0</div>
           </div>
         </div>
         <button title="Close Release Notes modal" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="closeReleaseNotesModal()">✕</button>
@@ -4536,8 +4685,8 @@
   </div>
 
   <!-- [UI-01] Interactive AFCC Polar-Obsidian Design System v1.0 & UI Ergonomics Studio Modal (g then d) -->
-  <div id="afccDesignSystemModal" class="modal-overlay" style="display: none; z-index: 9996;" onclick="if(event.target===this)AFCCUI.closeDesignSystemModal()">
-    <div class="modal-content" style="max-width: 880px; width: 95%; max-height: 88vh; overflow-y: auto; padding: 20px 24px; background: var(--ds-surface-3); border: 1px solid rgba(0, 242, 254, 0.45); border-radius: 14px;">
+  <div id="afccDesignSystemModal" class="ag-modal-overlay" style="display: none; z-index: 9996;" onclick="if(event.target===this)AFCCUI.closeDesignSystemModal()">
+    <div class="ag-modal-box" style="max-width: 880px; width: 95%; max-height: 88vh; overflow-y: auto; padding: 20px 24px; background: var(--ds-surface-3); border: 1px solid rgba(0, 242, 254, 0.45); border-radius: 14px;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px;">
         <div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -4587,8 +4736,8 @@
   </nav>
 
   <!-- Lazy-Rendered Interactive Keyboard Shortcuts Cheat-Sheet Modal (Press ? or Click ⌨️ ?) -->
-  <div id="afccKeyboardShortcutsModal" class="modal-overlay" style="display: none; z-index: 9995;" onclick="if(event.target===this)closeKeyboardShortcutsModal()">
-    <div class="modal-content" style="max-width: 760px; width: 94%; max-height: 86vh; overflow-y: auto; padding: 20px 24px; background: #0b1120; border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 14px;">
+  <div id="afccKeyboardShortcutsModal" class="ag-modal-overlay" style="display: none; z-index: 9995;" onclick="if(event.target===this)closeKeyboardShortcutsModal()">
+    <div class="ag-modal-box" style="max-width: 760px; width: 94%; max-height: 86vh; overflow-y: auto; padding: 20px 24px; background: #0b1120; border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 14px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
         <div>
           <h3 style="margin: 0; font-size: 16px; color: #f8fafc;">⌨️ AFCC Keyboard Shortcuts &amp; Zero-Latency Reflexes</h3>
@@ -4615,6 +4764,7 @@
   <script src="/static/js/settings.js"></script>
   <script src="/static/js/create_agent.js"></script>
   <script src="/static/js/fleet_navigator.js"></script>
+  <script src="/static/js/observability.js"></script>
   <script src="/static/js/app.js"></script>
 
 </body>

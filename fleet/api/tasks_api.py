@@ -5,10 +5,23 @@ Tasks & Routines API endpoints for Personal Agentic Fleet.
 from datetime import datetime
 import json
 import re
+import sqlite3
 from typing import Any, Dict, List
 import urllib.parse
 from fleet.api.router import router
 import fleet.server as srv
+
+
+def _run_with_sqlite_io_recovery(fn: Any) -> Any:
+    """Executes a DB operation and transparently recycles stale pooled SQLite handles once on disk I/O error."""
+    try:
+        return fn()
+    except sqlite3.OperationalError as exc:
+        if "disk i/o" in str(exc).lower() or "closed" in str(exc).lower():
+            from fleet.core.db.pool import close_all_pooled_connections
+            close_all_pooled_connections()
+            return fn()
+        raise
 
 
 def _parse_and_update_medication_from_task_edit(
@@ -407,6 +420,19 @@ def collect_unified_fleet_tasks(db: Any, registry: Any = None) -> List[Dict[str,
     except Exception:
         pass
 
+    # Hydrate saved per-item notes for non-core unified tasks (medications, routines, custom agent entries, etc.)
+    try:
+        raw_notes_map = db.get_setting("unified_task_notes_json", "")
+        notes_map = json.loads(raw_notes_map) if raw_notes_map else {}
+        if isinstance(notes_map, dict) and notes_map:
+            for item in unified:
+                if item.get("action_type") != "core_task":
+                    u_key = f"{item.get('action_type', '')}:{item.get('raw_id', item.get('id', ''))}"
+                    if u_key in notes_map and not item.get("notes"):
+                        item["notes"] = str(notes_map.get(u_key) or "")
+    except Exception:
+        pass
+
     return unified
 
 
@@ -414,16 +440,20 @@ def collect_unified_fleet_tasks(db: Any, registry: Any = None) -> List[Dict[str,
 def get_tasks(handler: Any, parsed_url: urllib.parse.ParseResult):
     query = urllib.parse.parse_qs(parsed_url.query)
     if query.get("unified", ["false"])[0].lower() in ("true", "1"):
-        unified = collect_unified_fleet_tasks(srv.db, getattr(srv, "agent_registry", None))
+        unified = _run_with_sqlite_io_recovery(
+            lambda: collect_unified_fleet_tasks(srv.db, getattr(srv, "agent_registry", None))
+        )
         handler._send_json(unified)
         return
-    tasks = srv.db.list_tasks(limit=200, exclude_tests=True)
+    tasks = _run_with_sqlite_io_recovery(lambda: srv.db.list_tasks(limit=200, exclude_tests=True))
     handler._send_json(tasks)
 
 
 @router.get("/api/tasks/unified")
 def get_unified_tasks(handler: Any, parsed_url: urllib.parse.ParseResult):
-    unified = collect_unified_fleet_tasks(srv.db, getattr(srv, "agent_registry", None))
+    unified = _run_with_sqlite_io_recovery(
+        lambda: collect_unified_fleet_tasks(srv.db, getattr(srv, "agent_registry", None))
+    )
     handler._send_json(unified)
 
 
@@ -433,18 +463,36 @@ def post_unified_task_action(handler: Any, body: Dict[str, Any]):
     raw_id = body.get("raw_id")
     sub_action = str(body.get("sub_action") or "toggle").strip()
 
-    try:
+    def _exec_unified() -> None:
         if action_type == "core_task":
             task_id = int(str(raw_id or 0))
             if sub_action == "delete":
                 srv.db.delete_task(task_id)
                 handler._send_json({"status": "deleted"})
+            elif sub_action in ("save_notes", "skip_cycle", "unskip_cycle"):
+                notes_val = str(body.get("notes") or "").strip()
+                skip_flag = (
+                    True if sub_action == "skip_cycle"
+                    else (False if sub_action == "unskip_cycle" else None)
+                )
+                res = srv.db.update_task_notes(task_id, notes=notes_val, skip_current_cycle=skip_flag)
+                if not res.get("updated"):
+                    handler._send_json({"error": "Task not found"}, 404)
+                    return
+                handler._send_json({
+                    "status": "updated",
+                    "id": res.get("id", task_id),
+                    "task_status": res.get("status"),
+                    "notes": res.get("notes", ""),
+                    "cycle_key": res.get("cycle_key", ""),
+                })
             elif sub_action == "edit":
                 title = str(body.get("title") or "").strip()
                 description = str(body.get("description") or "").strip()
                 priority = str(body.get("priority") or "P2").strip()
                 source = str(body.get("source") or "").strip() or None
                 due_date = str(body.get("due_date") or "").strip() or None
+                notes_arg = str(body.get("notes")).strip() if "notes" in body and body.get("notes") is not None else None
                 if due_date:
                     due_date = re.sub(r"\s*\(Added\s+[^)]+\)\s*$", "", due_date, flags=re.IGNORECASE).strip() or None
                 if not title or not description:
@@ -457,6 +505,7 @@ def post_unified_task_action(handler: Any, body: Dict[str, Any]):
                     priority=priority,
                     source=source,
                     due_date=due_date,
+                    notes=notes_arg,
                 )
                 if not ok:
                     handler._send_json({"error": "Task not found"}, 404)
@@ -471,6 +520,26 @@ def post_unified_task_action(handler: Any, body: Dict[str, Any]):
                 new_status = "completed" if task["status"] != "completed" else "pending"
                 srv.db.update_task_status(task_id, new_status)
                 handler._send_json({"status": "updated", "new_status": new_status})
+            return
+
+        if sub_action == "save_notes":
+            u_key = f"{action_type}:{raw_id}"
+            notes_val = str(body.get("notes") or "").strip()
+            raw_map = srv.db.get_setting("unified_task_notes_json", "")
+            notes_map = json.loads(raw_map) if raw_map else {}
+            if not isinstance(notes_map, dict):
+                notes_map = {}
+            if notes_val:
+                notes_map[u_key] = notes_val
+            else:
+                notes_map.pop(u_key, None)
+            srv.db.set_setting("unified_task_notes_json", json.dumps(notes_map, ensure_ascii=False))
+            handler._send_json({"status": "updated", "id": raw_id, "notes": notes_val})
+            return
+
+    try:
+        if action_type == "core_task" or sub_action == "save_notes":
+            _run_with_sqlite_io_recovery(_exec_unified)
             return
 
         if action_type == "medication":
@@ -627,13 +696,14 @@ def create_task(handler: Any, body: Dict[str, Any]):
     priority = body.get("priority", "P2")
     source = body.get("source", "Dashboard").strip() or "Dashboard"
     due_date = (body.get("due_date") or "").strip() or None
+    notes = str(body.get("notes") or "").strip()
     if not title:
         handler._send_json({"error": "Title required"}, 400)
         return
     if not description:
         handler._send_json({"error": "Description required"}, 400)
         return
-    task_id = srv.db.add_task(title, description=description, priority=priority, due_date=due_date, source=source)
+    task_id = srv.db.add_task(title, description=description, priority=priority, due_date=due_date, source=source, notes=notes)
     handler._send_json({"id": task_id, "status": "created"})
 
 
@@ -665,6 +735,7 @@ def update_task_endpoint(handler: Any, body: Dict[str, Any]):
     priority = str(body.get("priority") or "P2").strip()
     source = str(body.get("source") or "").strip() or None
     due_date = str(body.get("due_date") or "").strip() or None
+    notes_arg = str(body.get("notes")).strip() if "notes" in body and body.get("notes") is not None else None
     if not title or not description:
         handler._send_json({"error": "Both title and description are required"}, 400)
         return
@@ -675,6 +746,7 @@ def update_task_endpoint(handler: Any, body: Dict[str, Any]):
         priority=priority,
         source=source,
         due_date=due_date,
+        notes=notes_arg,
     )
     if not ok:
         handler._send_json({"error": "Task not found"}, 404)

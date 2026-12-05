@@ -130,6 +130,7 @@ let availableModels = [];
           if (data.unchanged || !Array.isArray(data.messages) || data.messages.length === 0) {
             return;
           }
+          const tDom0 = performance.now ? performance.now() : Date.now();
           const deltaHtml = data.messages.map(_renderTranscriptMessageHtml).join('');
           if (container.children.length === 1 && !container.firstElementChild.classList.contains('ag-message')) {
             container.innerHTML = deltaHtml;
@@ -139,6 +140,8 @@ let availableModels = [];
           while (container.children.length > MAX_TRANSCRIPT_DOM_MESSAGES) {
             container.removeChild(container.firstElementChild);
           }
+          const domMs = Math.max(1, Math.round((performance.now ? performance.now() : Date.now()) - tDom0));
+          reportAntigravityTelemetryToBrain({ domRenderMs: domMs });
           lastRenderedStep = data.latest_step;
           const countBadge = document.getElementById('agMsgCountBadge');
           if (countBadge) {
@@ -472,6 +475,12 @@ let availableModels = [];
         const pct = t.percent_used || 0;
         const barColor = t.status === 'exhausted' ? '#ef4444' : (t.status === 'warning' ? '#f59e0b' : 'var(--accent-cyan)');
         const cbState = diagData && diagData.cli_circuit_breaker ? diagData.cli_circuit_breaker.state : 'CLOSED';
+        const connInfo = diagData && diagData.connection ? diagData.connection : null;
+        const connConnected = connInfo ? Boolean(connInfo.connected) : (cbState === 'CLOSED');
+        const connLabel = connConnected
+          ? `🟢 Connected (${connInfo && connInfo.protocol ? connInfo.protocol : 'stream-json'})`
+          : `🔴 Disconnected (${connInfo && connInfo.status ? connInfo.status : cbState})`;
+        const connErrNote = (connInfo && connInfo.last_error) ? ` • Last error: ${connInfo.last_error}` : '';
         const hitRate = diagData && diagData.transcript_cache ? diagData.transcript_cache.hit_rate_pct : 100;
         const ramPct = diagData && diagData.ram_admission ? diagData.ram_admission.host_ram_pct : 0;
         const orphanRec = diagData && diagData.orphan_recovery ? diagData.orphan_recovery.recovered_count : 0;
@@ -506,6 +515,7 @@ let availableModels = [];
           </div>
 
           <div style="background:rgba(15,23,42,0.55); border:1px solid rgba(56,189,248,0.28); border-radius:8px; padding:10px 12px; margin-top:6px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:11px;">
+            <span title="${escapeHtml(connErrNote || 'Antigravity CLI bridge status')}"><strong>🔌 Antigravity Link:</strong> <code>${escapeHtml(connLabel)}</code></span>
             <span><strong>⚡ Engine Health:</strong> Transcript Cache <code>${hitRate}%</code></span>
             <span><strong>🛡️ CLI Breaker:</strong> <code>${escapeHtml(cbState)}</code></span>
             <span><strong>💻 RAM Guard:</strong> <code>${ramPct ? ramPct + '%' : 'Ready'}</code></span>
@@ -1202,6 +1212,7 @@ let availableModels = [];
       const viewAg = document.getElementById('viewAntigravity');
       const dockSlot = document.getElementById('agRightDockSlot');
       const mainAnchor = document.getElementById('agMainStageAnchor');
+      const mainStage = document.getElementById('fleetMainStage');
       const btnToggle = document.getElementById('btnToggleAgRightDock');
       const btnClose = document.getElementById('btnCloseAgRightDock');
       const btnHeader = document.getElementById('btnHeaderRightDockChat');
@@ -1212,8 +1223,12 @@ let availableModels = [];
         localStorage.setItem('fleet_ag_right_docked', '0');
       } catch (e) {}
 
-      if (viewAg && mainAnchor && mainAnchor.parentNode) {
-        mainAnchor.parentNode.insertBefore(viewAg, mainAnchor.nextSibling);
+      if (viewAg) {
+        if (mainAnchor && mainAnchor.parentNode) {
+          mainAnchor.parentNode.insertBefore(viewAg, mainAnchor.nextSibling);
+        } else if (mainStage && viewAg.parentElement !== mainStage) {
+          mainStage.insertBefore(viewAg, mainStage.firstChild);
+        }
         viewAg.classList.remove('ag-docked-right');
         if (typeof currentTab !== 'undefined' && currentTab !== 'antigravity') {
           viewAg.style.display = 'none';
@@ -1253,12 +1268,32 @@ let availableModels = [];
     }
 
     function toggleAntigravityFullPageOrDock() {
-      if (window.isAgRightDocked) {
+      const viewAg = document.getElementById('viewAntigravity');
+      const dockSlot = document.getElementById('agRightDockSlot');
+      const isCurrentlyDocked = Boolean(
+        window.isAgRightDocked ||
+        (viewAg && dockSlot && viewAg.parentElement === dockSlot && dockSlot.style.display !== 'none') ||
+        (viewAg && viewAg.classList.contains('ag-docked-right'))
+      );
+      if (isCurrentlyDocked) {
         closeAntigravityRightDock();
+        window.isAgRightDocked = false;
         if (typeof switchTab === 'function') {
           switchTab('antigravity');
         }
+        // Guarantee full-page view is visible & full-width at the top of main stage even if called from any tab
+        if (viewAg) {
+          viewAg.classList.remove('ag-docked-right');
+          viewAg.style.display = 'flex';
+          viewAg.style.width = '100%';
+        }
+        if (typeof window.scrollTo === 'function') {
+          try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+        }
       } else {
+        if (viewAg) {
+          viewAg.style.width = '';
+        }
         openAntigravityRightDock();
       }
     }
@@ -1268,17 +1303,228 @@ let availableModels = [];
       setAgChatEngineMode('fleet_zero_token');
     }
 
-    async function submitAgCommand() {
+    function reportAntigravityTelemetryToBrain(sample) {
+      // Non-blocking fire-and-forget Lead & Lag hop reporter for antigravity_live into Observability Brain
+      try {
+        const s = sample || {};
+        const events = [];
+        if (typeof s.domRenderMs === 'number' && s.domRenderMs >= 0) {
+          events.push({ feature_id: 'antigravity_live', step_from: 'transcript_delta', step_to: 'dom_render', duration_ms: Math.round(s.domRenderMs) });
+        }
+        if (typeof s.voiceTtsReplyMs === 'number' && s.voiceTtsReplyMs >= 0) {
+          events.push({ feature_id: 'antigravity_live', step_from: 'dom_render', step_to: 'voice_tts_reply', duration_ms: Math.round(s.voiceTtsReplyMs) });
+        }
+        if (typeof s.voiceAudioE2eMs === 'number' && s.voiceAudioE2eMs > 0) {
+          events.push({ feature_id: 'antigravity_live', metric_key: 'antigravity_voice_audio_reply_ms', value: Math.round(s.voiceAudioE2eMs), metric_kind: 'lag', unit: 'ms' });
+        }
+        if (typeof s.errorRatePct === 'number') {
+          events.push({ feature_id: 'antigravity_live', metric_key: 'agy_cli_error_rate_pct', value: s.errorRatePct, metric_kind: 'lead', unit: '%' });
+        }
+        if (!events.length) return;
+        fetch('/api/observability/ingest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ events }),
+          keepalive: true
+        }).catch(() => {});
+      } catch (e) {}
+    }
+
+    function _stripMarkdownForAgSpeech(rawText) {
+      let s = String(rawText || '').trim();
+      if (!s) return '';
+      s = s.replace(/```[\s\S]*?```/g, ' I placed the code details in the Antigravity panel. ');
+      s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+      s = s.replace(/https?:\/\/\S+/g, '');
+      s = s.replace(/[#*_`>|]+/g, ' ');
+      s = s.replace(/\s+/g, ' ').trim();
+      if (s.length > 420) {
+        const cut = s.slice(0, 420);
+        const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+        s = end >= 100 ? cut.slice(0, end + 1) : (cut.replace(/[,;:\s]+$/, '') + '.');
+      }
+      return s;
+    }
+
+    function _pushMahadevVoiceContextMessage(role, text) {
+      if (!window.AFCCVoice) return;
+      if (!Array.isArray(window.AFCCVoice.recentVoiceMessages)) {
+        window.AFCCVoice.recentVoiceMessages = [];
+      }
+      const clean = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      const capped = clean.slice(0, 420);
+      const list = window.AFCCVoice.recentVoiceMessages;
+      const prev = list.length > 0 ? list[list.length - 1] : null;
+      if (prev && prev.role === role && prev.text.toLowerCase() === capped.toLowerCase()) {
+        return;
+      }
+      list.push({ role: String(role || 'Context'), text: capped });
+      if (list.length > 12) {
+        list.splice(0, list.length - 12);
+      }
+    }
+
+    function formatVoicePromptWithLastContext(currentCommand, serverFallbackCtx, maxMessages = 2) {
+      const cleanCmd = String(currentCommand || '').trim();
+      if (!cleanCmd) return '';
+      if (cleanCmd.startsWith('[Context — Last ')) return cleanCmd;
+      const limit = Math.max(0, Number(maxMessages || 2));
+      if (limit === 0) return cleanCmd;
+
+      const clientList = (window.AFCCVoice && Array.isArray(window.AFCCVoice.recentVoiceMessages))
+        ? window.AFCCVoice.recentVoiceMessages
+        : [];
+      const sourceList = clientList.length > 0
+        ? clientList
+        : (Array.isArray(serverFallbackCtx) ? serverFallbackCtx : []);
+
+      const cmdNorm = cleanCmd.replace(/\s+/g, ' ').toLowerCase();
+      const filtered = sourceList
+        .filter(item => item && String(item.text || '').trim())
+        .map(item => ({
+          role: String(item.role || 'Context').trim(),
+          text: String(item.text || '').replace(/\s+/g, ' ').trim().slice(0, 420)
+        }));
+      while (filtered.length > 0 && filtered[filtered.length - 1].text.toLowerCase() === cmdNorm) {
+        filtered.pop();
+      }
+      const ctx = filtered.slice(-limit);
+      if (ctx.length === 0) return cleanCmd;
+
+      const unit = ctx.length === 1 ? 'Message' : 'Messages';
+      const lines = [`[Context — Last ${ctx.length} ${unit} from Mahadev Voice Cockpit (for context only)]`];
+      ctx.forEach((m, i) => {
+        lines.push(`${i + 1}. ${m.role}: ${m.text}`);
+      });
+      lines.push('');
+      lines.push('[Current Message]');
+      lines.push(cleanCmd);
+      return lines.join('\n');
+    }
+
+    function _deliverAntigravityAudioReply(spokenText, submittedAtMs, isError) {
+      const replyLineEl = document.getElementById('voiceAssistantReplyLine');
+      const replyTextEl = document.getElementById('voiceSpokenReplyText');
+      const cleanSpeech = _stripMarkdownForAgSpeech(spokenText) || 'Antigravity finished your request. Check the Antigravity Live panel for details.';
+      if (!isError && cleanSpeech) {
+        _pushMahadevVoiceContextMessage('Antigravity', cleanSpeech);
+      }
+      if (replyLineEl && replyTextEl) {
+        replyLineEl.style.display = 'block';
+        replyTextEl.textContent = `🤖 Antigravity: ${cleanSpeech}`;
+      }
+      const totalE2eMs = Math.max(10, Date.now() - (submittedAtMs || Date.now()));
+      const tSpeak0 = performance.now ? performance.now() : Date.now();
+      if (typeof speakAfccVoiceText === 'function') {
+        speakAfccVoiceText(cleanSpeech, () => {
+          if (typeof resumeOrDrainAfterMahadevFinishesSpeaking === 'function') {
+            resumeOrDrainAfterMahadevFinishesSpeaking();
+          } else if (window.AFCCVoice && window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && typeof startBrowserSpeechRecognition === 'function') {
+            startBrowserSpeechRecognition();
+          }
+        });
+      }
+      const ttsHandoverMs = Math.max(1, Math.round((performance.now ? performance.now() : Date.now()) - tSpeak0));
+      reportAntigravityTelemetryToBrain({
+        voiceTtsReplyMs: ttsHandoverMs,
+        voiceAudioE2eMs: totalE2eMs,
+        errorRatePct: isError ? 100 : 0
+      });
+    }
+
+    function startAntigravityVoiceReplyWatcher(opts) {
+      const cfg = opts || {};
+      if (window._agVoiceReplyWatcherTimer) {
+        clearInterval(window._agVoiceReplyWatcherTimer);
+        window._agVoiceReplyWatcherTimer = null;
+      }
+      const requestId = String(cfg.requestId || '');
+      const submittedAtMs = Number(cfg.submittedAtMs || Date.now());
+      const baselineReplyId = Number(cfg.baselineReplyId || 0);
+      const deadlineMs = submittedAtMs + 175000;
+      let resolved = false;
+
+      const replyLineEl = document.getElementById('voiceAssistantReplyLine');
+      const replyTextEl = document.getElementById('voiceSpokenReplyText');
+      if (replyLineEl && replyTextEl) {
+        replyLineEl.style.display = 'block';
+        const displayLabel = cfg.displayCommand || cfg.command || 'your request';
+        replyTextEl.textContent = `⏳ Antigravity Live is working on "${displayLabel}" — I will speak the answer as soon as it arrives...`;
+      }
+
+      const checkOnce = async () => {
+        if (resolved) return;
+        if (Date.now() > deadlineMs) {
+          resolved = true;
+          clearInterval(window._agVoiceReplyWatcherTimer);
+          window._agVoiceReplyWatcherTimer = null;
+          _deliverAntigravityAudioReply(
+            'Antigravity is taking longer than expected on that request. Check the Antigravity Live panel for full progress.',
+            submittedAtMs,
+            true
+          );
+          return;
+        }
+        try {
+          const res = await fetch('/api/antigravity/queue');
+          if (!res.ok) return;
+          const qData = await res.json();
+          const lr = qData && qData.latest_reply ? qData.latest_reply : null;
+          if (lr && lr.reply_id) {
+            window._agLastKnownReplyId = Math.max(Number(window._agLastKnownReplyId || 0), Number(lr.reply_id || 0));
+          }
+          const matchesRequest = Boolean(lr && requestId && lr.request_id === requestId);
+          const isNewerReply = Boolean(
+            lr &&
+            Number(lr.reply_id || 0) > baselineReplyId &&
+            Number(lr.completed_at_ts || 0) * 1000 >= (submittedAtMs - 1500) &&
+            (lr.spoken_summary || lr.text)
+          );
+          if (matchesRequest || isNewerReply) {
+            resolved = true;
+            clearInterval(window._agVoiceReplyWatcherTimer);
+            window._agVoiceReplyWatcherTimer = null;
+            fetchTranscript(false);
+            const speechBody = lr.spoken_summary || lr.text;
+            _deliverAntigravityAudioReply(speechBody, submittedAtMs, lr.status === 'error');
+          }
+        } catch (e) {}
+      };
+
+      window._agVoiceReplyWatcherTimer = setInterval(checkOnce, 1500);
+      setTimeout(checkOnce, 800);
+    }
+
+    async function submitAgCommand(opts) {
       if (_agCommandSubmitting) return;
+      const callOpts = (opts && typeof opts === 'object') ? opts : {};
+      const voiceOrigin = Boolean(callOpts.voiceOrigin);
+      const requestId = String(callOpts.requestId || (voiceOrigin ? ('voice_ag_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)) : ''));
+      const submittedAtMs = Date.now();
       const input = document.getElementById('agCommandInput');
       const cmd = input.value.trim();
       const images = attachedImages.map(img => img.path || img.filename);
       if (!cmd && images.length === 0) return;
 
       // If in Zero-Token Fleet Chat mode (and no image attachments), route directly to $0.00 Conversational Fleet Assistant
-      if (window.agChatEngineMode === 'fleet_zero_token' && images.length === 0) {
+      if (window.agChatEngineMode === 'fleet_zero_token' && images.length === 0 && !voiceOrigin) {
         await sendZeroTokenFleetChatFromAg(cmd);
         return;
+      }
+
+      let baselineReplyId = Number(window._agLastKnownReplyId || 0);
+      if (voiceOrigin) {
+        try {
+          const preQ = await fetch('/api/antigravity/queue');
+          if (preQ.ok) {
+            const pqd = await preQ.json();
+            if (pqd && pqd.latest_reply && pqd.latest_reply.reply_id) {
+              baselineReplyId = Math.max(baselineReplyId, Number(pqd.latest_reply.reply_id));
+              window._agLastKnownReplyId = baselineReplyId;
+            }
+          }
+        } catch (e) {}
       }
 
       _agCommandSubmitting = true;
@@ -1294,7 +1540,9 @@ let availableModels = [];
           body: JSON.stringify({
             command: cmd,
             images: images,
-            model: activeModelId
+            model: activeModelId,
+            voice_origin: voiceOrigin,
+            request_id: requestId
           })
         });
         const result = await res.json();
@@ -1308,6 +1556,19 @@ let availableModels = [];
           await fetchTranscript(lastRenderedStep < 0);
           await fetchAgentQueue();
           scheduleAgPoll(false);
+          if (voiceOrigin) {
+            if (result.type === 'agent_dispatched' || result.status === 'queued') {
+              startAntigravityVoiceReplyWatcher({
+                requestId,
+                command: cmd,
+                displayCommand: callOpts.displayCommand || cmd,
+                submittedAtMs,
+                baselineReplyId
+              });
+            } else if (result.message) {
+              _deliverAntigravityAudioReply(result.message, submittedAtMs, false);
+            }
+          }
           if (result.type === 'task_created' && typeof fetchTasks === 'function') fetchTasks();
           else if (result.type === 'briefing' && typeof fetchBriefing === 'function') fetchBriefing();
           else if (result.type === 'email_sync' && typeof fetchEmails === 'function') fetchEmails();
@@ -1322,13 +1583,22 @@ let availableModels = [];
           renderAttachmentStrip();
           fetchTokenHealth();
           fetchAgentQueue();
+          if (voiceOrigin) {
+            _deliverAntigravityAudioReply(result.message || 'Antigravity token limit reached and your request was safely vaulted.', submittedAtMs, true);
+          }
         } else {
           toast.className = 'cmd-toast error';
           toast.innerText = `❌ ${result.message}`;
+          if (voiceOrigin) {
+            _deliverAntigravityAudioReply(result.message || 'Antigravity could not process that request.', submittedAtMs, true);
+          }
         }
       } catch (e) {
         toast.className = 'cmd-toast error';
         toast.innerText = `Error: ${e.message}`;
+        if (voiceOrigin) {
+          _deliverAntigravityAudioReply(`Antigravity bridge error: ${e.message}`, submittedAtMs, true);
+        }
       } finally {
         _agCommandSubmitting = false;
       }
@@ -1418,11 +1688,17 @@ window.AFCCVoice = {
   _lastDispatchedTurnAtMs: 0,
   _activeVoiceFetchController: null,
   _speechEpoch: 0,
+  _activeUtterances: [],
   _ttsKeepaliveTimer: null,
+  _passiveRecStartTimer: null,
+  pendingUserUtteranceQueue: [],
+  recentVoiceMessages: [],
   _recConsecutiveErrors: 0,
   _recBackoffTimer: null,
   _wasListeningBeforeHidden: false,
-  ambientNoiseRms: 0.004,
+  _resumeListeningAfterCalibration: false,
+  _resumeListeningAfterSandbox: false,
+  ambientNoiseRms: 0.0035,
   lastDiagnostics: null,
   voiceLanguage: localStorage.getItem('afcc_voice_lang') || 'en',
   voiceGender: localStorage.getItem('afcc_voice_gender') || 'female',
@@ -1443,8 +1719,10 @@ window.AFCCVoice = {
   audioCtx: null,
   mediaStream: null,
   analyser: null,
+  _silentSink: null,
   dspTimer: null,
   liveSnrDb: 0,
+  liveRms: 0,
   livePitchHz: 0,
   liveCentroidHz: 0,
   liveVtlCm: 0,
@@ -1460,6 +1738,11 @@ window.AFCCVoice = {
   utteranceCentroidSamples: [],
   utteranceFineFrameSamples: [],
   utterancePeakSnrDb: 0,
+  calibrationPitchSamples: [],
+  calibrationCentroidSamples: [],
+  calibrationFineFrameSamples: [],
+  calibrationPeakSnrDb: 0,
+  calibrationPeakRms: 0,
   calibrationPcmChunks: [],
   mediaRecorder: null,
   recordedChunks: [],
@@ -1630,7 +1913,7 @@ function computeAutocorrelationPitchHz(floatBuf, sampleRate, precomputedRms) {
     }
     rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
   }
-  if (rms < 0.012) return 0; // Silence or faint background
+  if (rms < 0.0025) return 0; // Silence or faint background
 
   // Human fundamental vocal pitch F0 range: 65 Hz (deep chest) to 450 Hz (child / high pitch).
   // Uses 2x-decimated Normalized Square Difference Function (NSDF / McLeod-YIN first-peak selection)
@@ -1638,7 +1921,8 @@ function computeAutocorrelationPitchHz(floatBuf, sampleRate, precomputedRms) {
   // with 1-lag neighbor refinement so child 260-350 Hz vs adult 85-180 Hz accuracy is preserved.
   const minLag = Math.max(2, Math.floor(sampleRate / 450));
   const maxLag = Math.min(Math.floor(sampleRate / 65), Math.floor(size / 2), _SHARED_NSDF_BUF.length - 3);
-  const winLen = Math.min(384, maxLag);
+  const maxSafeWin = Math.max(256, size - maxLag - 2);
+  const winLen = Math.min(maxSafeWin, Math.max(384, Math.floor(sampleRate * 0.020)));
 
   let globalMaxCorr = 0;
   let globalBestLag = -1;
@@ -1661,11 +1945,11 @@ function computeAutocorrelationPitchHz(floatBuf, sampleRate, precomputedRms) {
     }
   }
 
-  if (globalMaxCorr < 0.45 || globalBestLag <= 0) return 0;
+  if (globalMaxCorr < 0.36 || globalBestLag <= 0) return 0;
 
-  // Pick the FIRST prominent local peak (>= 82% of globalMaxCorr and >= 0.52)
+  // Pick the FIRST prominent local peak (>= 80% of globalMaxCorr and >= 0.42)
   // to lock onto true fundamental period T0 instead of sub-harmonic 2*T0 (octave error).
-  const keyThreshold = Math.max(0.52, globalMaxCorr * 0.82);
+  const keyThreshold = Math.max(0.42, globalMaxCorr * 0.80);
   let chosenLag = globalBestLag;
   for (let lag = minLag + 2; lag < maxLag - 1; lag += 2) {
     const c = _SHARED_NSDF_BUF[lag];
@@ -1897,34 +2181,62 @@ function summarizeUtteranceBiometricVector(pitches, centroids, fineFrames, peakS
 }
 
 async function ensureJarvisAudioDspPipeline() {
-  if (window.AFCCVoice.audioCtx && window.AFCCVoice.analyser && window.AFCCVoice.mediaStream) {
-    if (window.AFCCVoice.audioCtx.state === 'suspended') {
-      try { await window.AFCCVoice.audioCtx.resume(); } catch (e) {}
+  const existingStream = window.AFCCVoice.mediaStream;
+  const existingCtx = window.AFCCVoice.audioCtx;
+  const hasLiveTrack = Boolean(
+    existingStream &&
+    existingStream.active !== false &&
+    typeof existingStream.getAudioTracks === 'function' &&
+    existingStream.getAudioTracks().some(t => t && t.readyState === 'live' && t.enabled !== false && !t.muted)
+  );
+  if (
+    existingCtx &&
+    existingCtx.state !== 'closed' &&
+    window.AFCCVoice.analyser &&
+    hasLiveTrack &&
+    window.AFCCVoice.dspTimer
+  ) {
+    if (existingCtx.state === 'suspended') {
+      try { await existingCtx.resume(); } catch (e) {}
     }
     return true;
+  }
+  if (existingCtx || existingStream || window.AFCCVoice.analyser) {
+    stopJarvisAudioDspPipeline();
   }
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
     return false;
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1
-      }
+    let gUmTimer = null;
+    const stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1
+        }
+      }),
+      new Promise((_, reject) => {
+        gUmTimer = setTimeout(() => reject(new Error('Microphone initialization timed out')), 4000);
+      })
+    ]).finally(() => {
+      if (gUmTimer) clearTimeout(gUmTimer);
     });
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return true;
 
     const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      try { await ctx.resume(); } catch (e) {}
+    }
     const source = ctx.createMediaStreamSource(stream);
 
-    // 1. High-Pass Filter @ 85 Hz (strips fan rumble, AC hum, and desk thumps)
+    // 1. High-Pass Filter @ 65 Hz (strips 50Hz mains hum & desk thumps while preserving 85-115 Hz deep chest F0)
     const highPass = ctx.createBiquadFilter();
     highPass.type = 'highpass';
-    highPass.frequency.value = 85;
+    highPass.frequency.value = 65;
     highPass.Q.value = 0.707;
 
     // 2. Low-Pass Filter @ 3800 Hz (isolates human speech formants & blocks high-freq hiss)
@@ -1933,18 +2245,24 @@ async function ensureJarvisAudioDspPipeline() {
     lowPass.frequency.value = 3800;
     lowPass.Q.value = 0.707;
 
-    // 3. Biometric & SNR AnalyserNode
+    // 3. Biometric & SNR AnalyserNode + zero-gain sink so Chromium audio pull stays active without speaker output
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.55;
 
+    const silentSink = ctx.createGain();
+    silentSink.gain.value = 0;
+
     source.connect(highPass);
     highPass.connect(lowPass);
     lowPass.connect(analyser);
+    analyser.connect(silentSink);
+    silentSink.connect(ctx.destination);
 
     window.AFCCVoice.audioCtx = ctx;
     window.AFCCVoice.mediaStream = stream;
     window.AFCCVoice.analyser = analyser;
+    window.AFCCVoice._silentSink = silentSink;
     window.AFCCVoice.lastVoiceActivityAtMs = Date.now();
 
     if (window.AFCCVoice.dspTimer) clearInterval(window.AFCCVoice.dspTimer);
@@ -1954,13 +2272,13 @@ async function ensureJarvisAudioDspPipeline() {
     window.AFCCVoice._lastDspBadgeText = '';
     window.AFCCVoice._canvasIsIdleFlat = false;
 
-    const _applySilenceShortCircuit = (snrDbVal, rmsVal, floorVal) => {
-      window.AFCCVoice.ambientNoiseRms = Math.min(0.025, Math.max(0.0015, floorVal * 0.95 + rmsVal * 0.05));
+    const _applySilenceShortCircuit = (snrDbVal, rmsVal, nextFloorVal) => {
+      window.AFCCVoice.ambientNoiseRms = Math.min(0.015, Math.max(0.001, nextFloorVal));
       window.AFCCVoice.livePitchHz = 0;
       window.AFCCVoice.liveCentroidHz = 0;
       window.AFCCVoice.bargeInFrames = 0;
 
-      const idleBadgeText = `SNR ${snrDbVal}dB • 85-3800Hz`;
+      const idleBadgeText = `SNR ${snrDbVal}dB • 65-3800Hz`;
       if (window.AFCCVoice._lastDspBadgeText !== idleBadgeText) {
         window.AFCCVoice._lastDspBadgeText = idleBadgeText;
         const dspBadge = document.getElementById('voiceDspStatusBadge');
@@ -2010,19 +2328,25 @@ async function ensureJarvisAudioDspPipeline() {
           sampleCount++;
         }
         const rms = sampleCount > 0 ? Math.sqrt(sumSq / sampleCount) : 0;
+        window.AFCCVoice.liveRms = rms;
+        const isCaptureMode = Boolean(window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting);
+        if (isCaptureMode) {
+          window.AFCCVoice.calibrationPeakRms = Math.max(window.AFCCVoice.calibrationPeakRms || 0, rms);
+        }
+
         // [MV-08] Adaptive ambient laptop-fan noise floor EMA & relative SNR
-        const noiseFloor = Math.max(0.0015, Math.min(0.025, Number(window.AFCCVoice.ambientNoiseRms || 0.004)));
-        const dynamicSilenceGate = Math.max(0.013, noiseFloor * 2.2);
+        const absSilenceFloor = isCaptureMode ? 0.0025 : 0.004;
+        const noiseFloor = Math.max(0.001, Math.min(0.015, Number(window.AFCCVoice.ambientNoiseRms || 0.0035)));
+        const dynamicSilenceGate = Math.max(absSilenceFloor, noiseFloor * (isCaptureMode ? 1.5 : 1.8));
         const snrDb = Math.max(0, Math.round(20 * Math.log10((rms + 1e-6) / noiseFloor)));
         window.AFCCVoice.liveSnrDb = snrDb;
 
-        // Silence Short-Circuit: update ambient floor EMA and skip FFT/NSDF/formants during room/fan silence
-        if (rms < 0.013) {
-          _applySilenceShortCircuit(snrDb, rms, noiseFloor);
-          return;
-        }
-        if (rms < dynamicSilenceGate) {
-          _applySilenceShortCircuit(snrDb, rms, noiseFloor);
+        // Adaptive silence short-circuit: fast downward tracking, slow upward tracking only for low ambient noise (never soft speech)
+        if (rms < absSilenceFloor || rms < dynamicSilenceGate) {
+          const nextFloor = rms < noiseFloor
+            ? (noiseFloor * 0.85 + rms * 0.15)
+            : (rms < Math.min(0.012, noiseFloor * 1.35) ? (noiseFloor * 0.985 + rms * 0.015) : noiseFloor);
+          _applySilenceShortCircuit(snrDb, rms, nextFloor);
           return;
         }
 
@@ -2040,39 +2364,12 @@ async function ensureJarvisAudioDspPipeline() {
         window.AFCCVoice.liveVtlCm = fineFeat.vtlCm;
         window.AFCCVoice.lastVoiceActivityAtMs = Date.now();
 
-        // Optimization 5 + [MV-07]: Voiceprint-Aware Real-Time Hot-Mic Barge-In Detection while Mahadev is speaking
-        // Adapts F0 & VTL envelope to the enrolled owner voiceprint instead of hardcoded male bands
-        if (
-          window.AFCCVoice.isSpeaking &&
-          window.AFCCVoice.userWantsListening &&
-          window.AFCCVoice.continuousMode &&
-          (Date.now() - (window.AFCCVoice.speakingStartedAtMs || 0) > 1100)
-        ) {
-          const vpBarge = window.AFCCVoice.voiceprint;
-          let bargeMatched = false;
-          if (vpBarge && vpBarge.pitchMeanHz) {
-            const minBargeF0 = Math.max(65, Number(vpBarge.pitchMinHz || (vpBarge.pitchMeanHz - 22)) - 15);
-            const maxBargeF0 = Math.min(350, Number(vpBarge.pitchMaxHz || (vpBarge.pitchMeanHz + 24)) + 20);
-            const vtlBargeOk = !vpBarge.vtlCm || Math.abs(fineFeat.vtlCm - Number(vpBarge.vtlCm)) <= 1.6;
-            const bargeSnrGate = window.AFCCVoice.voiceGender === 'male' ? 30 : 27;
-            bargeMatched = Boolean(snrDb >= bargeSnrGate && pitchHz >= minBargeF0 && pitchHz <= maxBargeF0 && vtlBargeOk);
-          } else {
-            bargeMatched = Boolean(snrDb >= 27 && pitchHz >= 65 && pitchHz <= 195);
-          }
-          if (bargeMatched) {
-            window.AFCCVoice.bargeInFrames = (window.AFCCVoice.bargeInFrames || 0) + 1;
-            if (window.AFCCVoice.bargeInFrames >= 3) {
-              window.AFCCVoice.bargeInFrames = 0;
-              stopAfccVoiceSpeaking();
-              startBrowserSpeechRecognition();
-              return;
-            }
-          } else {
-            window.AFCCVoice.bargeInFrames = 0;
-          }
-        }
+        // Uninterrupted Speech Policy: NEVER cut off Mahadev from raw acoustic energy / speaker echo.
+        // Mahadev always finishes speaking unless the user explicitly says "sorry to interrupt" (handled by
+        // passive speech recognition while speaking) or clicks Stop; other mid-speech questions are queued.
+        window.AFCCVoice.bargeInFrames = 0;
 
-        if (snrDb > window.AFCCVoice.utterancePeakSnrDb) {
+        if (!isCaptureMode && snrDb > window.AFCCVoice.utterancePeakSnrDb) {
           window.AFCCVoice.utterancePeakSnrDb = snrDb;
         }
         // [MV-03] Avoid duplicating raw Float32Array PCM buffers when MediaRecorder is actively capturing compressed Opus/WebM
@@ -2080,29 +2377,48 @@ async function ensureJarvisAudioDspPipeline() {
         if (window.AFCCVoice.isCalibrating && !recorderActive && window.AFCCVoice.calibrationPcmChunks.length < MAX_CALIBRATION_PCM_CHUNKS) {
           window.AFCCVoice.calibrationPcmChunks.push(new Float32Array(timeBuf));
         }
-        if (pitchHz >= 65 && pitchHz <= 450 && snrDb >= 10) {
-          const activeFrameCap = window.AFCCVoice.isCalibrating ? MAX_CALIBRATION_UTTERANCE_FRAMES : MAX_UTTERANCE_FRAMES;
-          if (window.AFCCVoice.utterancePitchSamples.length >= activeFrameCap) {
-            window.AFCCVoice.utterancePitchSamples.shift();
-          }
-          window.AFCCVoice.utterancePitchSamples.push(pitchHz);
-
-          if (centroidHz > 0) {
-            if (window.AFCCVoice.utteranceCentroidSamples.length >= activeFrameCap) {
-              window.AFCCVoice.utteranceCentroidSamples.shift();
+        const minFrameSnrDb = isCaptureMode ? 4 : 6;
+        const strongRmsOverride = isCaptureMode ? 0.008 : 0.015;
+        if (pitchHz >= 65 && pitchHz <= 450 && (snrDb >= minFrameSnrDb || rms >= strongRmsOverride)) {
+          if (isCaptureMode) {
+            if (snrDb > (window.AFCCVoice.calibrationPeakSnrDb || 0)) {
+              window.AFCCVoice.calibrationPeakSnrDb = snrDb;
             }
-            window.AFCCVoice.utteranceCentroidSamples.push(centroidHz);
+            if (window.AFCCVoice.calibrationPitchSamples.length >= MAX_CALIBRATION_UTTERANCE_FRAMES) {
+              window.AFCCVoice.calibrationPitchSamples.shift();
+            }
+            window.AFCCVoice.calibrationPitchSamples.push(pitchHz);
+            if (centroidHz > 0) {
+              if (window.AFCCVoice.calibrationCentroidSamples.length >= MAX_CALIBRATION_UTTERANCE_FRAMES) {
+                window.AFCCVoice.calibrationCentroidSamples.shift();
+              }
+              window.AFCCVoice.calibrationCentroidSamples.push(centroidHz);
+            }
+            if (window.AFCCVoice.calibrationFineFrameSamples.length >= MAX_CALIBRATION_UTTERANCE_FRAMES) {
+              window.AFCCVoice.calibrationFineFrameSamples.shift();
+            }
+            window.AFCCVoice.calibrationFineFrameSamples.push(fineFeat);
+          } else {
+            if (window.AFCCVoice.utterancePitchSamples.length >= MAX_UTTERANCE_FRAMES) {
+              window.AFCCVoice.utterancePitchSamples.shift();
+            }
+            window.AFCCVoice.utterancePitchSamples.push(pitchHz);
+            if (centroidHz > 0) {
+              if (window.AFCCVoice.utteranceCentroidSamples.length >= MAX_UTTERANCE_FRAMES) {
+                window.AFCCVoice.utteranceCentroidSamples.shift();
+              }
+              window.AFCCVoice.utteranceCentroidSamples.push(centroidHz);
+            }
+            if (window.AFCCVoice.utteranceFineFrameSamples.length >= MAX_UTTERANCE_FRAMES) {
+              window.AFCCVoice.utteranceFineFrameSamples.shift();
+            }
+            window.AFCCVoice.utteranceFineFrameSamples.push(fineFeat);
           }
-
-          if (window.AFCCVoice.utteranceFineFrameSamples.length >= activeFrameCap) {
-            window.AFCCVoice.utteranceFineFrameSamples.shift();
-          }
-          window.AFCCVoice.utteranceFineFrameSamples.push(fineFeat);
         }
 
         const nextBadgeText = pitchHz > 0
           ? `SNR ${snrDb}dB • F0 ${pitchHz}Hz • VTL ${fineFeat.vtlCm}cm`
-          : `SNR ${snrDb}dB • 85-3800Hz`;
+          : `SNR ${snrDb}dB • 65-3800Hz`;
         if (window.AFCCVoice._lastDspBadgeText !== nextBadgeText) {
           window.AFCCVoice._lastDspBadgeText = nextBadgeText;
           const dspBadge = document.getElementById('voiceDspStatusBadge');
@@ -2125,6 +2441,10 @@ function stopJarvisAudioDspPipeline() {
     clearInterval(window.AFCCVoice.dspTimer);
     window.AFCCVoice.dspTimer = null;
   }
+  if (window.AFCCVoice._silentSink && typeof window.AFCCVoice._silentSink.disconnect === 'function') {
+    try { window.AFCCVoice._silentSink.disconnect(); } catch (e) {}
+  }
+  window.AFCCVoice._silentSink = null;
   if (window.AFCCVoice.mediaStream && typeof window.AFCCVoice.mediaStream.getTracks === 'function') {
     window.AFCCVoice.mediaStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
   }
@@ -2459,7 +2779,12 @@ async function confirmJarvisVoiceprintSave() {
   if (transcriptEl) {
     transcriptEl.innerHTML = `<span style="color: #34d399; font-weight: 600;">🧬 ${escapeHtml(msg)}</span>`;
   }
-  speakAfccVoiceText(`Biometric Voiceprint Confirmed and Locked at ${profile.pitchMeanHz} Hertz with vocal tract length ${profile.vtlCm || 17.1} centimeters. Child voices and background speakers will be rejected automatically.`);
+  const shouldResumeAfterConfirm = Boolean(window.AFCCVoice._resumeListeningAfterCalibration);
+  window.AFCCVoice._resumeListeningAfterCalibration = false;
+  speakAfccVoiceText(
+    `Biometric Voiceprint Confirmed and Locked at ${profile.pitchMeanHz} Hertz with vocal tract length ${profile.vtlCm || 17.1} centimeters. Child voices and background speakers will be rejected automatically.`,
+    () => resumeSpeechRecognitionAfterAudioCapture(shouldResumeAfterConfirm)
+  );
 }
 
 async function cancelJarvisVoiceprintSave() {
@@ -2481,6 +2806,57 @@ async function cancelJarvisVoiceprintSave() {
     const durSec = window.AFCCVoice.calibrationDurationSec || 60;
     transcriptEl.innerHTML = `<span style="color: var(--text-muted);">✕ Pending voiceprint processing cancelled. Click "🧬 Calibrate My Voice (${durSec}s)" anytime to record a new sample.</span>`;
   }
+  const shouldResumeAfterCancel = Boolean(window.AFCCVoice._resumeListeningAfterCalibration);
+  window.AFCCVoice._resumeListeningAfterCalibration = false;
+  resumeSpeechRecognitionAfterAudioCapture(shouldResumeAfterCancel);
+}
+
+function pauseSpeechRecognitionForAudioCapture() {
+  const wasListening = Boolean(window.AFCCVoice.userWantsListening || window.AFCCVoice.isListening);
+  if (window.AFCCVoice._recBackoffTimer) {
+    clearTimeout(window.AFCCVoice._recBackoffTimer);
+    window.AFCCVoice._recBackoffTimer = null;
+  }
+  if (window.AFCCVoice.isSpeaking) {
+    stopAfccVoiceSpeaking();
+  }
+  if (window.AFCCVoice.recognition) {
+    try {
+      const oldRec = window.AFCCVoice.recognition;
+      oldRec.onresult = null;
+      oldRec.onend = null;
+      oldRec.onerror = null;
+      oldRec.abort();
+    } catch (e) {}
+    window.AFCCVoice.recognition = null;
+  }
+  window.AFCCVoice.isListening = false;
+  return wasListening;
+}
+
+function resumeSpeechRecognitionAfterAudioCapture(shouldResume) {
+  if (
+    shouldResume &&
+    !window.AFCCVoice.isCalibrating &&
+    !window.AFCCVoice.isSandboxTesting &&
+    window.AFCCVoice.userWantsListening &&
+    window.AFCCVoice.continuousMode &&
+    !window.AFCCVoice.isSpeaking &&
+    !document.hidden
+  ) {
+    setTimeout(() => {
+      if (
+        !window.AFCCVoice.isCalibrating &&
+        !window.AFCCVoice.isSandboxTesting &&
+        window.AFCCVoice.userWantsListening &&
+        !window.AFCCVoice.isListening &&
+        !window.AFCCVoice.isSpeaking &&
+        !document.hidden
+      ) {
+        startBrowserSpeechRecognition();
+      }
+    }, 250);
+  }
 }
 
 async function calibrateJarvisVoiceprint(customDurationSec) {
@@ -2493,6 +2869,11 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
   const cdBadge = document.getElementById('voiceprintCountdownBadge');
   const framesBadge = document.getElementById('voiceprintLiveFramesBadge');
   const progFill = document.getElementById('voiceprintProgressFill');
+
+  const wasListeningBeforeCal = pauseSpeechRecognitionForAudioCapture();
+  window.AFCCVoice._resumeListeningAfterCalibration = Boolean(
+    window.AFCCVoice._resumeListeningAfterCalibration || wasListeningBeforeCal
+  );
 
   if (confirmPanel) confirmPanel.style.display = 'none';
   if (guidedPanel) guidedPanel.style.display = 'block';
@@ -2524,10 +2905,12 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
   }
 
   window.AFCCVoice.isCalibrating = true;
-  window.AFCCVoice.utterancePitchSamples = [];
-  window.AFCCVoice.utteranceCentroidSamples = [];
-  window.AFCCVoice.utteranceFineFrameSamples = [];
-  window.AFCCVoice.utterancePeakSnrDb = 0;
+  window.AFCCVoice.ambientNoiseRms = 0.0035;
+  window.AFCCVoice.calibrationPitchSamples = [];
+  window.AFCCVoice.calibrationCentroidSamples = [];
+  window.AFCCVoice.calibrationFineFrameSamples = [];
+  window.AFCCVoice.calibrationPeakSnrDb = 0;
+  window.AFCCVoice.calibrationPeakRms = 0;
   window.AFCCVoice.calibrationPcmChunks = [];
   window.AFCCVoice.recordedChunks = [];
 
@@ -2543,6 +2926,9 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
   if (progFill) {
     progFill.style.width = '0%';
   }
+  if (framesBadge) {
+    framesBadge.textContent = '0 voiced frames • Listening...';
+  }
   if (transcriptEl) {
     transcriptEl.innerHTML = `<span style="color: #38bdf8; font-weight: 600;">🧬 Recording ${durationSec}-Second 5-Phase Fine Biometric Voiceprint: Read Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5 in the Guided Teleprompter above...</span>`;
   }
@@ -2550,12 +2936,15 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
   const ok = await ensureJarvisAudioDspPipeline();
   if (!ok) {
     window.AFCCVoice.isCalibrating = false;
+    const shouldResumeOnFail = Boolean(window.AFCCVoice._resumeListeningAfterCalibration);
+    window.AFCCVoice._resumeListeningAfterCalibration = false;
     if (btnEnroll) btnEnroll.innerHTML = `🧬 Calibrate My Voice (${durationSec}s)`;
     if (startRecBtn) startRecBtn.innerHTML = `🎙️ Start ${durationSec}s Recording`;
     if (finishEarlyBtn) finishEarlyBtn.style.display = 'none';
     if (transcriptEl) {
       transcriptEl.innerHTML = `<span style="color: #fb7185;">Could not access microphone for voiceprint calibration. Check browser mic permissions.</span>`;
     }
+    resumeSpeechRecognitionAfterAudioCapture(shouldResumeOnFail);
     return;
   }
 
@@ -2593,12 +2982,13 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
     if (cdBadge) cdBadge.textContent = `🎙️ ${remainSec.toFixed(1)}s left`;
     if (btnEnroll) btnEnroll.innerHTML = `🎙️ Recording (${Math.ceil(remainSec)}s)...`;
     if (framesBadge) {
-      const fCount = (window.AFCCVoice.utterancePitchSamples || []).length;
+      const fCount = (window.AFCCVoice.calibrationPitchSamples || []).length;
       const liveF0 = window.AFCCVoice.livePitchHz || 0;
       const liveVtl = window.AFCCVoice.liveVtlCm || 0;
+      const liveMicMv = Math.round((window.AFCCVoice.liveRms || 0) * 1000);
       framesBadge.textContent = liveF0 > 0
         ? `${fCount} frames • F0: ${liveF0}Hz • VTL: ${liveVtl}cm`
-        : `${fCount} voiced frames`;
+        : (liveMicMv >= 3 ? `${fCount} voiced frames • Mic ${liveMicMv}mV` : `${fCount} voiced frames • Listening...`);
     }
     updateVoiceprintTeleprompterPhaseHighlight(elapsedSec, durationSec);
   }, 120);
@@ -2647,9 +3037,11 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
       });
     }
 
-    const pitches = window.AFCCVoice.utterancePitchSamples.slice();
-    const centroids = window.AFCCVoice.utteranceCentroidSamples.slice();
-    const fineFrames = window.AFCCVoice.utteranceFineFrameSamples.slice();
+    const pitches = (window.AFCCVoice.calibrationPitchSamples || []).slice();
+    const centroids = (window.AFCCVoice.calibrationCentroidSamples || []).slice();
+    const fineFrames = (window.AFCCVoice.calibrationFineFrameSamples || []).slice();
+    const peakSnrDb = window.AFCCVoice.calibrationPeakSnrDb || 0;
+    const peakRms = window.AFCCVoice.calibrationPeakRms || 0;
 
     // [MV-02] Reject empty/silent calibration so muted microphones cannot enroll a fabricated voiceprint
     if (pitches.length < MIN_CALIBRATION_VOICED_FRAMES) {
@@ -2661,11 +3053,20 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
       if (btnEnroll) btnEnroll.innerHTML = `🧬 Calibrate My Voice (${durationSec}s)`;
       if (startRecBtn) startRecBtn.innerHTML = `🎙️ Start ${durationSec}s Recording`;
       if (cdBadge) cdBadge.textContent = `⚠️ ${pitches.length}/${MIN_CALIBRATION_VOICED_FRAMES} voiced frames`;
-      const warnMsg = `Calibration aborted: captured only ${pitches.length} voiced frames (minimum ${MIN_CALIBRATION_VOICED_FRAMES} required). Unmute your microphone or speak closer and retry.`;
+      const peakMicMv = Math.round(peakRms * 1000);
+      const micDiag = peakRms < 0.002
+        ? `Peak mic signal: ${peakMicMv}mV — browser received silence; check Windows/mic mute or input device`
+        : `Peak mic signal: ${peakMicMv}mV, Peak SNR: ${peakSnrDb}dB — speak closer at a steady pace`;
+      const warnMsg = `Calibration aborted: captured only ${pitches.length} voiced frames (minimum ${MIN_CALIBRATION_VOICED_FRAMES} required). (${micDiag}).`;
       if (transcriptEl) {
         transcriptEl.innerHTML = `<span style="color: #fb7185; font-weight: 600;">⚠️ ${escapeHtml(warnMsg)}</span>`;
       }
-      speakAfccVoiceText(`Too few voiced frames captured, only ${pitches.length}. Please check your microphone and try calibration again.`);
+      const shouldResume = Boolean(window.AFCCVoice._resumeListeningAfterCalibration);
+      window.AFCCVoice._resumeListeningAfterCalibration = false;
+      speakAfccVoiceText(
+        `Too few voiced frames captured, only ${pitches.length}. Please check your microphone and try calibration again.`,
+        () => resumeSpeechRecognitionAfterAudioCapture(shouldResume)
+      );
       return;
     }
 
@@ -2673,7 +3074,7 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
       pitches,
       centroids,
       fineFrames,
-      window.AFCCVoice.utterancePeakSnrDb
+      peakSnrDb
     );
 
     if (!recordedDataUrl) {
@@ -2691,7 +3092,7 @@ async function calibrateJarvisVoiceprint(customDurationSec) {
     const dynamicRangeHz = Math.max(0, summaryVec.pitchMaxHz - summaryVec.pitchMinHz);
     const frameCoverageScore = Math.min(50, Math.round((pitches.length / Math.max(24, Math.min(180, durationSec * 3))) * 50));
     const prosodyScore = Math.min(30, Math.round((Math.min(dynamicRangeHz, 55) / 55) * 30));
-    const snrScore = Math.min(20, Math.round((Math.min(window.AFCCVoice.utterancePeakSnrDb || 18, 25) / 25) * 20));
+    const snrScore = Math.min(20, Math.round((Math.min(peakSnrDb || 18, 25) / 25) * 20));
     const qualityScore = Math.max(45, Math.min(99, frameCoverageScore + prosodyScore + snrScore));
 
     const profile = Object.assign({}, summaryVec, {
@@ -2757,7 +3158,7 @@ function matchesConfiguredWakeWord(text) {
   return /\b(mahadev|jarvis|afcc|hey\s+jarvis|ok\s+jarvis|hello\s+jarvis|har\s+har\s+mahadev)\b/i.test(s);
 }
 
-function evaluateClientBiometricMatch(vp, cand, strictnessThreshold) {
+function _evaluateSingleClientVoiceCluster(vp, cand, strictnessThreshold) {
   const baseF0 = Number(vp.pitchMeanHz || 135);
   const baseStd = Math.max(10, Math.min(24, Number(vp.pitchStdHz || 15)));
   const baseMin = Number(vp.pitchMinHz || Math.max(70, baseF0 - 26));
@@ -2888,6 +3289,301 @@ function evaluateClientBiometricMatch(vp, cand, strictnessThreshold) {
   };
 }
 
+function evaluateClientBiometricMatch(vp, cand, strictnessThreshold) {
+  const clusters = [{ id: 'primary', label: (vp && vp.label) || 'Primary Baseline', profile: vp }];
+  if (vp && Array.isArray(vp.variants)) {
+    for (let i = 0; i < Math.min(8, vp.variants.length); i++) {
+      const v = vp.variants[i];
+      if (v && Number(v.pitchMeanHz || 0) > 0) {
+        clusters.push({
+          id: String(v.id || `variant_${i + 1}`),
+          label: String(v.label || `Voice Variant ${i + 1}`),
+          profile: v
+        });
+      }
+    }
+  }
+  let best = null;
+  let bestId = 'primary';
+  let bestLabel = 'Primary Baseline';
+  for (let i = 0; i < clusters.length; i++) {
+    const c = clusters[i];
+    const res = _evaluateSingleClientVoiceCluster(c.profile, cand, strictnessThreshold);
+    if (!best) {
+      best = res;
+      bestId = c.id;
+      bestLabel = c.label;
+      continue;
+    }
+    if (
+      (res.allowed && !best.allowed) ||
+      (res.allowed === best.allowed && res.matchPct > best.matchPct)
+    ) {
+      best = res;
+      bestId = c.id;
+      bestLabel = c.label;
+    }
+  }
+  const finalRes = Object.assign({}, best || _evaluateSingleClientVoiceCluster(vp, cand, strictnessThreshold), {
+    matchedVariantId: bestId,
+    matchedVariantLabel: bestLabel,
+    variantsEvaluated: clusters.length
+  });
+  if (finalRes.allowed && bestId !== 'primary') {
+    finalRes.reason = `${finalRes.reason} [${bestLabel}]`;
+  }
+  return finalRes;
+}
+
+function renderVoiceprintVariantsStrip() {
+  const strip = document.getElementById('voiceprintVariantsStrip');
+  const btnAdd = document.getElementById('btnAddVoiceprintVariant');
+  const vp = window.AFCCVoice && window.AFCCVoice.voiceprint;
+  const hasEnrolled = Boolean(vp && Number(vp.pitchMeanHz || 0) > 0);
+  if (btnAdd) {
+    btnAdd.style.display = hasEnrolled ? 'inline-flex' : 'none';
+  }
+  if (!strip) return;
+  if (!hasEnrolled) {
+    strip.style.display = 'none';
+    strip.innerHTML = '';
+    return;
+  }
+  const variants = Array.isArray(vp.variants) ? vp.variants.filter(v => v && Number(v.pitchMeanHz || 0) > 0) : [];
+  const allPitches = [Number(vp.pitchMeanHz), ...variants.map(v => Number(v.pitchMeanHz))];
+  const minHz = Math.round(Math.min(...allPitches));
+  const maxHz = Math.round(Math.max(...allPitches));
+  const rangeText = variants.length > 0
+    ? `Range: ${minHz}–${maxHz} Hz (${variants.length + 1} voice profiles)`
+    : `${minHz} Hz (1 baseline • add cold/morning variants anytime)`;
+  const primaryChip = `<span class="badge" style="background: rgba(168,85,247,0.18); color: #e9d5ff; border: 1px solid rgba(168,85,247,0.4); font-size: 9.5px; padding: 2px 7px;">🧬 Primary (${Math.round(vp.pitchMeanHz)}Hz • ${vp.vtlCm || 17.1}cm)</span>`;
+  const variantChips = variants.map(v => {
+    const safeId = escapeHtml(String(v.id || '')).replace(/'/g, "\\'");
+    return `<span class="badge" style="background: rgba(16,185,129,0.16); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.4); font-size: 9.5px; padding: 2px 7px; display: inline-flex; align-items: center; gap: 5px;">
+      <span>🎙️ ${escapeHtml(v.label || 'Variant')} (${Math.round(v.pitchMeanHz)}Hz • ${v.vtlCm || vp.vtlCm || 17.1}cm)</span>
+      <button type="button" onclick="removeVoiceprintVariant('${safeId}')" title="Remove this voice variant" style="background: none; border: none; color: #fda4af; cursor: pointer; padding: 0 2px; font-size: 10px; line-height: 1;">✕</button>
+    </span>`;
+  }).join('');
+
+  strip.style.display = 'flex';
+  strip.innerHTML = `
+    <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+      <span style="color: #94a3b8; font-weight: 700;">🎚️ Voice Range:</span>
+      ${primaryChip}
+      ${variantChips}
+    </div>
+    <div style="display: inline-flex; align-items: center; gap: 6px;">
+      <span style="color: #6ee7b7; font-family: monospace; font-size: 9.5px;">${escapeHtml(rangeText)}</span>
+      <button type="button" class="btn" onclick="openAddVoiceprintVariantPanel()" style="font-size: 9.5px; padding: 2px 7px; border-color: rgba(16,185,129,0.45); color: #6ee7b7;">➕ Add</button>
+    </div>
+  `;
+}
+
+function setVoiceprintVariantLabel(lbl) {
+  const inp = document.getElementById('voiceprintVariantLabelInput');
+  if (inp) inp.value = String(lbl || 'Morning / Post-Sleep');
+}
+
+function openAddVoiceprintVariantPanel(presetLabel) {
+  const panel = document.getElementById('voiceprintAddVariantPanel');
+  if (!panel) return;
+  if (presetLabel) setVoiceprintVariantLabel(presetLabel);
+  panel.style.display = 'block';
+  const drawer = document.getElementById('voiceStudioTuningDrawer');
+  if (drawer && drawer.style.display === 'none' && typeof toggleVoiceStudioTuningDrawer === 'function') {
+    toggleVoiceStudioTuningDrawer();
+  }
+}
+
+function closeAddVoiceprintVariantPanel() {
+  if (window.AFCCVoice && window.AFCCVoice._variantRecordingActive) {
+    finishVoiceprintVariantRecordingNow();
+  }
+  const panel = document.getElementById('voiceprintAddVariantPanel');
+  if (panel) panel.style.display = 'none';
+}
+
+async function saveCapturedVoiceprintVariant(label, variantVec) {
+  const cleanLabel = String(label || 'Alternate Voice').trim() || 'Alternate Voice';
+  const res = await fetch('/api/voice/voiceprint', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      add_variant: true,
+      label: cleanLabel,
+      variant: variantVec
+    })
+  });
+  const data = await res.json();
+  if (!res.ok || !data || !data.profile) {
+    throw new Error((data && data.message) || `HTTP ${res.status}`);
+  }
+  window.AFCCVoice.voiceprint = data.profile;
+  try {
+    localStorage.setItem('afcc_jarvis_voiceprint', JSON.stringify(data.profile));
+  } catch (e) {}
+  syncVoiceProfileSelectors();
+  renderVoiceprintVariantsStrip();
+  if (typeof renderVoiceprintSandboxPanel === 'function') {
+    renderVoiceprintSandboxPanel();
+  }
+  return data;
+}
+
+async function quickAddRejectedVoiceToVoiceprint(presetLabel) {
+  const sample = window.AFCCVoice && window.AFCCVoice.lastRejectedUtteranceSample;
+  let label = String(presetLabel || '').trim();
+  if (!label || label === 'CUSTOM') {
+    label = (window.prompt('Name this voice state (e.g. Throat Infection, Morning Post-Sleep, Headset):', 'Throat Infection / Cold') || '').trim();
+    if (!label) return;
+  }
+  if (!sample || !Number(sample.pitchMeanHz || 0)) {
+    openAddVoiceprintVariantPanel(label);
+    return;
+  }
+  const transcriptEl = document.getElementById('voiceTranscriptText');
+  try {
+    const saved = await saveCapturedVoiceprintVariant(label, sample);
+    const rng = saved.voice_range || {};
+    if (transcriptEl) {
+      transcriptEl.innerHTML = `<span style="color: #34d399; font-weight: 600;">✅ Added "${escapeHtml(label)}" (${Math.round(sample.pitchMeanHz)} Hz) to your voiceprint range! (${rng.minPitchHz || Math.round(sample.pitchMeanHz)}–${rng.maxPitchHz || Math.round(sample.pitchMeanHz)} Hz across ${rng.totalProfiles || 2} profiles)</span>`;
+    }
+    window.AFCCVoice.lastRejectedUtteranceSample = null;
+    const replayTranscript = window.AFCCVoice.lastRejectedTranscript;
+    window.AFCCVoice.lastRejectedTranscript = '';
+    if (replayTranscript && typeof executeVoiceTurnText === 'function') {
+      executeVoiceTurnText(replayTranscript, [replayTranscript]);
+    }
+  } catch (err) {
+    if (transcriptEl) {
+      transcriptEl.innerHTML = `<span style="color: #fb7185;">⚠️ Could not save voice variant: ${escapeHtml(err.message)}</span>`;
+    }
+  }
+}
+
+async function removeVoiceprintVariant(variantId) {
+  if (!variantId) return;
+  try {
+    const res = await fetch('/api/voice/voiceprint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ remove_variant_id: variantId })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.profile) {
+        window.AFCCVoice.voiceprint = data.profile;
+        try { localStorage.setItem('afcc_jarvis_voiceprint', JSON.stringify(data.profile)); } catch (e) {}
+      }
+      syncVoiceProfileSelectors();
+      renderVoiceprintVariantsStrip();
+      if (typeof renderVoiceprintSandboxPanel === 'function') renderVoiceprintSandboxPanel();
+    }
+  } catch (e) {}
+}
+
+function finishVoiceprintVariantRecordingNow() {
+  if (typeof window.AFCCVoice._variantFinishCallback === 'function') {
+    const fn = window.AFCCVoice._variantFinishCallback;
+    window.AFCCVoice._variantFinishCallback = null;
+    fn();
+  }
+}
+
+async function recordAndAddVoiceprintVariant(durationSec) {
+  if (window.AFCCVoice.isCalibrating || window.AFCCVoice._variantRecordingActive) return;
+  const durSec = Math.max(6, Math.min(30, Number(durationSec || 12)));
+  const labelInput = document.getElementById('voiceprintVariantLabelInput');
+  const label = (labelInput && labelInput.value.trim()) ? labelInput.value.trim() : 'Morning / Post-Sleep';
+  const badge = document.getElementById('voiceprintVariantRecBadge');
+  const statusEl = document.getElementById('voiceprintVariantStatusMsg');
+  const btnStart = document.getElementById('btnStartVariantRec');
+  const btnFinish = document.getElementById('btnFinishVariantRecEarly');
+
+  if (window.AFCCVoice.isSpeaking) stopAfccVoiceSpeaking();
+  const shouldResume = pauseSpeechRecognitionForAudioCapture();
+  const okDsp = await ensureJarvisAudioDspPipeline();
+  if (!okDsp) {
+    if (statusEl) statusEl.textContent = '⚠️ Microphone access is required to record a voice variant.';
+    resumeSpeechRecognitionAfterAudioCapture(shouldResume);
+    return;
+  }
+
+  window.AFCCVoice._variantRecordingActive = true;
+  window.AFCCVoice.isCalibrating = true;
+  window.AFCCVoice.calibrationPitchSamples = [];
+  window.AFCCVoice.calibrationCentroidSamples = [];
+  window.AFCCVoice.calibrationFineFrameSamples = [];
+  window.AFCCVoice.calibrationPeakSnrDb = 0;
+  window.AFCCVoice.calibrationPeakRms = 0;
+
+  if (btnStart) btnStart.disabled = true;
+  if (btnFinish) btnFinish.style.display = 'inline-block';
+  if (statusEl) {
+    statusEl.innerHTML = `<span style="color: #34d399; font-weight: 600;">🎙️ Recording "${escapeHtml(label)}"... Speak naturally in your current voice (e.g. "Mahadev, give me my daily briefing and check my action items").</span>`;
+  }
+
+  const startedAt = Date.now();
+  const totalMs = durSec * 1000;
+  const tickTimer = setInterval(() => {
+    const remSec = Math.max(0, (totalMs - (Date.now() - startedAt)) / 1000);
+    const frames = (window.AFCCVoice.calibrationPitchSamples || []).length;
+    if (badge) badge.textContent = `🔴 ${remSec.toFixed(1)}s • ${frames} frames`;
+  }, 150);
+
+  let done = false;
+  const finalizeVariant = async () => {
+    if (done) return;
+    done = true;
+    clearInterval(tickTimer);
+    if (window.AFCCVoice._variantTimeoutId) {
+      clearTimeout(window.AFCCVoice._variantTimeoutId);
+      window.AFCCVoice._variantTimeoutId = null;
+    }
+    window.AFCCVoice._variantFinishCallback = null;
+    window.AFCCVoice._variantRecordingActive = false;
+    window.AFCCVoice.isCalibrating = false;
+    if (btnStart) btnStart.disabled = false;
+    if (btnFinish) btnFinish.style.display = 'none';
+
+    const pitches = (window.AFCCVoice.calibrationPitchSamples || []).slice();
+    const centroids = (window.AFCCVoice.calibrationCentroidSamples || []).slice();
+    const fineFrames = (window.AFCCVoice.calibrationFineFrameSamples || []).slice();
+    const peakSnr = window.AFCCVoice.calibrationPeakSnrDb || 0;
+
+    if (pitches.length < 4) {
+      if (badge) badge.textContent = `⚠️ ${pitches.length}/4 frames`;
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color: #fb7185;">⚠️ Only ${pitches.length} voiced frames captured (need at least 4). Speak clearly closer to the mic and try again.</span>`;
+      }
+      resumeSpeechRecognitionAfterAudioCapture(shouldResume);
+      return;
+    }
+
+    const summaryVec = summarizeUtteranceBiometricVector(pitches, centroids, fineFrames, peakSnr);
+    summaryVec.durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    summaryVec.voicedFrames = pitches.length;
+    try {
+      const saved = await saveCapturedVoiceprintVariant(label, summaryVec);
+      const rng = saved.voice_range || {};
+      if (badge) badge.textContent = `✅ Saved (${summaryVec.pitchMeanHz}Hz)`;
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color: #34d399; font-weight: 600;">✅ Added "${escapeHtml(label)}" (${summaryVec.pitchMeanHz} Hz • VTL ${summaryVec.vtlCm} cm). Active range: ${rng.minPitchHz}–${rng.maxPitchHz} Hz across ${rng.totalProfiles} profiles.</span>`;
+      }
+      speakAfccVoiceText(`Saved your ${label} voice variant at ${summaryVec.pitchMeanHz} Hertz. Your voiceprint now covers ${rng.totalProfiles || 2} voice profiles.`, () => {
+        resumeSpeechRecognitionAfterAudioCapture(shouldResume);
+      });
+    } catch (err) {
+      if (badge) badge.textContent = '⚠️ Save Error';
+      if (statusEl) statusEl.innerHTML = `<span style="color: #fb7185;">⚠️ Failed to save variant: ${escapeHtml(err.message)}</span>`;
+      resumeSpeechRecognitionAfterAudioCapture(shouldResume);
+    }
+  };
+
+  window.AFCCVoice._variantFinishCallback = finalizeVariant;
+  window.AFCCVoice._variantTimeoutId = setTimeout(finalizeVariant, totalMs + 150);
+}
+
 async function autoRefineJarvisVoiceprint(observation, matchPct) {
   if (!window.AFCCVoice.autoRefineEnabled || !window.AFCCVoice.voiceprint) return;
   try {
@@ -2975,16 +3671,22 @@ function verifySpeakerBiometrics(transcript, alternatives) {
 
     const bioBadge = document.getElementById('voiceBiometricMatchBadge');
     if (bioBadge) {
+      const varTag = (check.matchedVariantId && check.matchedVariantId !== 'primary')
+        ? ` [${check.matchedVariantLabel}]`
+        : '';
       bioBadge.textContent = check.allowed
-        ? `Verified: ${check.matchPct}% (${uttSample.pitchMeanHz}Hz • ${uttSample.vtlCm}cm)`
+        ? `Verified: ${check.matchPct}%${varTag} (${uttSample.pitchMeanHz}Hz • ${uttSample.vtlCm}cm)`
         : `Rejected: ${check.matchPct}% (${uttSample.pitchMeanHz}Hz)`;
       bioBadge.style.color = check.allowed ? '#34d399' : '#fb7185';
     }
 
     if (!check.allowed) {
+      window.AFCCVoice.lastRejectedUtteranceSample = uttSample;
+      window.AFCCVoice.lastRejectedTranscript = clean;
       return {
         allowed: false,
         matchPct: check.matchPct,
+        canAddVariant: true,
         reason: check.reason
       };
     }
@@ -3182,11 +3884,17 @@ async function runVoiceprintSandboxLiveTest(expectedRole) {
   const statusEl = document.getElementById('sandboxLiveTestStatusText');
 
   if (window.AFCCVoice.isSandboxTesting) return;
+  const wasListeningBeforeSandbox = pauseSpeechRecognitionForAudioCapture();
+  window.AFCCVoice._resumeListeningAfterSandbox = Boolean(
+    window.AFCCVoice._resumeListeningAfterSandbox || wasListeningBeforeSandbox
+  );
   window.AFCCVoice.isSandboxTesting = true;
-  window.AFCCVoice.utterancePitchSamples = [];
-  window.AFCCVoice.utteranceCentroidSamples = [];
-  window.AFCCVoice.utteranceFineFrameSamples = [];
-  window.AFCCVoice.utterancePeakSnrDb = 0;
+  window.AFCCVoice.ambientNoiseRms = 0.0035;
+  window.AFCCVoice.calibrationPitchSamples = [];
+  window.AFCCVoice.calibrationCentroidSamples = [];
+  window.AFCCVoice.calibrationFineFrameSamples = [];
+  window.AFCCVoice.calibrationPeakSnrDb = 0;
+  window.AFCCVoice.calibrationPeakRms = 0;
 
   if (btnLive) btnLive.disabled = true;
   if (btnChildLive) btnChildLive.disabled = true;
@@ -3202,13 +3910,16 @@ async function runVoiceprintSandboxLiveTest(expectedRole) {
     if (statusEl) {
       statusEl.innerHTML = `<span style="color: #fb7185;">Microphone unavailable. Allow mic access or use the 1-Click Benchmark buttons right next to this button.</span>`;
     }
+    const shouldResumeFail = Boolean(window.AFCCVoice._resumeListeningAfterSandbox);
+    window.AFCCVoice._resumeListeningAfterSandbox = false;
+    resumeSpeechRecognitionAfterAudioCapture(shouldResumeFail);
     return;
   }
 
   let remain = 5.0;
   const timer = setInterval(() => {
     remain = Math.max(0, remain - 0.2);
-    const fCount = (window.AFCCVoice.utterancePitchSamples || []).length;
+    const fCount = (window.AFCCVoice.calibrationPitchSamples || []).length;
     const liveF0 = window.AFCCVoice.livePitchHz || 0;
     const liveVtl = window.AFCCVoice.liveVtlCm || 0;
     if (statusEl) {
@@ -3222,9 +3933,12 @@ async function runVoiceprintSandboxLiveTest(expectedRole) {
   if (btnLive) btnLive.disabled = false;
   if (btnChildLive) btnChildLive.disabled = false;
 
-  const pitches = window.AFCCVoice.utterancePitchSamples.slice();
-  const centroids = window.AFCCVoice.utteranceCentroidSamples.slice();
-  const fineFrames = window.AFCCVoice.utteranceFineFrameSamples.slice();
+  const pitches = (window.AFCCVoice.calibrationPitchSamples || []).slice();
+  const centroids = (window.AFCCVoice.calibrationCentroidSamples || []).slice();
+  const fineFrames = (window.AFCCVoice.calibrationFineFrameSamples || []).slice();
+  const sandboxPeakSnrDb = window.AFCCVoice.calibrationPeakSnrDb || 0;
+  const shouldResumeSandbox = Boolean(window.AFCCVoice._resumeListeningAfterSandbox);
+  window.AFCCVoice._resumeListeningAfterSandbox = false;
   if (!window.AFCCVoice.userWantsListening) {
     stopJarvisAudioDspPipeline();
   }
@@ -3233,6 +3947,7 @@ async function runVoiceprintSandboxLiveTest(expectedRole) {
     if (statusEl) {
       statusEl.innerHTML = `<span style="color: #fbbf24;">⚠️ Too few voiced frames captured (${pitches.length} frames). Speak louder into the microphone or test with the Simulated Benchmarks.</span>`;
     }
+    resumeSpeechRecognitionAfterAudioCapture(shouldResumeSandbox);
     return;
   }
 
@@ -3240,7 +3955,7 @@ async function runVoiceprintSandboxLiveTest(expectedRole) {
     pitches,
     centroids,
     fineFrames,
-    window.AFCCVoice.utterancePeakSnrDb
+    sandboxPeakSnrDb
   );
   window.AFCCVoice.lastUtteranceSample = candidate;
 
@@ -3277,6 +3992,7 @@ async function runVoiceprintSandboxLiveTest(expectedRole) {
       }
     }
   } catch (e) {}
+  resumeSpeechRecognitionAfterAudioCapture(shouldResumeSandbox);
 }
 
 async function submitVoiceprintSandboxFeedback(wasOwner) {
@@ -3357,6 +4073,37 @@ async function resetVoiceprintToAnchor() {
   } catch (e) {}
 }
 
+function reportMahadevVoiceTelemetryToBrain(sample) {
+  // Non-blocking fire-and-forget client Lead & Lag hop reporter to Observability Brain (0ms TTFA overhead)
+  try {
+    const s = sample || {};
+    const events = [];
+    if (typeof s.asrMs === 'number' && s.asrMs >= 0) {
+      events.push({ feature_id: 'mahadev_voice', step_from: 'speech_end', step_to: 'asr_endpoint', duration_ms: Math.round(s.asrMs) });
+    }
+    if (typeof s.httpRttMs === 'number' && s.httpRttMs >= 0) {
+      events.push({ feature_id: 'mahadev_voice', step_from: 'biometric_gate', step_to: 'http_rtt', duration_ms: Math.round(s.httpRttMs) });
+    }
+    if (typeof s.ttsTtfaMs === 'number' && s.ttsTtfaMs >= 0) {
+      events.push({ feature_id: 'mahadev_voice', step_from: 'server_dispatch', step_to: 'tts_first_audio', duration_ms: Math.round(s.ttsTtfaMs) });
+    }
+    const totalTtfa = (Number(s.asrMs) || 0) + (Number(s.httpRttMs) || 0) + (Number(s.ttsTtfaMs) || 0);
+    if (totalTtfa > 0) {
+      events.push({ feature_id: 'mahadev_voice', metric_key: 'voice_ttfa_p95_ms', value: Math.round(totalTtfa), metric_kind: 'lag', unit: 'ms' });
+    }
+    if (typeof s.biometricRejected === 'boolean') {
+      events.push({ feature_id: 'mahadev_voice', metric_key: 'biometric_reject_rate_pct', value: s.biometricRejected ? 100 : 0, metric_kind: 'lead', unit: '%' });
+    }
+    if (!events.length) return;
+    fetch('/api/observability/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events }),
+      keepalive: true
+    }).catch(() => {});
+  } catch (e) {}
+}
+
 async function refreshVoiceEngineDiagnosticsPanel() {
   const box = document.getElementById('voiceEngineDiagnosticsBox');
   if (!box) return;
@@ -3369,15 +4116,31 @@ async function refreshVoiceEngineDiagnosticsPanel() {
     const ch = d.channels || {};
     const tel = d.telemetry || {};
     const bio = d.biometric_security || {};
+    const ll = d.lead_lag_metrics || {};
+    const lag = ll.lag || {};
+    const lead = ll.lead || {};
+    const brain = d.brain_observability || {};
     const noiseMv = Math.round((window.AFCCVoice.ambientNoiseRms || 0.004) * 1000);
-    const micState = window.AFCCVoice.mediaStream ? 'Active (DSP 85–3800Hz)' : 'Idle Released (LED Off)';
+    const micState = window.AFCCVoice.mediaStream ? 'Active (DSP 65–3800Hz)' : 'Idle Released (LED Off)';
+    const qualityColor = (lag.response_quality_score || 100) >= 85 ? '#34d399' : ((lag.response_quality_score || 100) >= 65 ? '#fbbf24' : '#fb7185');
+    const brainBadge = brain.connected !== false
+      ? `<button type="button" onclick="if (typeof switchTab==='function') switchTab('observability');" style="cursor: pointer; background: rgba(56,189,248,0.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35); border-radius: 999px; font-size: 9.5px; padding: 2px 8px; font-weight: 600;">🔭 Brain Telemetry Active (${brain.total_recorded || 0} samples) →</button>`
+      : `<span style="font-size: 9.5px; color: #94a3b8;">Brain Telemetry Offline</span>`;
     box.innerHTML = `
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; font-size: 10.5px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+        <span style="font-size: 10px; color: #94a3b8; font-weight: 600;">📊 Live Lead &amp; Lag Telemetry (${escapeHtml(d.version || 'v2.22.0')})</span>
+        ${brainBadge}
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; font-size: 10.5px;">
         <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">⏱️ Avg / p95 Dispatch: <strong>${lat.avg_dispatch_ms || 0} / ${lat.p95_dispatch_ms || 0} ms</strong></div>
-        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">🎙️ Turns (Str / Conv / Mob): <strong>${ch.stream || 0} / ${ch.converse || 0} / ${ch.mobile_relay || 0}</strong></div>
+        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">📡 Client RTT / TTS TTFA: <strong>${lag.avg_http_rtt_ms || 0} / ${lag.avg_tts_ttfa_ms || 0} ms</strong></div>
+        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">🎯 Quality / Est. TTFA: <strong style="color: ${qualityColor};">${lag.response_quality_score ?? 100}/100</strong> • <strong>${lag.estimated_ttfa_ms || 0} ms</strong></div>
+        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">📉 Noise Drop / Fallback: <strong>${lead.ignored_noise_rate_pct || 0}% / ${lead.fallback_rate_pct || 0}%</strong></div>
+        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">🛡️ Truncations / RSS Guard: <strong>${lead.concise_truncations || 0} / ${lead.rss_hijacks_prevented || 0}</strong></div>
+        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">🔐 Bio Rej (Srv / Cli): <strong>${lead.server_bio_rejections ?? tel.biometric_rejections ?? 0} / ${lead.client_bio_rejections || 0}</strong></div>
         <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">⚓ Anchor Drift / Refines: <strong>${bio.drift_from_anchor_hz || 0} Hz / ${bio.auto_refinement_count || 0}x</strong></div>
         <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">🔇 Noise Floor / Mic: <strong>${noiseMv}mV • ${escapeHtml(micState)}</strong></div>
-        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">⚡ Total Turns / 403 Rej: <strong>${tel.total_voice_turns || 0} / ${tel.biometric_rejections || 0}</strong></div>
+        <div style="background: rgba(15,23,42,0.7); padding: 5px 8px; border-radius: 6px;">🎙️ Turns (Str / Conv / Mob): <strong>${ch.stream || 0} / ${ch.converse || 0} / ${ch.mobile_relay || 0}</strong></div>
       </div>
     `;
   } catch (e) {}
@@ -3573,6 +4336,9 @@ function syncVoiceProfileSelectors() {
     btnSpeakerLock.style.color = sOn ? '#34d399' : 'var(--text-muted)';
     btnSpeakerLock.style.borderColor = sOn ? 'rgba(16, 185, 129, 0.45)' : 'var(--card-border)';
     btnSpeakerLock.style.background = sOn ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255,255,255,0.04)';
+  }
+  if (typeof renderVoiceprintVariantsStrip === 'function') {
+    renderVoiceprintVariantsStrip();
   }
   if (btnEnroll && !window.AFCCVoice.isCalibrating) {
     const pendingVp = window.AFCCVoice.pendingVoiceprint;
@@ -4075,9 +4841,14 @@ function setAfccVoiceRate(val) {
 function stopAfccVoiceSpeaking() {
   // [MV-04] Advance _speechEpoch so stale Chromium TTS callbacks & watchdogs never trigger after stop
   window.AFCCVoice._speechEpoch = (window.AFCCVoice._speechEpoch || 0) + 1;
+  window.AFCCVoice._activeUtterances = [];
   if (window.AFCCVoice._ttsKeepaliveTimer) {
     clearInterval(window.AFCCVoice._ttsKeepaliveTimer);
     window.AFCCVoice._ttsKeepaliveTimer = null;
+  }
+  if (window.AFCCVoice._passiveRecStartTimer) {
+    clearTimeout(window.AFCCVoice._passiveRecStartTimer);
+    window.AFCCVoice._passiveRecStartTimer = null;
   }
   if ('speechSynthesis' in window) {
     try {
@@ -4164,12 +4935,21 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
 
     let started = false;
     let finished = false;
+    // Pin utterance references so Chromium GC never truncates speech mid-sentence
+    window.AFCCVoice._activeUtterances = [];
+    // Mark speaking immediately so stale rec.onend timers cannot interrupt before u.onstart fires
+    window.AFCCVoice.isSpeaking = true;
     const finishOnce = () => {
       if (finished || myEpoch !== window.AFCCVoice._speechEpoch) return;
       finished = true;
+      window.AFCCVoice._activeUtterances = [];
       if (window.AFCCVoice._ttsKeepaliveTimer) {
         clearInterval(window.AFCCVoice._ttsKeepaliveTimer);
         window.AFCCVoice._ttsKeepaliveTimer = null;
+      }
+      if (window.AFCCVoice._passiveRecStartTimer) {
+        clearTimeout(window.AFCCVoice._passiveRecStartTimer);
+        window.AFCCVoice._passiveRecStartTimer = null;
       }
       window.AFCCVoice.isSpeaking = false;
       updateVoiceCopilotUI();
@@ -4207,7 +4987,30 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
           if (myEpoch !== window.AFCCVoice._speechEpoch) return;
           started = true;
           window.AFCCVoice.isSpeaking = true;
+          const pendingTel = window.AFCCVoice._pendingTurnTelemetry;
+          if (pendingTel) {
+            window.AFCCVoice._pendingTurnTelemetry = null;
+            const nowPerf = performance.now ? performance.now() : Date.now();
+            const ttsTtfaMs = Math.max(0, Math.round(nowPerf - (pendingTel.ttsRequestedPerfMs || nowPerf)));
+            window.AFCCVoice.lastTtsTtfaMs = ttsTtfaMs;
+            reportMahadevVoiceTelemetryToBrain({
+              asrMs: pendingTel.asrMs,
+              httpRttMs: pendingTel.httpRttMs,
+              ttsTtfaMs,
+              biometricRejected: false
+            });
+          }
           updateVoiceCopilotUI(`🔊 Streaming (${getVoiceProfileDisplayLabel()})...`, 'speaking');
+          // Keep passive recognition listening for "sorry to interrupt" or queued follow-ups WITHOUT stopping speech
+          if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isListening) {
+            if (window.AFCCVoice._passiveRecStartTimer) clearTimeout(window.AFCCVoice._passiveRecStartTimer);
+            window.AFCCVoice._passiveRecStartTimer = setTimeout(() => {
+              window.AFCCVoice._passiveRecStartTimer = null;
+              if (myEpoch === window.AFCCVoice._speechEpoch && window.AFCCVoice.isSpeaking && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening) {
+                startBrowserSpeechRecognition({ passiveWhileSpeaking: true });
+              }
+            }, 350);
+          }
         };
       }
       if (idx === clauses.length - 1) {
@@ -4219,6 +5022,7 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
           try {
             window.speechSynthesis.cancel();
             const fallbackUtter = new SpeechSynthesisUtterance(spokenPayload);
+            window.AFCCVoice._activeUtterances.push(fallbackUtter);
             const localEn = voices.find(v => v.localService && /^en/i.test(String(v.lang || ''))) || voices.find(v => v.localService);
             if (localEn) fallbackUtter.voice = localEn;
             fallbackUtter.rate = Math.min(1.75, window.AFCCVoice.speechRate || 1.35);
@@ -4230,17 +5034,19 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
         }
         if (idx === clauses.length - 1) finishOnce();
       };
+      window.AFCCVoice._activeUtterances.push(u);
       window.speechSynthesis.speak(u);
     });
 
-    // Optimization 4 + [MV-04]: Epoch-guarded 450ms Local Voice Watchdog
+    // Optimization 4 + [MV-04]: Epoch-guarded 1800ms Local Voice Watchdog (only fires if TTS truly never started or queued)
     setTimeout(() => {
       if (myEpoch !== window.AFCCVoice._speechEpoch) return;
-      if (!started && !finished && 'speechSynthesis' in window && !window.speechSynthesis.speaking) {
+      if (!started && !finished && 'speechSynthesis' in window && !window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
         try {
           window.speechSynthesis.cancel();
           if (typeof window.speechSynthesis.resume === 'function') window.speechSynthesis.resume();
           const fallbackUtter = new SpeechSynthesisUtterance(spokenPayload);
+          window.AFCCVoice._activeUtterances.push(fallbackUtter);
           const localEn = voices.find(v => v.localService && /^en/i.test(String(v.lang || ''))) || voices.find(v => v.localService);
           if (localEn) {
             fallbackUtter.voice = localEn;
@@ -4260,7 +5066,7 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
           finishOnce();
         }
       }
-    }, 450);
+    }, 1800);
   } catch (e) {
     if (window.AFCCVoice._ttsKeepaliveTimer) {
       clearInterval(window.AFCCVoice._ttsKeepaliveTimer);
@@ -4366,9 +5172,18 @@ async function executeVoiceUiActions(uiActions) {
         }
         const cmdInput = document.getElementById('agCommandInput');
         if (cmdInput) {
-          cmdInput.value = String(act.command);
+          const rawCmd = String(act.raw_command || act.command).trim();
+          const promptWithContext = (typeof formatVoicePromptWithLastContext === 'function')
+            ? formatVoicePromptWithLastContext(rawCmd, act.context_messages || [], 2)
+            : rawCmd;
+          if (typeof _pushMahadevVoiceContextMessage === 'function') {
+            _pushMahadevVoiceContextMessage('User', rawCmd);
+          }
+          cmdInput.value = promptWithContext;
           if (typeof submitAgCommand === 'function') {
-            setTimeout(() => submitAgCommand(), 100);
+            const reqId = 'voice_ag_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+            // Zero-delay instant handover to Antigravity Live (no 100ms stall)
+            submitAgCommand({ voiceOrigin: true, requestId: reqId, displayCommand: rawCmd });
           }
         }
       } else if (act.type === 'play_video_by_voice') {
@@ -4518,17 +5333,152 @@ async function refreshVoiceActionItemsClientCache() {
 setTimeout(refreshVoiceActionItemsClientCache, 1400);
 
 const MAX_VOICE_AUDIO_QUEUE = 10;
+const _POLITE_INTERRUPT_RE = /\b(?:sorry\s+to\s+interrupt|excuse\s+me\s+to\s+interrupt|pardon\s+the\s+interruption|mahadev\s+stop\s+speaking|stop\s+speaking)\b/i;
+
+function classifyMidSpeechUtterance(transcriptText, currentlySpokenText, wakeWordPhrase) {
+  const raw = String(transcriptText || '').trim();
+  if (!raw) return { action: 'ignore_echo', remainder: '' };
+
+  // 1. Explicit polite interrupt ("sorry to interrupt...") ALWAYS takes immediate precedence
+  const mInt = raw.match(_POLITE_INTERRUPT_RE);
+  if (mInt) {
+    const afterIdx = (mInt.index || 0) + mInt[0].length;
+    const remainder = raw.slice(afterIdx).replace(/^[\s,.:;!?-]+/, '').trim();
+    return { action: 'interrupt', remainder };
+  }
+
+  // 2. Reject laptop speaker self-echo (when the mic hears Mahadev's own spoken reply)
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const heardNorm = norm(raw);
+  const spokenNorm = norm(currentlySpokenText);
+  const wakeNorm = norm(wakeWordPhrase || 'mahadev');
+  const heardHasWake = Boolean(wakeNorm && heardNorm.includes(wakeNorm));
+  if (!heardHasWake && spokenNorm && heardNorm) {
+    if (spokenNorm.includes(heardNorm)) {
+      return { action: 'ignore_echo', remainder: '' };
+    }
+    const heardWords = heardNorm.split(' ').filter(w => w.length >= 2);
+    const spokenSet = new Set(spokenNorm.split(' ').filter(w => w.length >= 2));
+    if (heardWords.length > 0) {
+      const overlap = heardWords.filter(w => spokenSet.has(w)).length / heardWords.length;
+      if (overlap >= 0.6) {
+        return { action: 'ignore_echo', remainder: '' };
+      }
+    }
+  }
+
+  // 3. Any other valid user utterance spoken while Mahadev is talking gets QUEUED (handled 1-by-1 after finishing)
+  return { action: 'queue', remainder: raw };
+}
+
+function enqueuePendingUserUtterance(transcriptText, alternativesList) {
+  const clean = String(transcriptText || '').trim();
+  if (!clean) return false;
+  if (!Array.isArray(window.AFCCVoice.pendingUserUtteranceQueue)) {
+    window.AFCCVoice.pendingUserUtteranceQueue = [];
+  }
+  const q = window.AFCCVoice.pendingUserUtteranceQueue;
+  const low = clean.toLowerCase();
+  const now = Date.now();
+  // Deduplicate identical utterance captured twice within 3 seconds
+  if (q.some(it => String(it.transcript || '').toLowerCase() === low && (now - (it.queuedAtMs || 0)) < 3000)) {
+    return false;
+  }
+  if (q.length >= MAX_VOICE_AUDIO_QUEUE) {
+    q.shift();
+  }
+  q.push({
+    transcript: clean,
+    alternatives: Array.isArray(alternativesList) && alternativesList.length > 0 ? alternativesList : [clean],
+    queuedAtMs: now
+  });
+  const transcriptEl = document.getElementById('voiceTranscriptText');
+  if (transcriptEl) {
+    transcriptEl.innerHTML = `<span style="color: #38bdf8;">📥 Queued (#${q.length}, will handle next): <strong>"${escapeHtml(clean)}"</strong></span>`;
+  }
+  renderJarvisQueueAndTopicStackBar();
+  return true;
+}
+
+function handleUtteranceWhileMahadevSpeaking(captured, collectedAlternatives) {
+  const decision = classifyMidSpeechUtterance(
+    captured,
+    window.AFCCVoice.lastSpokenReply || '',
+    window.AFCCVoice.wakeWordPhrase || 'Mahadev'
+  );
+  if (decision.action === 'ignore_echo') {
+    if (window.AFCCVoice.isSpeaking && window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isListening) {
+      setTimeout(() => {
+        if (window.AFCCVoice.isSpeaking && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening) {
+          startBrowserSpeechRecognition({ passiveWhileSpeaking: true });
+        }
+      }, 220);
+    }
+    return;
+  }
+  if (decision.action === 'interrupt') {
+    window.AFCCVoice.audioMessageQueue = [];
+    window.AFCCVoice.activeQueueItem = null;
+    stopAfccVoiceSpeaking();
+    renderJarvisQueueAndTopicStackBar();
+    if (decision.remainder) {
+      executeVoiceTurnText(decision.remainder, [decision.remainder], { bypassSpeakingQueue: true });
+    } else {
+      const replyLineEl = document.getElementById('voiceAssistantReplyLine');
+      const replyTextEl = document.getElementById('voiceSpokenReplyText');
+      if (replyLineEl && replyTextEl) {
+        replyLineEl.style.display = 'block';
+        replyTextEl.textContent = "✋ Paused — go ahead, I'm listening.";
+      }
+      speakAfccVoiceText("Go ahead, I'm listening.", () => {
+        resumeOrDrainAfterMahadevFinishesSpeaking();
+      });
+    }
+    return;
+  }
+  // Normal mid-speech question -> record & queue without cutting Mahadev off!
+  enqueuePendingUserUtterance(captured, collectedAlternatives);
+  if (window.AFCCVoice.isSpeaking && window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isListening) {
+    setTimeout(() => {
+      if (window.AFCCVoice.isSpeaking && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening) {
+        startBrowserSpeechRecognition({ passiveWhileSpeaking: true });
+      }
+    }, 240);
+  }
+}
+
+function resumeOrDrainAfterMahadevFinishesSpeaking() {
+  if (window.AFCCVoice.isSpeaking) return;
+  const pendingQ = Array.isArray(window.AFCCVoice.pendingUserUtteranceQueue)
+    ? window.AFCCVoice.pendingUserUtteranceQueue
+    : [];
+  if (pendingQ.length > 0) {
+    const nextReq = pendingQ.shift();
+    renderJarvisQueueAndTopicStackBar();
+    if (nextReq && nextReq.transcript) {
+      // Natural 280ms breath before handling the next queued user request one at a time
+      setTimeout(() => {
+        executeVoiceTurnText(nextReq.transcript, nextReq.alternatives, { bypassSpeakingQueue: true });
+      }, 280);
+      return;
+    }
+  }
+  if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isListening) {
+    startBrowserSpeechRecognition();
+  }
+}
 
 function renderJarvisQueueAndTopicStackBar() {
   const bar = document.getElementById('voiceQueueAndTopicStackBar');
   if (!bar) return;
   const q = window.AFCCVoice.audioMessageQueue || [];
+  const pendingUserQ = Array.isArray(window.AFCCVoice.pendingUserUtteranceQueue) ? window.AFCCVoice.pendingUserUtteranceQueue : [];
   const cur = window.AFCCVoice.activeQueueItem;
   const stack = window.AFCCVoice.topicStackSnapshot || { parked_topics: [], parked_count: 0 };
   const parkedList = Array.isArray(stack.parked_topics) ? stack.parked_topics : [];
   const parkedCount = Number(stack.parked_count || parkedList.length || 0);
 
-  const hasMultiPartActive = Boolean((cur && cur.total_parts > 1) || q.length > 0);
+  const hasMultiPartActive = Boolean((cur && cur.total_parts > 1) || q.length > 0 || pendingUserQ.length > 0);
   if (!hasMultiPartActive && parkedCount === 0) {
     bar.style.display = 'none';
     return;
@@ -4543,7 +5493,10 @@ function renderJarvisQueueAndTopicStackBar() {
   const btnClear = document.getElementById('btnVoiceClearAudioQueue');
 
   if (stepBadge) {
-    if (cur && cur.total_parts > 1) {
+    if (pendingUserQ.length > 0) {
+      stepBadge.textContent = `📥 ${pendingUserQ.length} Request${pendingUserQ.length > 1 ? 's' : ''} Queued`;
+      stepBadge.style.display = 'inline-block';
+    } else if (cur && cur.total_parts > 1) {
       stepBadge.textContent = `🔊 Part ${cur.part_index}/${cur.total_parts}`;
       stepBadge.style.display = 'inline-block';
     } else if (q.length > 0) {
@@ -4554,7 +5507,9 @@ function renderJarvisQueueAndTopicStackBar() {
     }
   }
   if (topicLbl) {
-    if (cur && cur.total_parts > 1) {
+    if (pendingUserQ.length > 0) {
+      topicLbl.textContent = `Next in queue: "${String(pendingUserQ[0].transcript || '').slice(0, 60)}"${pendingUserQ.length > 1 ? ` (+${pendingUserQ.length - 1} more)` : ''}`;
+    } else if (cur && cur.total_parts > 1) {
       topicLbl.textContent = `${cur.topic_label || cur.title || 'Speaking...'}${q.length > 0 ? ` (+${q.length} next)` : ''}`;
     } else if (stack.active_topic && stack.active_topic.topic_label) {
       topicLbl.textContent = `Active: ${stack.active_topic.topic_label}`;
@@ -4587,9 +5542,7 @@ function processNextJarvisAudioQueueItem() {
   if (q.length === 0) {
     window.AFCCVoice.activeQueueItem = null;
     renderJarvisQueueAndTopicStackBar();
-    if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isSpeaking) {
-      startBrowserSpeechRecognition();
-    }
+    resumeOrDrainAfterMahadevFinishesSpeaking();
     return;
   }
 
@@ -4635,9 +5588,7 @@ function processNextJarvisAudioQueueItem() {
       } else {
         window.AFCCVoice.activeQueueItem = null;
         renderJarvisQueueAndTopicStackBar();
-        if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode) {
-          startBrowserSpeechRecognition();
-        }
+        resumeOrDrainAfterMahadevFinishesSpeaking();
       }
     },
     spokenText,
@@ -4681,6 +5632,7 @@ function skipCurrentJarvisAudioQueuePart() {
 
 function clearJarvisAudioQueue() {
   window.AFCCVoice.audioMessageQueue = [];
+  window.AFCCVoice.pendingUserUtteranceQueue = [];
   window.AFCCVoice.activeQueueItem = null;
   stopAfccVoiceSpeaking();
   renderJarvisQueueAndTopicStackBar();
@@ -4688,17 +5640,25 @@ function clearJarvisAudioQueue() {
 
 function resumeParkedJarvisTopicNow() {
   clearJarvisAudioQueue();
-  executeVoiceTurnText('Resume parked topic');
+  executeVoiceTurnText('Resume parked topic', null, { bypassSpeakingQueue: true });
 }
 
-async function executeVoiceTurnText(transcriptText, alternativesList) {
+async function executeVoiceTurnText(transcriptText, alternativesList, turnOpts) {
   window.AFCCVoice.lastActionWasVoiceprint = false;
+  const opts = (turnOpts && typeof turnOpts === 'object') ? turnOpts : {};
   const turnStartMs = performance.now ? performance.now() : Date.now();
   const rawAlts = Array.isArray(alternativesList) && alternativesList.length > 0
     ? alternativesList
     : [transcriptText];
   const spoken = selectBestJarvisClientAlternative(rawAlts) || String(transcriptText || '').trim();
   if (!spoken) return;
+
+  // Uninterrupted Conversation Policy: if Mahadev is still speaking, ONLY "sorry to interrupt" cuts speech;
+  // any other request is queued cleanly and handled one at a time after Mahadev finishes speaking!
+  if (window.AFCCVoice.isSpeaking && !opts.bypassSpeakingQueue) {
+    handleUtteranceWhileMahadevSpeaking(spoken, rawAlts);
+    return;
+  }
 
   // Client-side instant queue control reflexes (<5ms, 0 network calls)
   const lowerSpoken = spoken.toLowerCase().trim();
@@ -4767,9 +5727,7 @@ async function executeVoiceTurnText(transcriptText, alternativesList) {
       replyTextEl.textContent = instantFastReply;
     }
     speakAfccVoiceText(instantFastReply, () => {
-      if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode) {
-        startBrowserSpeechRecognition();
-      }
+      resumeOrDrainAfterMahadevFinishesSpeaking();
     }, instantFastReply);
   }
 
@@ -4809,6 +5767,23 @@ async function executeVoiceTurnText(transcriptText, alternativesList) {
     }
     const data = await res.json();
     const netElapsedMs = Math.max(12, Math.round((performance.now ? performance.now() : Date.now()) - turnStartMs));
+    const capturedAsrMs = typeof window.AFCCVoice._lastAsrMs === 'number' ? window.AFCCVoice._lastAsrMs : 0;
+    window.AFCCVoice._lastAsrMs = 0;
+    window.AFCCVoice._pendingTurnTelemetry = {
+      asrMs: capturedAsrMs,
+      httpRttMs: netElapsedMs,
+      serverDispatchMs: Number(data.dispatch_latency_ms || 0),
+      ttsRequestedPerfMs: performance.now ? performance.now() : Date.now()
+    };
+    if (!window.AFCCVoice.spokenReplyEnabled || data.ignored_noise || preSpokenFastPath) {
+      reportMahadevVoiceTelemetryToBrain({
+        asrMs: capturedAsrMs,
+        httpRttMs: netElapsedMs,
+        ttsTtfaMs: 0,
+        biometricRejected: false
+      });
+      window.AFCCVoice._pendingTurnTelemetry = null;
+    }
     if (!preSpokenFastPath) {
       window.AFCCVoice.lastTurnLatencyMs = netElapsedMs;
       if (latBadgeEl) {
@@ -4848,9 +5823,26 @@ async function executeVoiceTurnText(transcriptText, alternativesList) {
     const streamClauses = Array.isArray(data.spoken_stream_clauses) ? data.spoken_stream_clauses : null;
     const queueItems = Array.isArray(data.voice_queue_items) ? data.voice_queue_items : [];
 
-    // If the response contains multiple sequential audio queue parts (either from a multi-question utterance
-    // or from an interrupted topic + auto-resume bridge), play them sequentially one after another via the event-driven queue!
-    if (!preSpokenFastPath && queueItems.length >= 2) {
+    // If the response is a silent Antigravity handover, skip all handover filler speech and dispatch immediately!
+    const isSilentAgHandover = Boolean(
+      data.silent_handover ||
+      (
+        (data.mode === 'antigravity_direct' || data.mode === 'antigravity_auto_fallback') &&
+        Array.isArray(data.ui_actions) &&
+        data.ui_actions.some(a => a && a.type === 'send_to_antigravity') &&
+        !String(data.mode || '').includes('news')
+      )
+    );
+    if (isSilentAgHandover && !preSpokenFastPath) {
+      window.AFCCVoice.audioMessageQueue = [];
+      window.AFCCVoice.activeQueueItem = null;
+      renderJarvisQueueAndTopicStackBar();
+      if (replyLineEl && replyTextEl) {
+        replyLineEl.style.display = 'block';
+        replyTextEl.textContent = `⚡ Routing directly to Antigravity Live — will speak the answer as soon as it arrives...`;
+      }
+      updateVoiceCopilotUI('⚡ Routing to Antigravity...', 'executing');
+    } else if (!preSpokenFastPath && queueItems.length >= 2) {
       playJarvisSequentialAudioQueue(queueItems, false);
     } else {
       window.AFCCVoice.audioMessageQueue = [];
@@ -4864,11 +5856,13 @@ async function executeVoiceTurnText(transcriptText, alternativesList) {
         speakAfccVoiceText(activeSpokenReply, () => {
           window.AFCCVoice.activeQueueItem = null;
           renderJarvisQueueAndTopicStackBar();
-          if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode) {
-            startBrowserSpeechRecognition();
-          }
+          resumeOrDrainAfterMahadevFinishesSpeaking();
         }, spokenPhonetic, streamClauses);
       }
+    }
+    if (!isSilentAgHandover && typeof _pushMahadevVoiceContextMessage === 'function') {
+      _pushMahadevVoiceContextMessage('User', data.selected_transcript || spoken);
+      _pushMahadevVoiceContextMessage('Mahadev', activeSpokenReply);
     }
 
     // [JV-09] Non-Blocking requestAnimationFrame Post-Speech DOM Update Batching
@@ -5046,26 +6040,38 @@ function handleAcousticShortBurstFallback() {
   return false;
 }
 
-async function startBrowserSpeechRecognition() {
+async function startBrowserSpeechRecognition(recOpts) {
+  if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) return;
+  const opts = (recOpts && typeof recOpts === 'object') ? recOpts : {};
+  const passiveWhileSpeaking = Boolean(opts.passiveWhileSpeaking || window.AFCCVoice.isSpeaking);
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const transcriptEl = document.getElementById('voiceTranscriptText');
   if (!SpeechRec) {
-    if (transcriptEl) {
+    if (transcriptEl && !passiveWhileSpeaking) {
       transcriptEl.innerHTML = `<span style="color: #fbbf24;">Browser SpeechRecognition unavailable — click any Mahadev chip below or type in the console!</span>`;
     }
     window.AFCCVoice.isListening = false;
     window.AFCCVoice.userWantsListening = false;
-    updateVoiceCopilotUI();
+    updateVoiceCopilotUI('⚠️ Browser Speech API Unavailable', 'ready');
     return;
   }
 
-  // Stop any ongoing TTS before listening to avoid self-echo
-  if (window.AFCCVoice.isSpeaking) {
-    stopAfccVoiceSpeaking();
+  // NEVER cut off ongoing Mahadev speech here — when Mahadev is speaking, recognition runs passively
+  // to listen only for "sorry to interrupt" or to queue follow-up user questions cleanly!
+
+  // Immediate visual feedback so clicking "Speak Now" always responds in 0ms
+  if (!passiveWhileSpeaking) {
+    updateVoiceCopilotUI('🎙️ Starting Mic...', 'listening');
+    if (transcriptEl) {
+      transcriptEl.innerHTML = `<span style="color: #c084fc; font-style: italic;">Starting microphone (${escapeHtml(getVoiceProfileDisplayLabel())})...</span>`;
+    }
   }
 
-  // Start persistent WebAudio DSP Bandpass (85Hz-3800Hz) & Biometric Pitch Analyzer
-  await ensureJarvisAudioDspPipeline();
+  // Launch WebAudio DSP Bandpass (65Hz-3800Hz) & Biometric Pitch Analyzer concurrently WITHOUT awaiting
+  // before rec.start() so Chrome's synchronous user-gesture token is preserved and a slow getUserMedia
+  // prompt can never block SpeechRecognition from starting!
+  ensureJarvisAudioDspPipeline().catch(() => false);
+  if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) return;
 
   window.AFCCVoice.utterancePitchSamples = [];
   window.AFCCVoice.utteranceCentroidSamples = [];
@@ -5093,19 +6099,37 @@ async function startBrowserSpeechRecognition() {
     let collectedAlternatives = [];
     let uttrDispatched = false;
     let earlyEndpointTimer = null;
+    let asrSpeechStartPerfMs = 0;
 
     const commitVoiceUtteranceNow = () => {
+      if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) return;
       if (uttrDispatched) return;
       const captured = (finalTranscript || lastInterimTranscript).trim();
       if (!captured) return;
       uttrDispatched = true;
+      const nowPerf = performance.now ? performance.now() : Date.now();
+      const asrMs = asrSpeechStartPerfMs > 0 ? Math.max(10, Math.round(nowPerf - asrSpeechStartPerfMs)) : 0;
+      window.AFCCVoice._lastAsrMs = asrMs;
       if (earlyEndpointTimer) {
         clearTimeout(earlyEndpointTimer);
         earlyEndpointTimer = null;
       }
       window.AFCCVoice.isListening = false;
       try { rec.stop(); } catch (e) {}
-      updateVoiceCopilotUI();
+      if (!window.AFCCVoice.isSpeaking) {
+        updateVoiceCopilotUI();
+      }
+
+      // If Mahadev is currently speaking, NEVER cut off unless user said "sorry to interrupt";
+      // otherwise reject speaker self-echo or queue the user's request for 1-by-1 execution after speech ends!
+      if (window.AFCCVoice.isSpeaking) {
+        window.AFCCVoice.utterancePitchSamples = [];
+        window.AFCCVoice.utteranceCentroidSamples = [];
+        window.AFCCVoice.utteranceFineFrameSamples = [];
+        window.AFCCVoice.utterancePeakSnrDb = 0;
+        handleUtteranceWhileMahadevSpeaking(captured, collectedAlternatives);
+        return;
+      }
 
       // Biometric Speaker Verification & Background Noise Gate
       const bioCheck = verifySpeakerBiometrics(captured, collectedAlternatives);
@@ -5116,9 +6140,23 @@ async function startBrowserSpeechRecognition() {
       window.AFCCVoice.utterancePeakSnrDb = 0;
       window.AFCCVoice.lastTurnDispatchedAtMs = Date.now();
       if (!bioCheck.allowed) {
+        reportMahadevVoiceTelemetryToBrain({ asrMs, biometricRejected: true });
         const rejectMsg = `🛡️ ${bioCheck.reason || 'Background audio ignored'} ("${captured}")`;
         if (transcriptEl) {
-          transcriptEl.innerHTML = `<span style="color: #fbbf24;">${escapeHtml(rejectMsg)}</span>`;
+          if (bioCheck.canAddVariant && window.AFCCVoice.voiceprint) {
+            transcriptEl.innerHTML = `
+              <div style="display: flex; flex-direction: column; gap: 5px;">
+                <span style="color: #fbbf24;">${escapeHtml(rejectMsg)}</span>
+                <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10px;">
+                  <span style="color: #94a3b8;">Is this your voice (cold / post-sleep)? Add to voiceprint:</span>
+                  <button type="button" class="btn" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(16,185,129,0.5); color: #6ee7b7;" onclick="quickAddRejectedVoiceToVoiceprint('Morning / Post-Sleep')">➕ Morning / Post-Sleep</button>
+                  <button type="button" class="btn" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(56,189,248,0.5); color: #7dd3fc;" onclick="quickAddRejectedVoiceToVoiceprint('Throat Infection / Cold')">➕ Throat Infection / Cold</button>
+                  <button type="button" class="btn" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(168,85,247,0.5); color: #d8b4fe;" onclick="quickAddRejectedVoiceToVoiceprint('CUSTOM')">➕ Custom Label...</button>
+                </div>
+              </div>`;
+          } else {
+            transcriptEl.innerHTML = `<span style="color: #fbbf24;">${escapeHtml(rejectMsg)}</span>`;
+          }
         }
         const replyLineEl = document.getElementById('voiceAssistantReplyLine');
         const replyTextEl = document.getElementById('voiceSpokenReplyText');
@@ -5137,14 +6175,24 @@ async function startBrowserSpeechRecognition() {
 
     rec.onstart = () => {
       window.AFCCVoice.isListening = true;
-      updateVoiceCopilotUI(`🎙️ Mahadev Listening (${targetBcp47})...`, 'listening');
-      if (transcriptEl) {
-        transcriptEl.innerHTML = `<span style="color: #c084fc; font-style: italic;">Mahadev listening (${escapeHtml(getVoiceProfileDisplayLabel())})... Speak your command now.</span>`;
+      if (!window.AFCCVoice.isSpeaking) {
+        updateVoiceCopilotUI(`🎙️ Mahadev Listening (${targetBcp47})...`, 'listening');
+        if (transcriptEl) {
+          transcriptEl.innerHTML = `<span style="color: #c084fc; font-style: italic;">Mahadev listening (${escapeHtml(getVoiceProfileDisplayLabel())})... Speak your command now.</span>`;
+        }
       }
     };
 
+    rec.onspeechstart = () => {
+      asrSpeechStartPerfMs = performance.now ? performance.now() : Date.now();
+    };
+
     rec.onresult = (event) => {
+      if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) return;
       if (uttrDispatched) return;
+      if (!asrSpeechStartPerfMs) {
+        asrSpeechStartPerfMs = performance.now ? performance.now() : Date.now();
+      }
       window.AFCCVoice._recConsecutiveErrors = 0;
       let interim = '';
       let sawFinal = false;
@@ -5208,6 +6256,7 @@ async function startBrowserSpeechRecognition() {
         clearTimeout(earlyEndpointTimer);
         earlyEndpointTimer = null;
       }
+      if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) return;
       window.AFCCVoice.isListening = false;
       const errCode = event && event.error ? String(event.error) : '';
       if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
@@ -5235,6 +6284,7 @@ async function startBrowserSpeechRecognition() {
         clearTimeout(earlyEndpointTimer);
         earlyEndpointTimer = null;
       }
+      if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) return;
       const vadBar = document.getElementById('voiceVadLockProgressBar');
       if (vadBar) vadBar.style.display = 'none';
       window.AFCCVoice.isListening = false;
@@ -5262,14 +6312,14 @@ async function startBrowserSpeechRecognition() {
           updateVoiceCopilotUI('⚠️ ASR Paused (Check Network)', 'ready');
           return;
         }
-        if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isSpeaking) {
+        if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode) {
           const backoffSchedule = [70, 250, 750, 1800, 4000];
-          const delayMs = backoffSchedule[Math.min(errCnt, backoffSchedule.length - 1)];
+          const delayMs = window.AFCCVoice.isSpeaking ? 350 : backoffSchedule[Math.min(errCnt, backoffSchedule.length - 1)];
           if (window.AFCCVoice._recBackoffTimer) clearTimeout(window.AFCCVoice._recBackoffTimer);
           window.AFCCVoice._recBackoffTimer = setTimeout(() => {
             window.AFCCVoice._recBackoffTimer = null;
-            if (!document.hidden && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening && !window.AFCCVoice.isSpeaking) {
-              startBrowserSpeechRecognition();
+            if (!document.hidden && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening) {
+              startBrowserSpeechRecognition({ passiveWhileSpeaking: Boolean(window.AFCCVoice.isSpeaking) });
             }
           }, delayMs);
         }
@@ -5280,15 +6330,32 @@ async function startBrowserSpeechRecognition() {
     rec.start();
   } catch (e) {
     window.AFCCVoice.isListening = false;
-    updateVoiceCopilotUI();
+    window.AFCCVoice.userWantsListening = false;
+    const errMsg = (e && e.message) ? String(e.message) : String(e || 'Unable to start speech recognition');
+    if (transcriptEl && !passiveWhileSpeaking) {
+      transcriptEl.innerHTML = `<span style="color: #fb7185;">⚠️ Microphone error: ${escapeHtml(errMsg)}. Check Chrome mic permissions or click a Mahadev chip below.</span>`;
+    }
+    updateVoiceCopilotUI('⚠️ Mic Error — Click to Retry', 'ready');
   }
 }
 
 function toggleVoiceMicListening(forceStart) {
   const shouldStart = typeof forceStart === 'boolean' ? forceStart : !window.AFCCVoice.isListening;
   if (shouldStart) {
+    // Recover cleanly if a previous calibration/sandbox flag was left dangling without an active timer
+    if (window.AFCCVoice.isCalibrating && !window.AFCCVoice.calibrationCountdownTimer && !window.AFCCVoice.calibrationTimeoutId) {
+      window.AFCCVoice.isCalibrating = false;
+    }
+    if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) {
+      const transcriptEl = document.getElementById('voiceTranscriptText');
+      if (transcriptEl) {
+        transcriptEl.innerHTML = `<span style="color: #fbbf24;">⏳ Finish Voiceprint Calibration / Sandbox Test first before starting Speak Now.</span>`;
+      }
+      updateVoiceCopilotUI('⏳ Calibration Active', 'executing');
+      return;
+    }
     window.AFCCVoice.userWantsListening = true;
-    startBrowserSpeechRecognition();
+    startBrowserSpeechRecognition({ fromUserGesture: true });
   } else {
     window.AFCCVoice.userWantsListening = false;
     window.AFCCVoice.isListening = false;
@@ -5385,6 +6452,14 @@ window.runVoiceprintSandboxLiveTest = runVoiceprintSandboxLiveTest;
 window.submitVoiceprintSandboxFeedback = submitVoiceprintSandboxFeedback;
 window.clearVoiceprintSandboxHistory = clearVoiceprintSandboxHistory;
 window.renderVoiceprintSandboxPanel = renderVoiceprintSandboxPanel;
+window.renderVoiceprintVariantsStrip = renderVoiceprintVariantsStrip;
+window.openAddVoiceprintVariantPanel = openAddVoiceprintVariantPanel;
+window.closeAddVoiceprintVariantPanel = closeAddVoiceprintVariantPanel;
+window.setVoiceprintVariantLabel = setVoiceprintVariantLabel;
+window.recordAndAddVoiceprintVariant = recordAndAddVoiceprintVariant;
+window.finishVoiceprintVariantRecordingNow = finishVoiceprintVariantRecordingNow;
+window.quickAddRejectedVoiceToVoiceprint = quickAddRejectedVoiceToVoiceprint;
+window.removeVoiceprintVariant = removeVoiceprintVariant;
 window.resetVoiceprintToAnchor = resetVoiceprintToAnchor;
 window.refreshVoiceEngineDiagnosticsPanel = refreshVoiceEngineDiagnosticsPanel;
 window.testAfccSelectedVoice = testAfccSelectedVoice;
@@ -5413,12 +6488,14 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
       window.AFCCVoice._wasListeningBeforeHidden &&
       window.AFCCVoice.userWantsListening &&
       window.AFCCVoice.continuousMode &&
+      !window.AFCCVoice.isCalibrating &&
+      !window.AFCCVoice.isSandboxTesting &&
       !window.AFCCVoice.isListening &&
       !window.AFCCVoice.isSpeaking
     ) {
       window.AFCCVoice._wasListeningBeforeHidden = false;
       setTimeout(() => {
-        if (!document.hidden && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening && !window.AFCCVoice.isSpeaking) {
+        if (!document.hidden && !window.AFCCVoice.isCalibrating && !window.AFCCVoice.isSandboxTesting && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening && !window.AFCCVoice.isSpeaking) {
           startBrowserSpeechRecognition();
         }
       }, 250);

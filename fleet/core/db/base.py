@@ -90,7 +90,7 @@ class BaseDatabase:
 
     def _get_connection(self) -> sqlite3.Connection:
         global _SCHEMA_CHECKS_SKIPPED, _SCHEMA_CHECKS_EXECUTED
-        from fleet.core.db.pool import get_pooled_connection
+        from fleet.core.db.pool import close_current_thread_pooled_connection, get_pooled_connection
         effective = get_effective_db_path(self._custom_db_path)
         self.db_path = effective
         conn = get_pooled_connection(self.db_path, timeout=10.0)
@@ -110,22 +110,61 @@ class BaseDatabase:
 
         # Self-healing schema: auto-create any missing core or Studio tables idempotently
         _SCHEMA_CHECKS_EXECUTED += 1
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            SELECT COUNT(*) FROM sqlite_master
-            WHERE type='table' AND name IN (
-                'hydration_logs',
-                'auto_improvements',
-                'mind_soul_audits',
-                'custom_agent_records',
-                'custom_agent_checklists',
-                'agent_undo_journal'
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT COUNT(*) FROM sqlite_master
+                WHERE type='table' AND name IN (
+                    'hydration_logs',
+                    'auto_improvements',
+                    'mind_soul_audits',
+                    'custom_agent_records',
+                    'custom_agent_checklists',
+                    'agent_undo_journal',
+                    'task_cycle_completions',
+                    'email_rules'
+                )
+                """
             )
-            """
-        )
-        row = cursor.fetchone()
-        if int(row[0] if row else 0) < 6:
+            row = cursor.fetchone()
+        except (sqlite3.OperationalError, sqlite3.DatabaseError):
+            # Recycle stale Windows/drive-reconnect pooled handle and retry once
+            close_current_thread_pooled_connection()
+            _VERIFIED_SCHEMA_PATHS.pop(path_key, None)
+            conn = get_pooled_connection(self.db_path, timeout=10.0)
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT COUNT(*) FROM sqlite_master
+                WHERE type='table' AND name IN (
+                    'hydration_logs',
+                    'auto_improvements',
+                    'mind_soul_audits',
+                    'custom_agent_records',
+                    'custom_agent_checklists',
+                    'agent_undo_journal',
+                    'task_cycle_completions',
+                    'email_rules'
+                )
+                """
+            )
+            row = cursor.fetchone()
+        needs_schema = int(row[0] if row else 0) < 8
+        if not needs_schema:
+            try:
+                cursor.execute("PRAGMA table_info(tasks)")
+                t_cols = {r["name"] for r in cursor.fetchall()}
+                if "notes" not in t_cols or "cycle_key" not in t_cols:
+                    needs_schema = True
+                if not needs_schema:
+                    cursor.execute("PRAGMA table_info(classified_emails)")
+                    e_cols = {r["name"] for r in cursor.fetchall()}
+                    if "draft_id" not in e_cols or "urgency_score" not in e_cols or "moved_to_label" not in e_cols:
+                        needs_schema = True
+            except Exception:
+                needs_schema = True
+        if needs_schema:
             self._create_schema(conn)
         try:
             st_after = resolved.stat()
@@ -285,18 +324,42 @@ class BaseDatabase:
                     due_date TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    assigned_agent TEXT DEFAULT 'AgendaAgent'
+                    assigned_agent TEXT DEFAULT 'AgendaAgent',
+                    cycle_key TEXT DEFAULT '',
+                    notes TEXT DEFAULT ''
                 )
             """)
 
-            # Auto-migrate tasks table for source column if missing
+            # Auto-migrate tasks table for source / cycle_key / notes columns if missing
             try:
                 cursor.execute("PRAGMA table_info(tasks)")
                 task_cols = [row["name"] for row in cursor.fetchall()]
                 if "source" not in task_cols:
                     cursor.execute("ALTER TABLE tasks ADD COLUMN source TEXT DEFAULT 'Manual'")
+                if "cycle_key" not in task_cols:
+                    cursor.execute("ALTER TABLE tasks ADD COLUMN cycle_key TEXT DEFAULT ''")
+                if "notes" not in task_cols:
+                    cursor.execute("ALTER TABLE tasks ADD COLUMN notes TEXT DEFAULT ''")
             except Exception:
                 pass
+
+            # Per-Cycle Completion History for Recurring (Monthly / Yearly) Action Items
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS task_cycle_completions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task_id INTEGER NOT NULL,
+                    task_title TEXT NOT NULL,
+                    cadence TEXT NOT NULL,
+                    cycle_key TEXT NOT NULL,
+                    completed_at TEXT NOT NULL,
+                    notes TEXT DEFAULT '',
+                    UNIQUE(task_id, cycle_key)
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_task_cycle_completions_task_cycle
+                ON task_cycle_completions (task_id, cycle_key DESC)
+            """)
 
             # User & Agent Memories (Personal preferences, habits, facts)
             cursor.execute("""
@@ -490,7 +553,7 @@ class BaseDatabase:
                 )
             """)
 
-            # Classified Emails Cache table (Incremental sync & token/traffic saving)
+            # Classified Emails Cache table (Incremental sync, Gmail folder moves, drafts & intelligence)
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS classified_emails (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -507,8 +570,70 @@ class BaseDatabase:
                     unsubscribe_type TEXT DEFAULT '',
                     unsubscribed INTEGER DEFAULT 0,
                     received_date TEXT DEFAULT '',
+                    thread_id TEXT DEFAULT '',
+                    rfc_message_id TEXT DEFAULT '',
+                    urgency_score INTEGER DEFAULT 30,
+                    priority_tier TEXT DEFAULT 'Normal',
+                    reply_by_hours INTEGER DEFAULT 0,
+                    extracted_intel_json TEXT DEFAULT '{}',
+                    moved_to_label TEXT DEFAULT '',
+                    moved_at TEXT DEFAULT '',
+                    draft_id TEXT DEFAULT '',
+                    draft_subject TEXT DEFAULT '',
+                    draft_body TEXT DEFAULT '',
+                    draft_tone TEXT DEFAULT 'professional',
+                    draft_synced_to_gmail INTEGER DEFAULT 0,
+                    followup_status TEXT DEFAULT 'none',
+                    snoozed_until TEXT DEFAULT '',
+                    is_vip INTEGER DEFAULT 0,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
+                )
+            """)
+
+            # Auto-migrate existing classified_emails table with new intelligence & draft columns
+            cursor.execute("PRAGMA table_info(classified_emails)")
+            existing_email_cols = {r["name"] for r in cursor.fetchall()}
+            email_col_migrations = (
+                ("thread_id", "ALTER TABLE classified_emails ADD COLUMN thread_id TEXT DEFAULT ''"),
+                ("rfc_message_id", "ALTER TABLE classified_emails ADD COLUMN rfc_message_id TEXT DEFAULT ''"),
+                ("urgency_score", "ALTER TABLE classified_emails ADD COLUMN urgency_score INTEGER DEFAULT 30"),
+                ("priority_tier", "ALTER TABLE classified_emails ADD COLUMN priority_tier TEXT DEFAULT 'Normal'"),
+                ("reply_by_hours", "ALTER TABLE classified_emails ADD COLUMN reply_by_hours INTEGER DEFAULT 0"),
+                ("extracted_intel_json", "ALTER TABLE classified_emails ADD COLUMN extracted_intel_json TEXT DEFAULT '{}'"),
+                ("moved_to_label", "ALTER TABLE classified_emails ADD COLUMN moved_to_label TEXT DEFAULT ''"),
+                ("moved_at", "ALTER TABLE classified_emails ADD COLUMN moved_at TEXT DEFAULT ''"),
+                ("draft_id", "ALTER TABLE classified_emails ADD COLUMN draft_id TEXT DEFAULT ''"),
+                ("draft_subject", "ALTER TABLE classified_emails ADD COLUMN draft_subject TEXT DEFAULT ''"),
+                ("draft_body", "ALTER TABLE classified_emails ADD COLUMN draft_body TEXT DEFAULT ''"),
+                ("draft_tone", "ALTER TABLE classified_emails ADD COLUMN draft_tone TEXT DEFAULT 'professional'"),
+                ("draft_synced_to_gmail", "ALTER TABLE classified_emails ADD COLUMN draft_synced_to_gmail INTEGER DEFAULT 0"),
+                ("followup_status", "ALTER TABLE classified_emails ADD COLUMN followup_status TEXT DEFAULT 'none'"),
+                ("snoozed_until", "ALTER TABLE classified_emails ADD COLUMN snoozed_until TEXT DEFAULT ''"),
+                ("is_vip", "ALTER TABLE classified_emails ADD COLUMN is_vip INTEGER DEFAULT 0"),
+            )
+            for col_name, alter_sql in email_col_migrations:
+                if col_name not in existing_email_cols:
+                    try:
+                        cursor.execute(alter_sql)
+                    except Exception:
+                        pass
+
+            # Self-learning VIP & custom email classification / routing rules
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS email_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    match_type TEXT NOT NULL DEFAULT 'sender',
+                    match_value TEXT NOT NULL,
+                    target_category_id INTEGER NOT NULL DEFAULT 1,
+                    target_category_name TEXT NOT NULL DEFAULT 'Respond',
+                    is_vip INTEGER DEFAULT 0,
+                    auto_move INTEGER DEFAULT 1,
+                    auto_draft INTEGER DEFAULT 0,
+                    hit_count INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(match_type, match_value)
                 )
             """)
 

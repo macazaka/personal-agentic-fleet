@@ -402,3 +402,265 @@ def test_agl10_diagnostics_and_cancel_api_endpoints():
         cancel_agent(h_ok, {"agent_id": "Agent-1"})
         mock_cancel.assert_called_once_with("Agent-1")
         assert h_ok._send_json.call_args[0][0]["cancelled"] is True
+
+
+def test_agy_cli_stream_json_protocol_ndjson_parsing_and_error_transparency(tmp_path):
+    """Regression suite for agy.exe v1.5+ stream-json stdin/stdout protocol & connection health."""
+    from fleet.core.hyperscalers import (
+        HyperscalerGateway,
+        _build_agy_stream_json_payload,
+        _parse_agy_cli_output,
+    )
+
+    # 1. NDJSON input payload encodes prompt cleanly as event=user with message.content
+    raw_in = _build_agy_stream_json_payload("Are you connected to Antigravity?")
+    assert raw_in.endswith("\n")
+    dec_in = json.loads(raw_in.strip())
+    assert dec_in["event"] == "user"
+    assert dec_in["message"]["role"] == "user"
+    assert dec_in["message"]["content"] == "Are you connected to Antigravity?"
+
+    # 2. NDJSON multi-line output parser extracts final result, conversation_id, and real usage
+    ndjson_ok = "\n".join([
+        json.dumps({"event": "init", "conversation_id": "conv-stream-77", "init": {"model": "gemini-4-argon-low"}}),
+        json.dumps({"event": "step_update", "step_update": {"step_type": "agent_response", "text_delta": "Yes, "}}),
+        json.dumps({"event": "step_update", "step_update": {"step_type": "agent_response", "text_delta": "connected!"}}),
+        json.dumps({
+            "event": "result",
+            "result": {
+                "conversation_id": "conv-stream-77",
+                "status": "SUCCESS",
+                "response": "Yes, connected!\n",
+                "usage": {"input_tokens": 1200, "output_tokens": 15, "total_tokens": 1215},
+            },
+        }),
+    ])
+    parsed_ok = _parse_agy_cli_output(ndjson_ok)
+    assert parsed_ok["text"] == "Yes, connected!"
+    assert parsed_ok["conversation_id"] == "conv-stream-77"
+    assert parsed_ok["usage"]["total_tokens"] == 1215
+    assert parsed_ok["error"] == ""
+
+    # 3. NDJSON ERROR result must NOT leak raw JSON as reply text
+    ndjson_err = "\n".join([
+        json.dumps({"event": "init", "conversation_id": "conv-err-1"}),
+        json.dumps({
+            "event": "result",
+            "result": {
+                "conversation_id": "conv-err-1",
+                "status": "ERROR",
+                "response": "",
+                "error": "stream input user message has no content",
+            },
+        }),
+    ])
+    parsed_err = _parse_agy_cli_output(ndjson_err)
+    assert parsed_err["text"] == ""
+    assert "no content" in parsed_err["error"]
+
+    # 4. antigravity_mirror._execute_agy_or_fallback uses stream-json without broken bare `--print --input-format`
+    fake_home = tmp_path / "home_agy"
+    bin_dir = fake_home / ".gemini" / "bin"
+    bin_dir.mkdir(parents=True)
+    fake_agy = bin_dir / ("agy.exe" if os.name == "nt" else "agy")
+    fake_agy.write_text("stub", encoding="utf-8")
+
+    mock_ok_proc = MagicMock(returncode=0, stdout=ndjson_ok, stderr="")
+    with patch.dict("os.environ", {"USERPROFILE": str(fake_home), "HOME": str(fake_home), "FLEET_TEST_MODE": "0"}), \
+         patch("subprocess.run", return_value=mock_ok_proc) as mock_sub, \
+         patch.object(ag_mirror, "append_transcript_turn"):
+        res = ag_mirror._execute_agy_or_fallback(
+            "Check Antigravity link",
+            model="gemini-4-argon-low",
+            voice_origin=True,
+            request_id="req_stream_ok",
+        )
+        assert res["status"] == "success"
+        assert res["text"] == "Yes, connected!"
+        argv = mock_sub.call_args.args[0]
+        assert "--print" not in argv
+        assert "--input-format" in argv and argv[argv.index("--input-format") + 1] == "stream-json"
+        assert "--output-format" in argv and argv[argv.index("--output-format") + 1] == "stream-json"
+        assert all("Check Antigravity link" not in a for a in argv)
+        stdin_obj = json.loads(mock_sub.call_args.kwargs["input"].strip())
+        assert stdin_obj["event"] == "user"
+        assert "Check Antigravity link" in stdin_obj["message"]["content"]
+        latest = ag_mirror.get_latest_antigravity_reply()
+        assert latest["request_id"] == "req_stream_ok"
+        assert latest["status"] == "success"
+
+    # 5. When agy.exe fails and no cloud API key is configured, surface real CLI error instead of API-key stub
+    mock_fail_proc = MagicMock(returncode=1, stdout="", stderr="Error: authentication expired")
+    with patch.dict("os.environ", {"USERPROFILE": str(fake_home), "HOME": str(fake_home), "FLEET_TEST_MODE": "0"}), \
+         patch("subprocess.run", return_value=mock_fail_proc), \
+         patch.object(ag_mirror, "append_transcript_turn"), \
+         patch.object(
+             HyperscalerGateway,
+             "complete",
+             return_value={
+                 "status": "FALLBACK",
+                 "provider": "Fleet Offline Smart Agent",
+                 "model": "offline_smart_agent",
+                 "tokens_used": 0,
+                 "text": "Fleet Autonomous Intelligence: Processed prompt... Configure an API key...",
+             },
+         ):
+        ag_mirror._execute_agy_or_fallback(
+            "Check broken link",
+            model="gemini-4-argon-low",
+            voice_origin=True,
+            request_id="req_stream_err",
+        )
+        latest_err = ag_mirror.get_latest_antigravity_reply()
+        assert latest_err["request_id"] == "req_stream_err"
+        assert latest_err["status"] == "error"
+        assert "authentication expired" in latest_err["text"]
+        assert "Configure an API key" not in latest_err["text"]
+    ag_mirror._agy_cb_record_success()
+
+    # 6. get_antigravity_live_diagnostics exposes structured `connection` object
+    with patch.dict("os.environ", {"USERPROFILE": str(fake_home), "HOME": str(fake_home)}):
+        diag = ag_mirror.get_antigravity_live_diagnostics()
+        conn = diag["connection"]
+        assert conn["connected"] is True
+        assert conn["status"] == "connected"
+        assert conn["agy_cli_installed"] is True
+        assert conn["protocol"] == "stream-json"
+
+
+def test_extract_news_supports_two_letter_ai_topic_and_double_qualifiers():
+    """Verify 'show me the latest AI news' routes locally at $0.00 instead of falling back to Antigravity."""
+    from fleet.core.omnibar_dispatcher import _extract_news_or_topic_query
+
+    assert _extract_news_or_topic_query("show me the latest AI news") == ("ai latest news", "AI")
+    assert _extract_news_or_topic_query("give me the latest UK headlines") == ("uk latest news", "UK")
+    assert _extract_news_or_topic_query("tell me today's tech news") == ("tech latest news", "Tech")
+    assert _extract_news_or_topic_query("show me the latest news") == ("", "Today's Top Headlines")
+    assert _extract_news_or_topic_query("show me my pending tasks") is None
+
+
+def test_server_post_antigravity_command_forwards_voice_origin_and_request_id():
+    """Ensure FleetDashboardHandler.do_POST forwards voice_origin & request_id for /api/antigravity/command."""
+    import fleet.server as srv
+
+    handler = srv.FleetDashboardHandler.__new__(srv.FleetDashboardHandler)
+    handler.path = "/api/antigravity/command"
+    handler.headers = {"Origin": "http://127.0.0.1:7890"}
+    handler.client_address = ("127.0.0.1", 54321)
+    handler._read_json = MagicMock(return_value={
+        "command": "Explain quantum computing",
+        "images": [],
+        "model": "gemini-4-argon-low",
+        "voice_origin": True,
+        "request_id": "voice_ag_12345",
+        "bypass_tier0": True,
+    })
+    handler._send_json = MagicMock()
+
+    with patch("fleet.core.session_auth.validate_request_security", return_value=(True, "ok")), \
+         patch("fleet.server.execute_dashboard_command", return_value={"status": "success", "request_id": "voice_ag_12345"}) as mock_exec:
+        handler.do_POST()
+        mock_exec.assert_called_once_with(
+            "Explain quantum computing",
+            images=[],
+            model="gemini-4-argon-low",
+            bypass_tier0=True,
+            voice_origin=True,
+            request_id="voice_ag_12345",
+        )
+        assert handler._send_json.call_args[0][0]["request_id"] == "voice_ag_12345"
+
+
+def test_mahadev_voice_last_2_context_messages_and_anti_recursion_cli(tmp_path):
+    """Verify Mahadev attaches last 2 context messages explicitly labeled + anti-recursion CLI guard."""
+    from fleet.core import omnibar_dispatcher as od
+    from fleet.core.hyperscalers import HyperscalerGateway
+
+    od.clear_omnibar_chat_history()
+    try:
+        # 1. Clean preposition stripping on "news in from India"
+        assert od._extract_news_or_topic_query("hey what's the news in from India") == (
+            "india latest news updates",
+            "India",
+        )
+
+        # 2. Seed prior local Mahadev turn and check last 2 context messages
+        od._record_turn(
+            "hey what's the news in from India",
+            {
+                "mode": "voice_live_news_digest",
+                "title": "Live News: India",
+                "message": "Update 1: RBI holds rates steady.",
+                "spoken_reply": "Here are the latest updates for India. Update 1: RBI holds rates steady.",
+            },
+        )
+        ctx = od.get_recent_voice_context_messages(limit=2, exclude_text="the news made no sense to me")
+        assert len(ctx) == 2
+        assert ctx[0]["role"] == "User"
+        assert "India" in ctx[0]["text"]
+        assert ctx[1]["role"] == "Mahadev"
+        assert "RBI holds rates steady" in ctx[1]["text"]
+
+        formatted = od.format_antigravity_prompt_with_context("the news made no sense to me", ctx, max_messages=2)
+        assert formatted.startswith("[Context — Last 2 Messages from Mahadev Voice Cockpit (for context only)]")
+        assert "1. User: hey what's the news in from India" in formatted
+        assert "2. Mahadev: Here are the latest updates for India." in formatted
+        assert "[Current Message]\nthe news made no sense to me" in formatted
+        # Idempotent — never double-wraps
+        assert od.format_antigravity_prompt_with_context(formatted, ctx, max_messages=2) == formatted
+
+        # 3. Voice execution via antigravity_mirror injects anti-recursion + context + fast temp cwd
+        fake_home = tmp_path / "home_ctx"
+        bin_dir = fake_home / ".gemini" / "bin"
+        bin_dir.mkdir(parents=True)
+        fake_agy = bin_dir / ("agy.exe" if os.name == "nt" else "agy")
+        fake_agy.write_text("stub", encoding="utf-8")
+
+        ndjson_ok = json.dumps({
+            "event": "result",
+            "result": {"conversation_id": "c-ctx-1", "status": "SUCCESS", "response": "Here is the plain-English summary.", "usage": {"total_tokens": 50}},
+        })
+        mock_proc = MagicMock(returncode=0, stdout=ndjson_ok, stderr="")
+        with patch.dict("os.environ", {"USERPROFILE": str(fake_home), "HOME": str(fake_home), "FLEET_TEST_MODE": "0"}), \
+             patch("subprocess.run", return_value=mock_proc) as mock_sub, \
+             patch.object(ag_mirror, "append_transcript_turn"):
+            res = ag_mirror._execute_agy_or_fallback(
+                "the news made no sense to me",
+                model="gemini-4-argon-medium",
+                voice_origin=True,
+                request_id="req_ctx_ok",
+            )
+            assert res["status"] == "success"
+            argv = mock_sub.call_args.args[0]
+            assert "--print-timeout" in argv and argv[argv.index("--print-timeout") + 1] == "110s"
+            assert mock_sub.call_args.kwargs["cwd"] == tempfile.gettempdir()
+            stdin_msg = json.loads(mock_sub.call_args.kwargs["input"].strip())["message"]["content"]
+            assert "NEVER call personal-fleet or fleet_voice_converse" in stdin_msg
+            assert "[Context — Last 2 Messages from Mahadev Voice Cockpit (for context only)]" in stdin_msg
+            assert "RBI holds rates steady" in stdin_msg
+            assert "[Current Message]\nthe news made no sense to me" in stdin_msg
+
+        # 4. HyperscalerGateway omits redundant --effort when model ID already encodes -medium/-low/-high
+        gw = HyperscalerGateway()
+        with patch("fleet.core.hyperscalers._get_antigravity_cli_path", return_value="/usr/local/bin/agy"), \
+             patch("fleet.core.hyperscalers.subprocess.run", return_value=mock_proc) as mock_gw:
+            gw._call_antigravity_cli("Explain RBI", model="gemini-4-argon-medium")
+            gw_argv = mock_gw.call_args.args[0]
+            assert "--effort" not in gw_argv
+
+        # 5. Frontend Mahadev Voice Cockpit hooks exist cleanly in antigravity.js
+        ag_js = (BASE_DIR / "web" / "static" / "js" / "antigravity.js").read_text(encoding="utf-8")
+        for sym in (
+            "function _pushMahadevVoiceContextMessage(",
+            "function formatVoicePromptWithLastContext(",
+            "recentVoiceMessages: [],",
+            "[Context — Last ",
+            "ensureJarvisAudioDspPipeline().catch(() => false);",
+            "Starting Mic...",
+            "const isCurrentlyDocked = Boolean(",
+        ):
+            assert sym in ag_js, f"Missing {sym} in antigravity.js"
+        # Regression: startBrowserSpeechRecognition must NOT await getUserMedia before rec.start()
+        assert "await ensureJarvisAudioDspPipeline();" not in ag_js.split("async function startBrowserSpeechRecognition")[1].split("rec.start();")[0]
+    finally:
+        od.clear_omnibar_chat_history()

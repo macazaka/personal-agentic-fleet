@@ -258,14 +258,68 @@ class DeterministicEventBus:
             dry_run = p.get("dry_run", False)
             auto_archive = p.get("auto_archive_ignore", False)
             force_refresh = p.get("force_refresh", False)
-            return gmail_manager.sync_and_classify(dry_run=dry_run, auto_archive_ignore=auto_archive, force_refresh=force_refresh)
+            move_to_folders = p.get("move_to_folders", None)
+            auto_draft_respond = p.get("auto_draft_respond", None)
+            return gmail_manager.sync_and_classify(
+                dry_run=dry_run,
+                auto_archive_ignore=auto_archive,
+                force_refresh=force_refresh,
+                move_to_folders=move_to_folders,
+                auto_draft_respond=auto_draft_respond,
+            )
 
         elif action == "GET_STATUS":
             from fleet.integrations.gmail_client import get_two_month_lookback_query
             return {
                 "connected": gmail_manager.is_connected,
-                "lookback_query": get_two_month_lookback_query()
+                "lookback_query": get_two_month_lookback_query(),
+                "automation_prefs": gmail_manager._get_email_automation_prefs(),
             }
+
+        elif action == "MOVE_EMAIL":
+            return gmail_manager.move_email_to_label(
+                message_id=str(p.get("message_id") or p.get("id") or ""),
+                target_category=p.get("target_category", p.get("category_id")),
+                remove_from_inbox=bool(p.get("remove_from_inbox", True)),
+                learn_rule=bool(p.get("learn_rule", False)),
+                auto_draft_if_respond=bool(p.get("auto_draft_if_respond", True)),
+            )
+
+        elif action == "MOVE_ALL":
+            return gmail_manager.move_all_classified_to_labels(
+                remove_from_inbox=bool(p.get("remove_from_inbox", True)),
+            )
+
+        elif action == "DRAFT_REPLY":
+            return gmail_manager.draft_reply_for_email(
+                message_id=str(p.get("message_id") or p.get("id") or ""),
+                tone=str(p.get("tone") or "professional"),
+                custom_body=p.get("custom_body"),
+                custom_subject=p.get("custom_subject"),
+                force_regenerate=bool(p.get("force_regenerate", False)),
+            )
+
+        elif action == "DRAFT_RESPOND_BATCH":
+            return gmail_manager.draft_replies_for_respond_emails(
+                tone=str(p.get("tone") or "professional"),
+                only_missing=bool(p.get("only_missing", True)),
+            )
+
+        elif action == "SET_FOLLOWUP":
+            return gmail_manager.set_email_followup(
+                message_id=str(p.get("message_id") or p.get("id") or ""),
+                followup_status=str(p.get("followup_status") or "done"),
+                snooze_hours=int(p.get("snooze_hours") or 0),
+            )
+
+        elif action == "BULK_SENDER_ACTION":
+            return gmail_manager.bulk_action_sender(
+                sender=str(p.get("sender") or ""),
+                action=str(p.get("bulk_action") or "move_ignore"),
+            )
+
+        elif action == "GET_ANALYTICS":
+            return gmail_manager.db.get_email_intelligence_analytics()
 
         elif action == "UNSUBSCRIBE":
             return gmail_manager.unsubscribe_from_email(

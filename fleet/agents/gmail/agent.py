@@ -65,6 +65,41 @@ class GmailAgent(FleetAgent):
                 "type": "text",
                 "default": "",
                 "description": "Comma-separated email addresses or domain names (e.g. boss@corp.com, vip.org)"
+            },
+            {
+                "id": "email_auto_move_labels",
+                "label": "Auto-Move Emails to Gmail Folder Labels",
+                "type": "boolean",
+                "default": True,
+                "description": "Automatically move classified emails out of Inbox into Meetings, Respond, Note, FYI, or Ignore"
+            },
+            {
+                "id": "email_auto_draft_respond",
+                "label": "Auto-Draft Replies in Gmail for Respond Emails",
+                "type": "boolean",
+                "default": True,
+                "description": "Automatically generate threaded reply drafts and store them in Gmail Drafts for Respond emails"
+            },
+            {
+                "id": "email_label_style",
+                "label": "Gmail Label Naming Style",
+                "type": "text",
+                "default": "fleet_nested",
+                "description": "'fleet_nested' (Fleet/0-Meetings..Fleet/4-Ignore) or 'top_level' (Meetings, Respond, Note, FYI, Ignore)"
+            },
+            {
+                "id": "email_draft_tone",
+                "label": "Default Reply Draft Tone",
+                "type": "text",
+                "default": "professional",
+                "description": "Tone for auto-drafted Gmail replies: professional, concise, or friendly"
+            },
+            {
+                "id": "email_reply_signature",
+                "label": "Reply Draft Signature",
+                "type": "text",
+                "default": "",
+                "description": "Optional sign-off name appended to auto-drafted Gmail replies"
             }
         ]
 

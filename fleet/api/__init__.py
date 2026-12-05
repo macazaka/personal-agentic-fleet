@@ -17,6 +17,7 @@ import fleet.api.hyperscalers_api
 import fleet.api.settings_api
 import fleet.api.mobile_tri_device_api
 import fleet.api.recorder_api
+import fleet.api.observability_api
 
 __all__ = ["router"]
 

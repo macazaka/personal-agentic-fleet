@@ -609,15 +609,16 @@ def test_jarvis_frontend_and_laptop_hardware_guardrails():
         "const MAX_UTTERANCE_FRAMES = 80;",
         "const MAX_CALIBRATION_PCM_CHUNKS = 120;",
         "const MAX_VOICE_AUDIO_QUEUE = 10;",
-        "if (rms < 0.013)",
+        "if (rms < absSilenceFloor || rms < dynamicSilenceGate)",
         "ctx.suspend()",
         "}, 110);",
     ):
         assert sym in ag_js, f"Missing laptop CPU/RAM optimization guardrail in antigravity.js: {sym}"
 
-    # 2. Hot-mic barge-in self-cancellation protection & short-burst suppression
-    assert "Date.now() - (window.AFCCVoice.speakingStartedAtMs || 0) > 1100" in ag_js
-    assert "snrDb >= 27 && pitchHz >= 65 && pitchHz <= 195" in ag_js
+    # 2. Uninterrupted speech protection, polite interrupt ("sorry to interrupt") & short-burst suppression
+    assert "classifyMidSpeechUtterance" in ag_js
+    assert "pendingUserUtteranceQueue" in ag_js
+    assert "_activeUtterances" in ag_js
     assert "Date.now() - (window.AFCCVoice.lastTurnDispatchedAtMs || 0) < 2500" in ag_js
     assert "Date.now() - (cache.lastSyncedAt || 0) < 900000" in ag_js
     assert "if (!res.ok && endpointUrl === '/api/voice/stream')" in ag_js
@@ -925,6 +926,11 @@ def test_afcc_10_critical_ui_and_design_system_enhancements_ui01_to_ui10(isolate
     cluster_slice = dash_html[cluster_start : cluster_start + 4500]
     assert 'id="headerHealthTestWrapper"' in cluster_slice
     assert 'id="headerUpdateBadge"' not in dash_html[cluster_start:dash_html.index('id="headerHealthTestWrapper"')]
+    assert 'id="afccDesignSystemModal" class="ag-modal-overlay"' in dash_html
+    assert 'id="afccKeyboardShortcutsModal" class="ag-modal-overlay"' in dash_html
+    assert '.ag-modal-overlay, .modal-overlay' in dash_css
+    assert 'position: fixed;' in dash_css
+    assert 'inset: 0;' in dash_css
 
     # 13D. Verify AFCCUI Engine & 6-Theme / 4-Layout Support in fleet_navigator.js
     nav_js = (BASE_DIR / "web" / "static" / "js" / "fleet_navigator.js").read_text(encoding="utf-8")

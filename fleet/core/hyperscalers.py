@@ -342,6 +342,105 @@ def _normalize_agy_cli_model(model: Optional[str]) -> str:
     return "gemini-3.8-flash-high"
 
 
+def _build_agy_stream_json_payload(full_prompt: str) -> str:
+    """Encodes a user prompt as an Antigravity CLI (`agy`) v1.5+ stream-json NDJSON stdin turn."""
+    return json.dumps(
+        {"event": "user", "message": {"role": "user", "content": str(full_prompt)}},
+        ensure_ascii=False,
+    ) + "\n"
+
+
+def _parse_agy_cli_output(raw_out: str) -> Dict[str, Any]:
+    """
+    Parses Antigravity CLI (`agy`) stdout across both `--output-format stream-json` (NDJSON events)
+    and single-object `--output-format json` / plain-text outputs.
+    Returns {"text": str, "conversation_id": Optional[str], "usage": dict, "error": str, "is_json": bool}.
+    """
+    cleaned = (raw_out or "").strip()
+    result: Dict[str, Any] = {
+        "text": "",
+        "conversation_id": None,
+        "usage": {},
+        "error": "",
+        "is_json": False,
+    }
+    if not cleaned:
+        return result
+
+    def _apply_result_payload(payload: Dict[str, Any]) -> None:
+        conv_id = payload.get("conversation_id")
+        if isinstance(conv_id, str) and conv_id.strip():
+            result["conversation_id"] = conv_id.strip()
+        usage = payload.get("usage")
+        if isinstance(usage, dict):
+            result["usage"] = usage
+        extracted = str(payload.get("response") or payload.get("content") or payload.get("output") or "").strip()
+        if extracted:
+            result["text"] = extracted
+        status_str = str(payload.get("status") or "").strip().upper()
+        err_val = str(payload.get("error") or "").strip()
+        if err_val:
+            result["error"] = err_val
+        elif status_str == "ERROR" and not extracted:
+            result["error"] = "Antigravity CLI returned ERROR status"
+
+    # 1. Try single JSON object first (standard --output-format json or legacy mocks)
+    try:
+        single = json.loads(cleaned)
+        if isinstance(single, dict):
+            result["is_json"] = True
+            if single.get("event") == "result" and isinstance(single.get("result"), dict):
+                _apply_result_payload(single["result"])
+            elif "response" in single or "content" in single or "output" in single or "status" in single or "error" in single:
+                _apply_result_payload(single)
+            elif "conversation_id" in single or "denied_actions" in single:
+                conv_id = single.get("conversation_id")
+                if isinstance(conv_id, str) and conv_id.strip():
+                    result["conversation_id"] = conv_id.strip()
+            else:
+                result["text"] = cleaned
+            return result
+    except Exception:
+        pass
+
+    # 2. Parse NDJSON stream-json lines (init / step_update / result)
+    delta_parts: List[str] = []
+    parsed_any_json = False
+    for line in cleaned.splitlines():
+        ln = line.strip()
+        if not ln or not ln.startswith("{"):
+            continue
+        try:
+            obj = json.loads(ln)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        parsed_any_json = True
+        ev = str(obj.get("event") or "").strip().lower()
+        top_conv = obj.get("conversation_id")
+        if isinstance(top_conv, str) and top_conv.strip() and not result["conversation_id"]:
+            result["conversation_id"] = top_conv.strip()
+        if ev == "result" and isinstance(obj.get("result"), dict):
+            _apply_result_payload(obj["result"])
+        elif ev == "step_update" and isinstance(obj.get("step_update"), dict):
+            su = obj["step_update"]
+            if su.get("step_type") == "agent_response" and isinstance(su.get("text_delta"), str):
+                delta_parts.append(su["text_delta"])
+        elif "response" in obj or "content" in obj or "output" in obj:
+            _apply_result_payload(obj)
+
+    if parsed_any_json:
+        result["is_json"] = True
+        if not result["text"] and delta_parts:
+            result["text"] = "".join(delta_parts).strip()
+        return result
+
+    # 3. Plain-text fallback
+    result["text"] = cleaned
+    return result
+
+
 class HyperscalerGateway:
     """
     Multi-Provider LLM Gateway capable of routing inference requests to
@@ -498,34 +597,39 @@ class HyperscalerGateway:
             full_prompt = full_prompt.lstrip("-").strip()
 
         effort_level = "low" if "low" in agy_model else ("medium" if "medium" in agy_model else "high")
+        has_inline_effort = any(agy_model.endswith(sfx) for sfx in ("-low", "-medium", "-high", "-xhigh", "-max"))
         agy_cwd = tempfile.gettempdir()
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
-        # Always pipe user prompt text via stdin rather than OS command-line argv:
+        # Always pipe user prompt text via NDJSON stream-json on stdin rather than OS command-line argv:
         # 1. Eliminates CodeQL py/command-line-injection taint on argv (only untainted constants & allowlisted model ID).
         # 2. Eliminates Windows CreateProcessW 32,767-character command-line overflow ([WinError 206]).
+        # 3. Compatible with agy.exe v1.5+ (where bare `--print --input-format text` fails because `--print` requires an argument).
+        # 4. Omit `--effort` when the model ID already encodes effort (`-low`/`-medium`/`-high`) to avoid CLI rejection.
         stdin_cmd = [
             agy_path,
-            "-p",
-            "Respond directly in concise text to the prompt piped via stdin without invoking shell commands or external tools.",
             "--input-format",
-            "text",
+            "stream-json",
+            "--output-format",
+            "stream-json",
             "--model",
             agy_model,
-            "--effort",
-            effort_level,
-            "--output-format",
-            "json",
-            "--disable-slash-commands",
         ]
+        if not has_inline_effort:
+            stdin_cmd.extend(["--effort", effort_level])
+        stdin_cmd.extend([
+            "--disable-slash-commands",
+            "--dangerously-skip-permissions",
+        ])
+        stream_payload = _build_agy_stream_json_payload(full_prompt)
         res = subprocess.run(
             stdin_cmd,
-            input=full_prompt,
+            input=stream_payload,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=90,
+            timeout=165,
             cwd=agy_cwd,
             shell=False,
             creationflags=creation_flags,
@@ -534,23 +638,13 @@ class HyperscalerGateway:
         if not raw_out:
             err_msg = (res.stderr or "").strip() or f"exit code {res.returncode}"
             raise RuntimeError(f"Antigravity CLI returned empty output ({err_msg})")
-        text = raw_out
-        tokens = 0
-        try:
-            parsed = json.loads(raw_out)
-            if isinstance(parsed, dict):
-                extracted = str(parsed.get("response") or parsed.get("content") or parsed.get("output") or "").strip()
-                usage = parsed.get("usage", {})
-                if isinstance(usage, dict):
-                    tokens = int(usage.get("total_tokens", 0) or 0)
-                if extracted:
-                    text = extracted
-                elif "conversation_id" in parsed or "status" in parsed or "denied_actions" in parsed:
-                    raise RuntimeError("Antigravity CLI returned an empty text response in JSON envelope")
-        except RuntimeError:
-            raise
-        except Exception:
-            pass
+        parsed_cli = _parse_agy_cli_output(raw_out)
+        text = str(parsed_cli.get("text") or "").strip()
+        usage = parsed_cli.get("usage") or {}
+        tokens = int(usage.get("total_tokens", 0) or 0) if isinstance(usage, dict) else 0
+        if not text:
+            cli_err = str(parsed_cli.get("error") or (res.stderr or "").strip() or "empty text response in JSON envelope")
+            raise RuntimeError(f"Antigravity CLI returned no text response ({cli_err})")
         cache_prompt_response(prompt, text)
         return {
             "status": "SUCCESS",

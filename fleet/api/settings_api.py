@@ -2461,20 +2461,14 @@ def _load_voiceprint_audio_record() -> Dict[str, Any]:
                 return {}
 
 
-def evaluate_speaker_biometric_match(
+def _score_single_voiceprint_cluster(
     enrolled_profile: Dict[str, Any],
     candidate_sample: Dict[str, Any],
     strictness_threshold: int = 78,
 ) -> Dict[str, Any]:
     """
-    12-Dimensional Acoustic Biometric Speaker Verification Engine (NIST-5Phase-FineVector-v3).
-    Discriminates the enrolled adult owner from children and other speakers using:
-      1. Fundamental Pitch (F0) Gaussian Z-Score & 10th-90th Percentile Envelope (30% weight)
-      2. Explicit Child / High-Pitch Sub-Harmonic & Octave Impostor Guard
-      3. Formant Triad (F1, F2, F3) & Vocal Tract Length (VTL in cm) Biometric Check (25% weight)
-      4. 8-Band Bark/Mel Log-Spectral Cosine Similarity (25% weight)
-      5. Laryngeal Chest-to-Treble Resonance Ratio (85-220 Hz vs >1600 Hz) (10% weight)
-      6. Spectral Centroid & 85% Spectral Rolloff Proximity (10% weight)
+    Scores a candidate 12-D vocal signature against ONE enrolled owner voiceprint cluster
+    (primary baseline or a saved owner voice variant such as post-sleep / throat infection).
     """
     import math
 
@@ -2628,6 +2622,76 @@ def evaluate_speaker_biometric_match(
             "candidate_f1_f2_f3_hz": [int(round(cand_f1)), int(round(cand_f2)), int(round(cand_f3))],
             "enrolled_f1_f2_f3_hz": [int(round(base_f1)), int(round(base_f2)), int(round(base_f3))],
         },
+    }
+
+
+def evaluate_speaker_biometric_match(
+    enrolled_profile: Dict[str, Any],
+    candidate_sample: Dict[str, Any],
+    strictness_threshold: int = 78,
+) -> Dict[str, Any]:
+    """
+    Multi-Variant 12-Dimensional Acoustic Biometric Speaker Verification Engine.
+    Evaluates the candidate utterance against the enrolled Primary Baseline PLUS every saved
+    Owner Voice Variant (e.g. Morning / Post-Sleep, Throat Infection / Cold, Headset) using
+    nearest-cluster max similarity while enforcing strict child/impostor rejection on every cluster.
+    """
+    threshold = max(60, min(95, int(strictness_threshold or enrolled_profile.get("strictnessThreshold") or 78)))
+    clusters: List[tuple[str, str, Dict[str, Any]]] = [
+        ("primary", str(enrolled_profile.get("label") or "Primary Baseline"), enrolled_profile),
+    ]
+    raw_variants = enrolled_profile.get("variants")
+    if isinstance(raw_variants, list):
+        for idx, var in enumerate(raw_variants[:8]):
+            if isinstance(var, dict) and float(var.get("pitchMeanHz") or 0) > 0:
+                vid = str(var.get("id") or f"variant_{idx + 1}")
+                vlabel = str(var.get("label") or f"Voice Variant {idx + 1}")
+                clusters.append((vid, vlabel, var))
+
+    best_res: Optional[Dict[str, Any]] = None
+    best_id = "primary"
+    best_label = "Primary Baseline"
+
+    for cid, clabel, cprof in clusters:
+        res = _score_single_voiceprint_cluster(cprof, candidate_sample, threshold)
+        if best_res is None:
+            best_res = res
+            best_id = cid
+            best_label = clabel
+            continue
+        # Prefer any authorized cluster; among equal authorization states, pick highest match_pct
+        if (bool(res["allowed"]) and not bool(best_res["allowed"])) or (
+            bool(res["allowed"]) == bool(best_res["allowed"])
+            and int(res["match_pct"]) > int(best_res["match_pct"])
+        ):
+            best_res = res
+            best_id = cid
+            best_label = clabel
+
+    final_res = dict(best_res or _score_single_voiceprint_cluster(enrolled_profile, candidate_sample, threshold))
+    final_res["matched_variant_id"] = best_id
+    final_res["matched_variant_label"] = best_label
+    final_res["variants_evaluated"] = len(clusters)
+    if final_res.get("allowed") and best_id != "primary":
+        final_res["reason"] = f"{final_res['reason']} [{best_label}]"
+    return final_res
+
+
+def _compute_voice_range_summary(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """Computes the covered vocal pitch & VTL range across Primary Baseline + all saved Owner Voice Variants."""
+    all_clusters: List[Dict[str, Any]] = [profile]
+    raw_vars = profile.get("variants")
+    if isinstance(raw_vars, list):
+        all_clusters.extend([v for v in raw_vars if isinstance(v, dict) and float(v.get("pitchMeanHz") or 0) > 0])
+    pitches = [float(c.get("pitchMeanHz") or 0) for c in all_clusters if float(c.get("pitchMeanHz") or 0) > 0]
+    vtls = [float(c.get("vtlCm") or 0) for c in all_clusters if float(c.get("vtlCm") or 0) > 0]
+    return {
+        "totalProfiles": len(all_clusters),
+        "variantsCount": max(0, len(all_clusters) - 1),
+        "minPitchHz": int(round(min(pitches))) if pitches else 0,
+        "maxPitchHz": int(round(max(pitches))) if pitches else 0,
+        "minVtlCm": round(min(vtls), 2) if vtls else 0.0,
+        "maxVtlCm": round(max(vtls), 2) if vtls else 0.0,
     }
 
 
@@ -3002,6 +3066,108 @@ def save_voiceprint_profile_endpoint(handler: Any, body: Dict[str, Any]):
         handler._send_json({"status": "pending_cancelled", "awaiting_confirmation": False})
         return
 
+    if payload.get("add_variant"):
+        existing_profile = _get_cached_decrypted_voiceprint(db_inst, "jarvis_voiceprint_profile")
+        if not existing_profile:
+            audio_rec = _load_voiceprint_audio_record()
+            if isinstance(audio_rec.get("profile"), dict):
+                existing_profile = dict(audio_rec["profile"])
+        if not existing_profile:
+            handler._send_json(
+                {"status": "not_enrolled", "enrolled": False, "message": "Enroll your primary voiceprint first before adding voice variants."},
+                status=400,
+            )
+            return
+
+        raw_var_candidate = payload.get("variant")
+        if not isinstance(raw_var_candidate, dict):
+            raw_var_candidate = payload.get("profile")
+        raw_var: Dict[str, Any] = dict(raw_var_candidate) if isinstance(raw_var_candidate, dict) else {}
+        pitch_val = float(raw_var.get("pitchMeanHz") or 0.0)
+        if pitch_val < 55.0 or pitch_val > 420.0:
+            handler._send_json(
+                {"status": "error", "message": "Invalid voice variant sample: clear voiced pitch (F0) is required."},
+                status=400,
+            )
+            return
+
+        label = str(payload.get("label") or raw_var.get("label") or "Alternate Voice").strip()[:60] or "Alternate Voice"
+        clean_var: Dict[str, Any] = {
+            k: v for k, v in raw_var.items()
+            if k not in ("audio_data_url", "variants", "enrolledAnchor", "add_variant", "remove_variant_id")
+        }
+        clean_var["id"] = str(raw_var.get("id") or f"vp_var_{int(datetime.now().timestamp() * 1000)}")
+        clean_var["label"] = label
+        clean_var["addedAt"] = datetime.now().isoformat()
+
+        updated = dict(existing_profile)
+        variants_list = [dict(v) for v in (updated.get("variants") or []) if isinstance(v, dict)]
+        # Update existing variant with identical label (case-insensitive) or append up to 8 owner voice states
+        replaced = False
+        for i, v in enumerate(variants_list):
+            if str(v.get("label") or "").strip().lower() == label.lower():
+                clean_var["id"] = str(v.get("id") or clean_var["id"])
+                variants_list[i] = clean_var
+                replaced = True
+                break
+        if not replaced:
+            if len(variants_list) >= 8:
+                variants_list.pop(0)
+            variants_list.append(clean_var)
+
+        updated["variants"] = variants_list
+        updated["voiceRangeSummary"] = _compute_voice_range_summary(updated)
+        if db_inst and hasattr(db_inst, "set_setting"):
+            from fleet.core.crypto_vault import encrypt_aes256_gcm
+            enc_val = encrypt_aes256_gcm(json.dumps(updated))
+            db_inst.set_setting("jarvis_voiceprint_profile", enc_val)
+            with _VOICEPRINT_CACHE_LOCK:
+                _VOICEPRINT_MEM_CACHE["profile_raw"] = enc_val
+                _VOICEPRINT_MEM_CACHE["profile_parsed"] = dict(updated)
+        handler._send_json(
+            {
+                "status": "variant_added",
+                "enrolled": True,
+                "variant": clean_var,
+                "variants_count": len(variants_list),
+                "voice_range": updated["voiceRangeSummary"],
+                "voiceprint": updated,
+                "profile": updated,
+            }
+        )
+        return
+
+    if payload.get("remove_variant_id"):
+        target_vid = str(payload.get("remove_variant_id") or "").strip()
+        existing_profile = _get_cached_decrypted_voiceprint(db_inst, "jarvis_voiceprint_profile")
+        if not existing_profile:
+            handler._send_json({"status": "not_enrolled", "enrolled": False}, status=400)
+            return
+        updated = dict(existing_profile)
+        orig_vars = [dict(v) for v in (updated.get("variants") or []) if isinstance(v, dict)]
+        new_vars = [v for v in orig_vars if str(v.get("id") or "") != target_vid]
+        updated["variants"] = new_vars
+        updated["voiceRangeSummary"] = _compute_voice_range_summary(updated)
+        if db_inst and hasattr(db_inst, "set_setting"):
+            from fleet.core.crypto_vault import encrypt_aes256_gcm
+            enc_val = encrypt_aes256_gcm(json.dumps(updated))
+            db_inst.set_setting("jarvis_voiceprint_profile", enc_val)
+            with _VOICEPRINT_CACHE_LOCK:
+                _VOICEPRINT_MEM_CACHE["profile_raw"] = enc_val
+                _VOICEPRINT_MEM_CACHE["profile_parsed"] = dict(updated)
+        handler._send_json(
+            {
+                "status": "variant_removed",
+                "enrolled": True,
+                "removed_id": target_vid,
+                "variants_count": len(new_vars),
+                "voice_range": updated["voiceRangeSummary"],
+                "voiceprint": updated,
+                "profile": updated,
+            }
+        )
+        return
+
     if payload.get("reset_to_anchor"):
         existing_profile = _get_cached_decrypted_voiceprint(db_inst, "jarvis_voiceprint_profile")
         if not existing_profile:
@@ -3151,6 +3317,12 @@ def save_voiceprint_profile_endpoint(handler: Any, body: Dict[str, Any]):
         )
         return
 
+    # Preserve existing saved owner voice variants when re-calibrating primary baseline (unless explicitly overwritten)
+    if "variants" not in vp:
+        prev_prof = _get_cached_decrypted_voiceprint(db_inst, "jarvis_voiceprint_profile")
+        if isinstance(prev_prof, dict) and isinstance(prev_prof.get("variants"), list) and prev_prof["variants"]:
+            vp["variants"] = list(prev_prof["variants"])
+    vp["voiceRangeSummary"] = _compute_voice_range_summary(vp)
     # [MV-09] Stamp immutable baseline anchor whenever an enrollment is confirmed
     vp["enrolledAnchor"] = _build_enrolled_anchor(vp)
     if db_inst and hasattr(db_inst, "set_setting"):

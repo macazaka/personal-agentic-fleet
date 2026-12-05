@@ -99,7 +99,19 @@ def post_command(handler: Any, body: Dict[str, Any]):
     cmd = body.get("command", "")
     images = body.get("images", [])
     model = body.get("model", None)
-    res = srv.execute_dashboard_command(cmd, images=images, model=model)
+    voice_origin = bool(body.get("voice_origin", False))
+    request_id = str(body.get("request_id") or "").strip()
+    try:
+        res = srv.execute_dashboard_command(
+            cmd,
+            images=images,
+            model=model,
+            voice_origin=voice_origin,
+            request_id=request_id,
+        )
+    except TypeError:
+        # Preserve compatibility if a unit test monkeypatches execute_dashboard_command with old signature
+        res = srv.execute_dashboard_command(cmd, images=images, model=model)
     handler._send_json(res)
 
 

@@ -112,7 +112,9 @@ def _record_turn(user_query: str, reply: Dict[str, Any]) -> Dict[str, Any]:
         "user": user_query,
         "title": reply.get("title", "⚡ Fleet Assistant"),
         "message": reply.get("message", ""),
+        "spoken_reply": str(reply.get("spoken_reply") or ""),
         "mode": reply.get("mode", "conversation"),
+        "silent_handover": bool(reply.get("silent_handover", False)),
         "timestamp": datetime.now().strftime("%H:%M:%S"),
     }
     with _VOICE_STATE_LOCK:
@@ -123,6 +125,71 @@ def _record_turn(user_query: str, reply: Dict[str, Any]) -> Dict[str, Any]:
     reply.setdefault("conversational", True)
     reply.setdefault("history_count", hist_len)
     return reply
+
+
+def get_recent_voice_context_messages(limit: int = 2, exclude_text: str = "") -> List[Dict[str, str]]:
+    """
+    Returns up to `limit` most recent chronological messages (User / Mahadev) from Mahadev's
+    rolling conversational history, excluding noise/handover filler and the current user message.
+    """
+    max_items = max(0, int(limit or 0))
+    if max_items == 0:
+        return []
+    exclude_norm = re.sub(r"\s+", " ", (exclude_text or "").strip().lower())
+    with _VOICE_STATE_LOCK:
+        snapshot = list(_OMNIBAR_CHAT_HISTORY)
+
+    messages: List[Dict[str, str]] = []
+    for turn in snapshot:
+        mode = str(turn.get("mode") or "").lower()
+        if mode in ("ignored_noise", "voice_noise"):
+            continue
+        u_txt = re.sub(r"\s+", " ", str(turn.get("user") or "").strip())
+        if u_txt:
+            messages.append({"role": "User", "text": u_txt[:420]})
+        if not turn.get("silent_handover") and mode not in ("antigravity_direct", "antigravity_auto_fallback"):
+            raw_reply = str(turn.get("spoken_reply") or turn.get("message") or "").strip()
+            clean_reply = re.sub(r"[*_`#>]+", " ", raw_reply)
+            clean_reply = re.sub(r"\s+", " ", clean_reply).strip()
+            if clean_reply:
+                messages.append({"role": "Mahadev", "text": clean_reply[:420]})
+
+    # Drop trailing entry if it duplicates the current outgoing command
+    while messages and exclude_norm and re.sub(r"\s+", " ", messages[-1]["text"].strip().lower()) == exclude_norm:
+        messages.pop()
+
+    return messages[-max_items:]
+
+
+def format_antigravity_prompt_with_context(
+    command: str,
+    context_messages: Optional[List[Dict[str, str]]] = None,
+    max_messages: int = 2,
+) -> str:
+    """
+    Formats a Mahadev voice message for Antigravity Live by prepending the last N context messages
+    and explicitly labeling them as prior context vs. the current user message.
+    """
+    clean_cmd = (command or "").strip()
+    if not clean_cmd:
+        return ""
+    if clean_cmd.startswith("[Context — Last "):
+        return clean_cmd
+    ctx = [
+        {"role": str(m.get("role") or "Context").strip(), "text": re.sub(r"\s+", " ", str(m.get("text") or "").strip())[:420]}
+        for m in (context_messages or [])
+        if isinstance(m, dict) and str(m.get("text") or "").strip()
+    ][-max(0, int(max_messages or 2)):]
+    if not ctx:
+        return clean_cmd
+    label_unit = "Message" if len(ctx) == 1 else "Messages"
+    lines = [f"[Context — Last {len(ctx)} {label_unit} from Mahadev Voice Cockpit (for context only)]"]
+    for idx, item in enumerate(ctx, start=1):
+        lines.append(f"{idx}. {item['role']}: {item['text']}")
+    lines.append("")
+    lines.append("[Current Message]")
+    lines.append(clean_cmd)
+    return "\n".join(lines)
 
 
 # [MV-05] Reentrant lock protecting all shared Mahadev voice engine caches, telemetry & topic state
@@ -136,6 +203,10 @@ _TURN_TASK_CACHE: Dict[str, Any] = {
 }
 _MAX_VOICE_LATENCY_SAMPLES = 50
 _VOICE_DISPATCH_LATENCIES_MS: List[float] = []
+_CLIENT_ASR_LATENCIES_MS: List[float] = []
+_CLIENT_HTTP_RTT_LATENCIES_MS: List[float] = []
+_CLIENT_TTS_TTFA_LATENCIES_MS: List[float] = []
+_VOICE_QUALITY_SCORES: List[float] = []
 _JARVIS_PERF_TELEMETRY: Dict[str, int] = {
     "clean_speech_hits": 0,
     "clean_speech_cache_hits": 0,
@@ -155,6 +226,12 @@ _JARVIS_PERF_TELEMETRY: Dict[str, int] = {
     "mobile_relay_turns": 0,
     "ignored_noise_turns": 0,
     "biometric_rejections": 0,
+    "client_bio_rejections": 0,
+    "concise_truncations": 0,
+    "rss_hijacks_prevented": 0,
+    "antigravity_fallbacks": 0,
+    "filler_acks": 0,
+    "client_telemetry_samples": 0,
 }
 
 
@@ -163,8 +240,12 @@ def record_voice_dispatch_telemetry(
     channel: str = "converse",
     ignored_noise: bool = False,
     biometric_rejected: bool = False,
+    concise_truncated: bool = False,
+    antigravity_fallback: bool = False,
+    filler_ack: bool = False,
+    quality_score: Optional[float] = None,
 ) -> None:
-    """[MV-06] Thread-safe telemetry recorder for Mahadev voice turn latencies, channels, and rejections."""
+    """[MV-06] Thread-safe telemetry recorder for Mahadev voice turn Lead/Lag latencies, channels, and quality."""
     ch = str(channel or "converse").strip().lower()
     lat = round(max(0.0, float(latency_ms)), 3)
     with _VOICE_STATE_LOCK:
@@ -179,9 +260,44 @@ def record_voice_dispatch_telemetry(
             _JARVIS_PERF_TELEMETRY["ignored_noise_turns"] += 1
         if biometric_rejected:
             _JARVIS_PERF_TELEMETRY["biometric_rejections"] += 1
+        if concise_truncated:
+            _JARVIS_PERF_TELEMETRY["concise_truncations"] += 1
+        if antigravity_fallback:
+            _JARVIS_PERF_TELEMETRY["antigravity_fallbacks"] += 1
+        if filler_ack:
+            _JARVIS_PERF_TELEMETRY["filler_acks"] += 1
         _VOICE_DISPATCH_LATENCIES_MS.append(lat)
         if len(_VOICE_DISPATCH_LATENCIES_MS) > _MAX_VOICE_LATENCY_SAMPLES:
             del _VOICE_DISPATCH_LATENCIES_MS[:-_MAX_VOICE_LATENCY_SAMPLES]
+        if quality_score is not None:
+            _VOICE_QUALITY_SCORES.append(round(max(0.0, min(100.0, float(quality_score))), 1))
+            if len(_VOICE_QUALITY_SCORES) > _MAX_VOICE_LATENCY_SAMPLES:
+                del _VOICE_QUALITY_SCORES[:-_MAX_VOICE_LATENCY_SAMPLES]
+
+
+def record_client_voice_telemetry(
+    asr_ms: Optional[float] = None,
+    http_rtt_ms: Optional[float] = None,
+    tts_ttfa_ms: Optional[float] = None,
+    biometric_rejected: bool = False,
+) -> None:
+    """Thread-safe recorder for browser client-side Lead/Lag voice hops (ASR, HTTP RTT, TTS TTFA, client bio rejects)."""
+    with _VOICE_STATE_LOCK:
+        _JARVIS_PERF_TELEMETRY["client_telemetry_samples"] += 1
+        if biometric_rejected:
+            _JARVIS_PERF_TELEMETRY["client_bio_rejections"] += 1
+        if asr_ms is not None and float(asr_ms) >= 0:
+            _CLIENT_ASR_LATENCIES_MS.append(round(float(asr_ms), 2))
+            if len(_CLIENT_ASR_LATENCIES_MS) > _MAX_VOICE_LATENCY_SAMPLES:
+                del _CLIENT_ASR_LATENCIES_MS[:-_MAX_VOICE_LATENCY_SAMPLES]
+        if http_rtt_ms is not None and float(http_rtt_ms) >= 0:
+            _CLIENT_HTTP_RTT_LATENCIES_MS.append(round(float(http_rtt_ms), 2))
+            if len(_CLIENT_HTTP_RTT_LATENCIES_MS) > _MAX_VOICE_LATENCY_SAMPLES:
+                del _CLIENT_HTTP_RTT_LATENCIES_MS[:-_MAX_VOICE_LATENCY_SAMPLES]
+        if tts_ttfa_ms is not None and float(tts_ttfa_ms) >= 0:
+            _CLIENT_TTS_TTFA_LATENCIES_MS.append(round(float(tts_ttfa_ms), 2))
+            if len(_CLIENT_TTS_TTFA_LATENCIES_MS) > _MAX_VOICE_LATENCY_SAMPLES:
+                del _CLIENT_TTS_TTFA_LATENCIES_MS[:-_MAX_VOICE_LATENCY_SAMPLES]
 
 
 def _invalidate_turn_task_cache() -> None:
@@ -195,20 +311,22 @@ def _invalidate_turn_task_cache() -> None:
 def _get_turn_cached_tasks(db: Optional[Any], limit: int = 200) -> List[Dict[str, Any]]:
     """
     [JV-04] Coalesces db.list_tasks(limit=200, exclude_tests=True) across a single voice turn
-    (1.2s window keyed by id(db)) so multi-part voice queues execute at most 1 SQLite task scan.
+    (1.2s window keyed by (id(db), db_path)) so multi-part voice queues execute at most 1 SQLite task scan
+    without colliding across recycled object IDs or separate DB files.
     """
     if db is None or not hasattr(db, "list_tasks"):
         return []
+    db_cache_key = (id(db), str(getattr(db, "db_path", "")))
     now_t = time.monotonic()
     with _VOICE_STATE_LOCK:
-        if _TURN_TASK_CACHE["db_id"] == id(db) and (now_t - float(_TURN_TASK_CACHE["ts"])) < 1.2:
+        if _TURN_TASK_CACHE["db_id"] == db_cache_key and (now_t - float(_TURN_TASK_CACHE["ts"])) < 1.2:
             _JARVIS_PERF_TELEMETRY["turn_task_cache_hits"] += 1
             return [dict(t) for t in _TURN_TASK_CACHE["tasks"]]
         _JARVIS_PERF_TELEMETRY["turn_task_cache_misses"] += 1
     try:
         rows = db.list_tasks(limit=limit, exclude_tests=True) or []
         with _VOICE_STATE_LOCK:
-            _TURN_TASK_CACHE["db_id"] = id(db)
+            _TURN_TASK_CACHE["db_id"] = db_cache_key
             _TURN_TASK_CACHE["ts"] = time.monotonic()
             _TURN_TASK_CACHE["tasks"] = [dict(r) for r in rows]
         return rows
@@ -569,13 +687,20 @@ def dispatch_omnibar_query(
                 "tokens_used": 0,
             })
 
-    # 6. Conversational Greetings, Small Talk & Identity ("hi", "hello", "hey", "how are you", "who are you", "help")
+    # 6. Conversational Greetings, Mic Checks, Small Talk & Identity ("hi", "hello", "hello hello", "testing", "how are you", "help")
+    dedup_words = re.sub(r"\b(\w+)(?:\s+\1)+\b", r"\1", cleaned_words).strip()
     greeting_patterns = {
         "hi", "hello", "hey", "hola", "namaste", "yo", "sup", "howdy",
         "hi there", "hello there", "hey there", "good morning", "good afternoon",
         "good evening", "gm", "hi fleet", "hello fleet", "hey fleet",
+        "hi mahadev", "hello mahadev", "hey mahadev", "hello testing",
+        "testing", "testing 1 2 3", "testing one two three", "test", "mic test", "check", "check check",
     }
-    if cleaned_words in greeting_patterns or re.match(r"^(?:hi|hello|hey)\b[\s!.,?]*$", lower):
+    if (
+        cleaned_words in greeting_patterns
+        or dedup_words in greeting_patterns
+        or re.match(r"^(?:hi|hello|hey)(?:\s+(?:hi|hello|hey|there|mahadev|fleet))*\b[\s!.,?]*$", lower)
+    ):
         snap = _gather_live_fleet_snapshot(agent_registry=agent_registry, db=db)
         hyd = snap["hydration"]
         msg = (
@@ -586,11 +711,18 @@ def dispatch_omnibar_query(
             f"• **{snap['today_name']} Focus**: {snap['today_workout']}\n\n"
             f"Ask me anything in plain English—your daily briefing, tasks, FFD diet/smoothie rules, PC optimization, or click a suggestion below!"
         )
+        spoken_greet = (
+            f"Hello! Loud and clear — all {snap['active_agents']} Fleet agents are online at zero token cost. "
+            f"You have {snap['pending_count']} pending tasks and {hyd.get('amount_ml', 0)} milliliters of water logged today. "
+            f"What would you like to work on?"
+        )
         return _record_turn(raw, {
             "status": "ok",
             "mode": "conversation",
             "title": "🤖 Fleet Conversational Assistant",
             "message": msg,
+            "spoken_reply": spoken_greet,
+            "spoken_reply_concise": f"Hello! Loud and clear — {snap['active_agents']} agents online, {snap['pending_count']} open tasks. How can I help?",
             "suggestions": [
                 "Give me my daily briefing",
                 "What are my pending tasks?",
@@ -826,12 +958,19 @@ def dispatch_omnibar_query(
             "cost_usd": "$0.00",
         })
 
-    # 12. Automatic Fallback from Zero-Token Mahadev to Antigravity Live (with Web/News Scraping for Open-Ended Questions)
+    # 12. Automatic Fallback from Zero-Token Mahadev to Antigravity Live (RSS Web Grounding ONLY for Explicit Current-Events / Live-Data Queries)
     snap = _gather_live_fleet_snapshot(agent_registry=agent_registry, db=db)
-    is_open_question = bool(
+    is_non_news_tech_or_personal = bool(
+        re.search(
+            r"\b(?:docker|container|kubernetes|k8s|python|javascript|typescript|sql|sqlite|git|github|code|bug|error|exception|traceback|crash|restart(?:ing)?|memory\s+leak|cpu|deploy(?:ment)?|pipeline|schema|database|refactor|debug|why\s+my|why\s+is\s+my|how\s+do\s+i|how\s+to\s+fix|explain\s+why|summarize\s+what\s+i\s+should|focus\s+on|my\s+afternoon|my\s+morning|my\s+day)\b",
+            lower,
+        )
+    )
+    is_live_news_or_market_query = bool(
         len(raw.split()) >= 3
+        and not is_non_news_tech_or_personal
         and re.search(
-            r"\b(?:tell\s+me\s+about|what\s+is|what\s+are|who\s+is|where\s+is|when\s+is|why\s+is|how\s+does|how\s+to|latest|updates?|happening|explain|weather|score|price|stock|market)\b",
+            r"\b(?:news|headlines?|latest\s+updates?|current\s+events?|happening\s+in|weather|temperature|forecast|stock\s+price|share\s+price|nifty|sensex|cricket\s+score|match\s+score|exchange\s+rate|gold\s+price|fuel\s+price)\b",
             lower,
         )
     )
@@ -841,7 +980,7 @@ def dispatch_omnibar_query(
         raw,
         flags=re.I,
     ).strip(" .,?!")
-    if is_open_question and cleaned_topic:
+    if is_live_news_or_market_query and cleaned_topic:
         digest = _fetch_live_news_and_web_digest(cleaned_topic, cleaned_topic.title())
         fallback_msg = (
             f"🚀 **Auto-Escalated from Zero-Token Mahadev → Antigravity Live Web Intelligence**:\n\n"
@@ -852,6 +991,9 @@ def dispatch_omnibar_query(
             f"{digest['spoken_reply']} I have also routed your query to Antigravity Live for deeper analysis."
         )
     else:
+        if is_non_news_tech_or_personal:
+            with _VOICE_STATE_LOCK:
+                _JARVIS_PERF_TELEMETRY["rss_hijacks_prevented"] += 1
         fallback_msg = (
             f"🚀 **Auto-Fallback to Antigravity Live** for: **\"{raw}\"**\n"
             f"• Zero-Token local agents (`{snap['active_agents']}` online) did not match a deterministic local rule, so Mahadev automatically escalated your request to **Antigravity Live**."
@@ -861,18 +1003,20 @@ def dispatch_omnibar_query(
             f"so I am automatically falling back to Antigravity Live to answer your request now."
         )
 
+    ctx_msgs = get_recent_voice_context_messages(limit=2, exclude_text=raw)
     return _record_turn(raw, {
         "status": "ok",
         "mode": "antigravity_auto_fallback",
         "unhandled_zero_token": True,
         "escalated_to_antigravity": True,
+        "silent_handover": not bool(is_live_news_or_market_query and cleaned_topic),
         "agent_id": "antigravity",
         "title": "🚀 Auto-Fallback: Zero-Token Mahadev → Antigravity Live",
         "message": fallback_msg,
         "spoken_reply": fallback_spoken,
         "ui_actions": [
             {"type": "switch_agent", "agent_id": "antigravity"},
-            {"type": "send_to_antigravity", "command": raw},
+            {"type": "send_to_antigravity", "command": raw, "raw_command": raw, "context_messages": ctx_msgs},
         ],
         "executed_activities": [
             "🔄 Zero-Token Mahadev Auto-Fallback Triggered",
@@ -1212,11 +1356,41 @@ def build_concise_spoken_reply(res: Dict[str, Any], full_spoken: str) -> str:
     if mode in ("voice_live_news_digest", "antigravity_auto_fallback"):
         # For news bulletins and Antigravity fallback answers, keep the top headlines / full spoken answer intact
         return full_spoken
+    if mode == "agent_roster" or cmd == "agents:list":
+        # Preserve agent count and key operational agents rather than stopping at the introductory colon
+        if ":" in full_spoken:
+            lead_hdr, rest_body = full_spoken.split(":", 1)
+            body_words = rest_body.strip().split()
+            short_body = " ".join(body_words[:22]).rstrip(",;:")
+            if short_body and not short_body.endswith((".", "!", "?")):
+                short_body += "."
+            return f"{lead_hdr.strip()}: {short_body}".strip()
+        return full_spoken
+    if mode == "conversation" and (
+        "daily fleet briefing" in str(res.get("title") or "").lower()
+        or full_spoken.strip().lower().startswith("here is your live fleet snapshot:")
+    ):
+        body = re.sub(r"^here\s+is\s+your\s+live\s+fleet\s+snapshot\s*:\s*", "", full_spoken.strip(), flags=re.I)
+        words = body.split()
+        if len(words) > 28:
+            summary = " ".join(words[:28]).rstrip(",;:")
+            if not summary.endswith((".", "!", "?")):
+                summary += "."
+            return f"Fleet briefing: {summary}"
+        return f"Fleet briefing: {body}" if body else full_spoken
 
     clauses = split_speech_into_stream_clauses(full_spoken)
     if len(clauses) >= 2:
-        first_two = f"{clauses[0]} {clauses[1]}"
-        return first_two if len(first_two.split()) <= 24 else clauses[0]
+        first_c = clauses[0].strip()
+        second_c = clauses[1].strip()
+        # Never truncate at an empty introductory colon header (e.g. "Here is your live Fleet snapshot:")
+        if first_c.endswith(":"):
+            sec_words = second_c.split()
+            if len(sec_words) > 24:
+                second_c = " ".join(sec_words[:24]).rstrip(",;:") + "."
+            return f"{first_c} {second_c}".strip()
+        first_two = f"{first_c} {second_c}"
+        return first_two if len(first_two.split()) <= 26 else first_c
     return clauses[0] if clauses else full_spoken
 
 
@@ -1443,11 +1617,28 @@ def _split_chained_voice_commands(spoken: str) -> List[str]:
     )
     ordinal_prefix_re = re.compile(r"^(?:first(?:ly)?|second(?:ly)?|third(?:ly)?|finally|lastly|next|also)\b[\s,.:;-]*", re.I)
 
+    _STANDALONE_SHORT_VOICE_CMDS = frozenset({
+        "next", "skip", "close", "done", "complete", "undo", "reopen",
+        "details", "help", "status", "briefing", "stop", "pause", "resume", "repeat",
+    })
+    _TRAILING_INTERROGATIVE_TAILS = frozenset({
+        "why", "how", "what", "when", "where", "who", "why not", "how come", "what else",
+    })
+
     for chunk in stage1_chunks:
         sub_splits = connector_pattern.split(chunk)
         if len(sub_splits) >= 2:
             cleaned_subs = [ordinal_prefix_re.sub("", s).strip(" .,?!") for s in sub_splits if s and s.strip(" .,?!")]
-            if len(cleaned_subs) >= 2 and all(_CHAINABLE_ACTION_RE.search(s) or len(s.split()) >= 3 for s in cleaned_subs):
+            has_dangling_fragment = any(
+                s.lower().strip() in _TRAILING_INTERROGATIVE_TAILS
+                or (len(s.split()) < 2 and s.lower().strip() not in _STANDALONE_SHORT_VOICE_CMDS)
+                for s in cleaned_subs
+            )
+            if (
+                len(cleaned_subs) >= 2
+                and not has_dangling_fragment
+                and all(_CHAINABLE_ACTION_RE.search(s) or len(s.split()) >= 3 for s in cleaned_subs)
+            ):
                 final_parts.extend(cleaned_subs)
                 continue
         clean_chunk = ordinal_prefix_re.sub("", chunk).strip()
@@ -1689,19 +1880,25 @@ def _extract_news_or_topic_query(spoken: str) -> Optional[Tuple[str, str]]:
     )
     if m_topic:
         topic_raw = re.sub(r"\b(?:today|right\s+now|please|jarvis|mahadev)\b", "", m_topic.group(1)).strip(" .,?!-")
+        topic_raw = re.sub(r"^(?:from|in|of|on|about|for|the)\s+", "", topic_raw, flags=re.I).strip(" .,?!-")
         if topic_raw:
             display = topic_raw.title()
             return (f"{topic_raw} latest news updates", display)
 
-    # 2. "<City/Topic> news" or "<City/Topic> latest updates" (e.g. "Pune news", "Pune latest updates", "tech news", "India news")
+    # 2. "<City/Topic> news" or "<City/Topic> latest updates" (e.g. "Pune news", "show me the latest AI news", "tech news", "India news")
     m_prefix = re.search(
-        r"^(?:tell\s+me\s+(?:about\s+)?|give\s+me\s+|what\s+are\s+|what\s+is\s+|show\s+me\s+)?(?:the\s+|today'?s?\s+|latest\s+)?([a-z]{3,25})\s+(?:news|headlines|current\s+affairs|latest\s+updates)\b",
+        r"^(?:tell\s+me\s+(?:about\s+)?|give\s+me\s+|what\s+are\s+|what\s+is\s+|show\s+me\s+|get\s+me\s+)?(?:the\s+)?(?:today'?s?\s+|latest\s+|top\s+|breaking\s+)?([a-z]{2,25})\s+(?:news|headlines|current\s+affairs|latest\s+updates)\b",
         lower,
     )
     if m_prefix:
         prefix_word = m_prefix.group(1).strip()
-        if prefix_word not in ("today", "todays", "latest", "top", "breaking", "morning", "daily", "current", "some", "my", "the", "all"):
-            display = prefix_word.title()
+        if prefix_word not in (
+            "today", "todays", "latest", "top", "breaking", "morning", "daily",
+            "current", "some", "my", "the", "all", "to", "in", "of", "on", "at",
+            "is", "me", "up", "an", "as", "by", "or", "no", "so", "we", "he", "be",
+        ):
+            upper_acronyms = {"ai", "uk", "us", "eu", "ev", "it", "ml", "f1", "ip", "gdp", "ipo", "rbi", "fed", "nse", "bse"}
+            display = prefix_word.upper() if prefix_word in upper_acronyms else prefix_word.title()
             return (f"{prefix_word} latest news", display)
 
     # 3. Direct mention of Pune or major city with news/update/tell me
@@ -2273,11 +2470,70 @@ def transcribe_and_dispatch_voice_command(
 
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     if res_out.get("status") != "error":
+        res_mode = str(res_out.get("mode") or "")
+        is_noise = bool(res_out.get("ignored_noise"))
+        is_fallback = res_mode == "antigravity_auto_fallback"
+        is_filler = res_mode == "voice_ack"
+        full_w = len(str(res_out.get("spoken_reply") or "").split())
+        conc_str = str(res_out.get("spoken_reply_concise") or "").strip()
+        conc_w = len(conc_str.split())
+        is_trunc = bool(full_w >= 20 and conc_w > 0 and conc_w <= 10 and conc_str.endswith(":"))
+
+        # Objective per-turn Voice Response Quality Score (0-100)
+        q_score = 100.0
+        if is_noise:
+            q_score -= 45.0
+        if is_trunc:
+            q_score -= 35.0
+        if elapsed_ms > 2000.0:
+            q_score -= 25.0
+        elif elapsed_ms > 500.0:
+            q_score -= 10.0
+        q_score = max(0.0, round(q_score, 1))
+
         record_voice_dispatch_telemetry(
             latency_ms=elapsed_ms,
             channel=channel,
-            ignored_noise=bool(res_out.get("ignored_noise")),
+            ignored_noise=is_noise,
+            concise_truncated=is_trunc,
+            antigravity_fallback=is_fallback,
+            filler_ack=is_filler,
+            quality_score=q_score,
         )
+        try:
+            from fleet.core.observability_brain import observability_brain
+            observability_brain.record_step_hop("mahadev_voice", "http_rtt", "server_dispatch", elapsed_ms)
+            observability_brain.record_metric("mahadev_voice", "voice_dispatch_p95_ms", elapsed_ms, "lag", "ms")
+            observability_brain.record_metric(
+                "mahadev_voice",
+                "ignored_noise_rate_pct",
+                100.0 if is_noise else 0.0,
+                "lead",
+                "%",
+            )
+            observability_brain.record_metric(
+                "mahadev_voice",
+                "concise_truncation_rate_pct",
+                100.0 if is_trunc else 0.0,
+                "lead",
+                "%",
+            )
+            observability_brain.record_metric(
+                "mahadev_voice",
+                "fallback_rate_pct",
+                100.0 if is_fallback else 0.0,
+                "lead",
+                "%",
+            )
+            observability_brain.record_metric(
+                "mahadev_voice",
+                "voice_response_quality_score",
+                q_score,
+                "lag",
+                "score",
+            )
+        except Exception:
+            pass
     res_out.setdefault("dispatch_latency_ms", round(elapsed_ms, 2))
     return res_out
 
@@ -2495,6 +2751,9 @@ def _transcribe_and_dispatch_voice_command_impl(
                 accent=accent,
                 concise_mode=concise_mode,
             )
+            # Never allow a trailing noise fragment to overwrite valid sub-commands or poison chained_res
+            if sub_loc.get("ignored_noise") and queue_items:
+                continue
             last_res = sub_loc
             cand_frame = _build_topic_frame_from_result(sub_cmd, sub_loc)
             if cand_frame:
@@ -2591,6 +2850,7 @@ def _transcribe_and_dispatch_voice_command_impl(
             **last_res,
             "status": "ok",
             "mode": "voice_chained_multi_command",
+            "ignored_noise": False if queue_items else bool(last_res.get("ignored_noise")),
             "chained_commands": sub_commands,
             "chained_commands_count": len(sub_commands),
             "priority_reordered": was_reordered,
@@ -2853,11 +3113,15 @@ def _record_voice_mutation(mutation_entry: Dict[str, Any]) -> None:
 
 
 def get_jarvis_voice_diagnostics() -> Dict[str, Any]:
-    """[JV-16] & [MV-10] Returns O(1) thread-safe snapshot of Mahadev voice caches, latency histogram, channels & topic stack."""
+    """[JV-16] & [MV-10] Returns O(1) thread-safe snapshot of Mahadev voice caches, Lead/Lag metrics, channels & Brain Observability."""
     topic_snap = get_voice_topic_stack_snapshot()
     with _VOICE_STATE_LOCK:
         tel = dict(_JARVIS_PERF_TELEMETRY)
         lats = list(_VOICE_DISPATCH_LATENCIES_MS)
+        asr_lats = list(_CLIENT_ASR_LATENCIES_MS)
+        rtt_lats = list(_CLIENT_HTTP_RTT_LATENCIES_MS)
+        tts_lats = list(_CLIENT_TTS_TTFA_LATENCIES_MS)
+        q_scores = list(_VOICE_QUALITY_SCORES)
         cs_size = len(_CLEAN_SPEECH_CACHE)
         news_size = len(_LIVE_NEWS_CACHE)
         news_inflight = list(_NEWS_SWR_INFLIGHT)
@@ -2880,11 +3144,63 @@ def get_jarvis_voice_diagnostics() -> Dict[str, Any]:
         tot = hits + misses
         return round((hits / tot) * 100.0, 1) if tot > 0 else 100.0
 
+    def _avg_ms(vals: List[float]) -> float:
+        return round(sum(vals) / len(vals), 1) if vals else 0.0
+
+    total_turns = max(1, int(tel.get("total_voice_turns", 0)))
+    avg_asr = _avg_ms(asr_lats)
+    avg_rtt = _avg_ms(rtt_lats)
+    avg_tts = _avg_ms(tts_lats)
+    est_ttfa = round(avg_asr + (avg_rtt if avg_rtt > 0 else lat_stats["avg_dispatch_ms"]) + avg_tts, 1)
+    avg_quality = round(sum(q_scores) / len(q_scores), 1) if q_scores else 100.0
+
+    brain_obs_stats: Dict[str, Any] = {
+        "connected": True,
+        "feature_id": "mahadev_voice",
+        "buffered_events": 0,
+        "total_recorded": 0,
+        "total_flushed": 0,
+    }
+    try:
+        from fleet.core.observability_brain import observability_brain
+        b_stats = observability_brain.get_buffer_stats()
+        brain_obs_stats.update({
+            "buffered_events": int(b_stats.get("buffered_pending", b_stats.get("buffered_events", 0))),
+            "total_recorded": int(b_stats.get("total_ingested", b_stats.get("total_recorded", 0))),
+            "total_flushed": int(b_stats.get("total_flushed", 0)),
+        })
+    except Exception:
+        brain_obs_stats["connected"] = False
+
+    from fleet.config import VERSION as _LIVE_VERSION
     return {
         "status": "ok",
-        "version": "v2.21.0",
+        "version": f"v{_LIVE_VERSION}",
         "telemetry": tel,
         "latency": lat_stats,
+        "lead_lag_metrics": {
+            "lag": {
+                "avg_dispatch_ms": lat_stats["avg_dispatch_ms"],
+                "p95_dispatch_ms": lat_stats["p95_dispatch_ms"],
+                "avg_asr_ms": avg_asr,
+                "avg_http_rtt_ms": avg_rtt,
+                "avg_tts_ttfa_ms": avg_tts,
+                "estimated_ttfa_ms": est_ttfa,
+                "response_quality_score": avg_quality,
+            },
+            "lead": {
+                "ignored_noise_rate_pct": round((int(tel.get("ignored_noise_turns", 0)) / total_turns) * 100.0, 1) if tel.get("total_voice_turns", 0) > 0 else 0.0,
+                "fallback_rate_pct": round((int(tel.get("antigravity_fallbacks", 0)) / total_turns) * 100.0, 1) if tel.get("total_voice_turns", 0) > 0 else 0.0,
+                "concise_truncations": int(tel.get("concise_truncations", 0)),
+                "rss_hijacks_prevented": int(tel.get("rss_hijacks_prevented", 0)),
+                "filler_acks": int(tel.get("filler_acks", 0)),
+                "server_bio_rejections": int(tel.get("biometric_rejections", 0)),
+                "client_bio_rejections": int(tel.get("client_bio_rejections", 0)),
+                "fast_intent_hits": int(tel.get("fast_intent_hits", 0)),
+                "client_telemetry_samples": int(tel.get("client_telemetry_samples", 0)),
+            },
+        },
+        "brain_observability": brain_obs_stats,
         "channels": {
             "stream": int(tel.get("stream_turns", 0)),
             "converse": int(tel.get("converse_turns", 0)),
@@ -3247,9 +3563,10 @@ def _dispatch_voice_command_core(
     )
     if ag_direct_match:
         ag_prompt = ag_direct_match.group(1).strip()
+        ctx_msgs = get_recent_voice_context_messages(limit=2, exclude_text=ag_prompt)
         ui_actions = [
             {"type": "switch_agent", "agent_id": "antigravity"},
-            {"type": "send_to_antigravity", "command": ag_prompt},
+            {"type": "send_to_antigravity", "command": ag_prompt, "raw_command": ag_prompt, "context_messages": ctx_msgs},
         ]
         executed_activities = [
             "🧭 Switched to Antigravity Live Console",
@@ -3258,6 +3575,7 @@ def _dispatch_voice_command_core(
         return _record_turn(spoken, {
             "status": "ok",
             "mode": "antigravity_direct",
+            "silent_handover": True,
             "agent_id": "antigravity",
             "voice_transcript": spoken,
             "normalized_command": f"@antigravity {ag_prompt}",
@@ -3809,7 +4127,11 @@ def _dispatch_voice_command_core(
     )
     if is_open_action_review:
         all_tasks = _get_turn_cached_tasks(db)
-        pending_tasks = [t for t in all_tasks if str(t.get("status") or "").lower() != "completed"]
+        _prio_order = {"P0": 0, "URGENT": 0, "CRITICAL": 0, "P1": 1, "HIGH": 1, "P2": 2, "MEDIUM": 2, "P3": 3, "LOW": 3}
+        pending_tasks = sorted(
+            [t for t in all_tasks if str(t.get("status") or "").lower() != "completed"],
+            key=lambda t: _prio_order.get(str(t.get("priority") or "P2").strip().upper(), 4),
+        )
         closed_tasks = [t for t in all_tasks if str(t.get("status") or "").lower() == "completed"]
         active_item = _set_voice_focused_task(pending_tasks[0] if pending_tasks else None, queue=pending_tasks, mode="pending")
         ui_actions = [
@@ -4511,19 +4833,29 @@ def _dispatch_voice_command_core(
             {"type": "refresh_emails"},
         ]
         executed_activities = [
-            "📬 Synced Email Intelligence (5 Folders)",
+            "📬 Triggered Non-Blocking Email Intelligence Sync (5 Folders)",
             "🛡️ Pre-Download Attachment Virus Shield Active",
             "⏳ Refreshed Unapproved Email Proposals Queue",
         ]
+        # Non-blocking <5ms SQLite read of persisted unapproved proposals; live IMAP + AV scan runs asynchronously via refresh_emails UI action
+        t_email_start = time.perf_counter()
         pending_props = 0
         try:
-            from fleet.integrations.email_intelligence_proposals import discover_email_and_attachment_proposals
-            disc = discover_email_and_attachment_proposals(db=db)
-            pending_props = int(disc.get("unapproved_count") or len(disc.get("proposals") or []))
+            if db is not None and hasattr(db, "get_feature_backlog_stats"):
+                b_stats = db.get_feature_backlog_stats() or {}
+                pending_props = int(b_stats.get("unapproved", 0))
+            elif db is not None and hasattr(db, "list_feature_backlog_items"):
+                pending_props = len(db.list_feature_backlog_items(status="Unapproved") or [])
+        except Exception:
+            pass
+        email_read_ms = (time.perf_counter() - t_email_start) * 1000.0
+        try:
+            from fleet.core.observability_brain import observability_brain
+            observability_brain.record_metric("mahadev_voice", "email_sync_blocking_ms", email_read_ms, "lead", "ms")
         except Exception:
             pass
         msg = (
-            f"📬 Synced Email Intelligence with 4-layer pre-download attachment virus scanning. "
+            f"📬 Triggered live Email Intelligence sync with 4-layer pre-download attachment virus scanning in the background. "
             f"You currently have **{pending_props} Unapproved email/attachment proposal(s)** awaiting your review."
         )
         return _record_turn(spoken, {
@@ -4534,7 +4866,7 @@ def _dispatch_voice_command_core(
             "normalized_command": "@gmail classify",
             "title": f"📬 Email Intelligence Synced ({pending_props} Unapproved Proposals)",
             "message": msg,
-            "spoken_reply": f"I synced your Email Intelligence and verified attachment virus protection. You have {pending_props} unapproved proposals waiting for your approval.",
+            "spoken_reply": f"I started syncing your Email Intelligence in the background with attachment virus protection active. You currently have {pending_props} unapproved proposals waiting for your review.",
             "ui_actions": ui_actions,
             "executed_activities": executed_activities,
             "tokens_used": 0,
@@ -4859,6 +5191,8 @@ def _dispatch_voice_command_core(
             "feature backlog": ("backlog", "Feature Backlog"),
             "optimizer": ("optimizer", "PC Optimizer"),
             "pc optimizer": ("optimizer", "PC Optimizer"),
+            "observability": ("observability", "Observability"),
+            "metrics": ("observability", "Observability"),
             "antigravity": ("antigravity", "Antigravity Live"),
             "email": ("gmail", "Email Intelligence"),
             "gmail": ("gmail", "Email Intelligence"),
@@ -4892,6 +5226,51 @@ def _dispatch_voice_command_core(
                 "tokens_used": 0,
                 "cost_usd": "$0.00",
             })
+
+    # 10A-1. Explicit Polite Interrupt ("sorry to interrupt", "excuse me to interrupt", "pardon the interruption")
+    if re.fullmatch(
+        r"(?:mahadev\s+|jarvis\s+)?(?:sorry\s+to\s+interrupt|excuse\s+me\s+to\s+interrupt|pardon\s+the\s+interruption|stop\s+speaking)(?:\s+mahadev)?",
+        cleaned_alpha,
+    ):
+        return _record_turn(spoken, {
+            "status": "ok",
+            "mode": "voice_interrupt_ack",
+            "agent_id": "overview",
+            "voice_transcript": spoken,
+            "normalized_command": "voice:polite_interrupt",
+            "title": "✋ Paused — Listening Now ($0.00)",
+            "message": "✋ Paused current speech — go ahead, I'm listening.",
+            "spoken_reply": "No problem — go ahead, I'm listening.",
+            "spoken_reply_concise": "Go ahead, I'm listening.",
+            "ui_actions": [],
+            "executed_activities": ["✋ Polite Voice Interrupt Acknowledged ($0.00)"],
+            "tokens_used": 0,
+            "cost_usd": "$0.00",
+        })
+
+    # 10A-2. Instant Local Conversational Filler / Acknowledgment Shield (<1ms, zero Antigravity escalation)
+    _VOICE_FILLER_ACKS = frozenset({
+        "ok", "okay", "alright", "all right", "got it", "sure", "noted",
+        "roger", "copy that", "sounds good", "understood", "fine", "great",
+        "cool", "thanks", "thank you", "thank you mahadev", "thanks mahadev",
+        "awesome", "nice", "perfect",
+    })
+    if cleaned_alpha in _VOICE_FILLER_ACKS:
+        return _record_turn(spoken, {
+            "status": "ok",
+            "mode": "voice_ack",
+            "agent_id": "overview",
+            "voice_transcript": spoken,
+            "normalized_command": "voice:ack",
+            "title": "👍 Standing By ($0.00)",
+            "message": "👍 Acknowledged! Standing by locally at `$0.00` (0 tokens) — tell me what you'd like next.",
+            "spoken_reply": "Standing by! Let me know what you'd like next.",
+            "spoken_reply_concise": "Standing by! What's next?",
+            "ui_actions": [],
+            "executed_activities": ["👍 Local Voice Acknowledgment Shield (<1ms, $0.00)"],
+            "tokens_used": 0,
+            "cost_usd": "$0.00",
+        })
 
     # 10B. Single-Word Background Noise / Chatter Shield (e.g. "crisis", "uh", "the")
     if len(cleaned_alpha.split()) == 1 and not had_wake_word and _score_voice_candidate(spoken) < 0:
@@ -4943,9 +5322,10 @@ def _dispatch_voice_command_core(
     )
     if routing_mode == "antigravity" and len(cleaned_alpha.split()) >= 2 and not is_local_briefing_or_status:
         ag_prompt = spoken.strip()
+        ctx_msgs = get_recent_voice_context_messages(limit=2, exclude_text=ag_prompt)
         ui_actions = [
             {"type": "switch_agent", "agent_id": "antigravity"},
-            {"type": "send_to_antigravity", "command": ag_prompt},
+            {"type": "send_to_antigravity", "command": ag_prompt, "raw_command": ag_prompt, "context_messages": ctx_msgs},
         ]
         executed_activities = [
             "🧭 Switched to Antigravity Live Console",
@@ -4954,6 +5334,7 @@ def _dispatch_voice_command_core(
         return _record_turn(spoken, {
             "status": "ok",
             "mode": "antigravity_direct",
+            "silent_handover": True,
             "agent_id": "antigravity",
             "voice_transcript": spoken,
             "normalized_command": f"@antigravity {ag_prompt}",

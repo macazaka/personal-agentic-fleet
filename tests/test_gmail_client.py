@@ -435,6 +435,114 @@ def test_incremental_caching_and_known_ids():
         assert res_live_force["status"] == "success"
 
 
+def test_gmail_move_to_labels_and_threaded_drafts_for_respond():
+    """Verify Upgrades #1-#10: Gmail label move (remove INBOX), threaded Gmail Drafts for Respond, rules, snooze & analytics."""
+    import base64
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        db = FleetDatabase(db_path=Path(tmpdir) / "test_email_v2.db")
+        mgr = GmailManager(db=db)
+
+        mock_svc = MagicMock()
+        mgr.service = mock_svc
+        mgr.is_connected = True
+        mgr.label_ids = {0: "lbl_0", 1: "lbl_1", 2: "lbl_2", 3: "lbl_3", 4: "lbl_4"}
+
+        # Seed a live email classified as Respond with thread_id and Message-ID
+        mock_svc.users().messages().list().execute.return_value = {
+            "messages": [{"id": "msg_resp_1", "threadId": "thr_999"}]
+        }
+        mock_svc.users().messages().get().execute.return_value = {
+            "id": "msg_resp_1",
+            "threadId": "thr_999",
+            "snippet": "Could you review the proposal by 4pm today?",
+            "payload": {
+                "mimeType": "text/plain",
+                "headers": [
+                    {"name": "Subject", "value": "Proposal Review Needed"},
+                    {"name": "From", "value": "Sarah Chen <sarah@acme.com>"},
+                    {"name": "To", "value": "owner@example.com"},
+                    {"name": "Message-ID", "value": "<orig-123@acme.com>"},
+                ]
+            }
+        }
+        mock_svc.users().messages().batchModify().execute.return_value = {}
+        mock_svc.users().messages().modify().execute.return_value = {}
+        mock_svc.users().drafts().create().execute.return_value = {"id": "draft_gmail_77"}
+        mock_svc.users().drafts().update().execute.return_value = {"id": "draft_gmail_77"}
+
+        # 1. Sync & Classify moves email out of INBOX to Respond label AND creates Gmail Draft!
+        sync_res = mgr.sync_and_classify(
+            dry_run=False,
+            force_refresh=True,
+            move_to_folders=True,
+            auto_draft_respond=True,
+        )
+        assert sync_res["status"] == "success"
+        assert sync_res["moved_count"] == 1
+        assert sync_res["drafts_created"] == 1
+
+        # Verify Gmail batchModify removed INBOX + other labels and added lbl_1 (Respond)
+        bm_kwargs = mock_svc.users().messages().batchModify.call_args.kwargs
+        assert bm_kwargs["body"]["addLabelIds"] == ["lbl_1"]
+        assert "INBOX" in bm_kwargs["body"]["removeLabelIds"]
+        assert "lbl_0" in bm_kwargs["body"]["removeLabelIds"]
+
+        # Verify Gmail drafts().create() received threaded RFC 2822 MIME payload
+        create_kwargs = mock_svc.users().drafts().create.call_args.kwargs
+        assert create_kwargs["body"]["message"]["threadId"] == "thr_999"
+        decoded_mime = base64.urlsafe_b64decode(create_kwargs["body"]["message"]["raw"]).decode("utf-8")
+        assert "To: sarah@acme.com" in decoded_mime
+        assert "Subject: Re: Proposal Review Needed" in decoded_mime
+        assert "In-Reply-To: <orig-123@acme.com>" in decoded_mime
+
+        # Verify SQLite persisted both move label and Gmail Draft ID
+        cached = db.get_cached_email_body("msg_resp_1")
+        assert cached["moved_to_label"] == "Fleet/1-Respond"
+        assert cached["draft_id"] == "draft_gmail_77"
+        assert cached["draft_synced_to_gmail"] is True
+        assert cached["followup_status"] == "draft_ready"
+
+        # 2. Updating the draft calls drafts().update() instead of creating a duplicate draft
+        upd_res = mgr.draft_reply_for_email(
+            "msg_resp_1",
+            tone="concise",
+            custom_body="Reviewed and approved! Sending back now.",
+        )
+        assert upd_res["status"] == "success"
+        assert upd_res["draft_synced_to_gmail"] is True
+        mock_svc.users().drafts().update.assert_called()
+
+        # 3. Manual move to Note + learn_rule=True persists a rule in email_rules
+        move_res = mgr.move_email_to_label(
+            "msg_resp_1",
+            target_category="Note",
+            remove_from_inbox=True,
+            learn_rule=True,
+        )
+        assert move_res["status"] == "success"
+        assert move_res["category_name"] == "Note"
+        assert move_res["moved_in_gmail"] is True
+        assert move_res["learned_rule_id"] > 0
+        rules = db.list_email_rules()
+        assert any(r["match_value"] == "sarah@acme.com" and r["target_category_name"] == "Note" for r in rules)
+
+        # 4. Follow-up & Snooze state
+        fu_res = mgr.set_email_followup("msg_resp_1", "snoozed", snooze_hours=4)
+        assert fu_res["status"] == "success"
+        assert fu_res["snoozed_until"] != ""
+
+        # 5. Analytics & Bulk sender cleanup
+        analytics = db.get_email_intelligence_analytics()
+        assert 0 <= analytics["inbox_health_score"] <= 100
+        assert analytics["gmail_drafts_synced"] >= 1
+        assert analytics["rules_count"] >= 1
+
+        bulk_res = mgr.bulk_action_sender("sarah@acme.com", action="move_ignore")
+        assert bulk_res["status"] == "success"
+        assert bulk_res["processed_count"] == 1
+
+
+
 
 
 
