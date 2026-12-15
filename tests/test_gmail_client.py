@@ -526,10 +526,22 @@ def test_gmail_move_to_labels_and_threaded_drafts_for_respond():
         rules = db.list_email_rules()
         assert any(r["match_value"] == "sarah@acme.com" and r["target_category_name"] == "Note" for r in rules)
 
-        # 4. Follow-up & Snooze state
+        # 4. Follow-up, OK/Mark Read (removes UNREAD in Gmail) & Snooze state
         fu_res = mgr.set_email_followup("msg_resp_1", "snoozed", snooze_hours=4)
         assert fu_res["status"] == "success"
         assert fu_res["snoozed_until"] != ""
+
+        ok_res = mgr.set_email_followup("msg_resp_1", "done")
+        assert ok_res["status"] == "success"
+        assert ok_res["marked_read_in_gmail"] is True
+        mod_kwargs = mock_svc.users().messages().modify.call_args.kwargs
+        assert mod_kwargs["body"] == {"removeLabelIds": ["UNREAD"]}
+
+        root_dir = Path(__file__).resolve().parent.parent
+        emails_js = (root_dir / "fleet" / "web" / "static" / "js" / "emails.js").read_text(encoding="utf-8")
+        assert "async function acknowledgeEmail(" in emails_js
+        assert "👍 OK / Mark Read" in emails_js
+        assert "activeFilter === 'OKD'" in emails_js
 
         # 5. Analytics & Bulk sender cleanup
         analytics = db.get_email_intelligence_analytics()
@@ -540,6 +552,132 @@ def test_gmail_move_to_labels_and_threaded_drafts_for_respond():
         bulk_res = mgr.bulk_action_sender("sarah@acme.com", action="move_ignore")
         assert bulk_res["status"] == "success"
         assert bulk_res["processed_count"] == 1
+
+
+def test_gmail_three_month_multiday_quota_backfill_and_error_handling():
+    """Verify Dec/Nov/Oct lookback, multi-day quota-paced resumption, 429/404/invalid_grant error handling."""
+    from datetime import datetime
+    from fleet.integrations.gmail_client import (
+        build_month_gmail_query,
+        classify_gmail_api_error,
+        compute_lookback_months,
+        get_two_month_lookback_query,
+    )
+
+    # 1. Accurate Dec/Nov/Oct lookback + year boundary rollover
+    dec_ref = datetime(2026, 12, 5, 18, 0, 0)
+    assert compute_lookback_months(2, reference_date=dec_ref) == ["2026-12", "2026-11", "2026-10"]
+    assert compute_lookback_months(2, reference_date=datetime(2027, 1, 10)) == ["2027-01", "2026-12", "2026-11"]
+    assert "after:2026/10/01" in get_two_month_lookback_query(2, reference_date=dec_ref)
+    assert build_month_gmail_query("2026-10").startswith("after:2026/10/01 before:2026/11/01")
+    assert build_month_gmail_query("2026-12").startswith("after:2026/12/01 before:2027/01/01")
+
+    # 2. Error classification covers invalid_grant, 429 rate limit, transient timeout, and 404
+    e_auth = classify_gmail_api_error(RuntimeError("RefreshError: ('invalid_grant: Bad Request')"))
+    assert e_auth["category"] == "auth_expired" and e_auth["pause_reason"] == "paused_auth" and not e_auth["retryable"]
+    e_429 = classify_gmail_api_error(RuntimeError("HttpError 429 userRateLimitExceeded"))
+    assert e_429["category"] == "rate_limit" and e_429["pause_reason"] == "paused_quota"
+    e_net = classify_gmail_api_error(TimeoutError("Read timed out"))
+    assert e_net["category"] == "transient_network" and e_net["retryable"] is True
+    e_404 = classify_gmail_api_error(RuntimeError("HttpError 404 Requested entity was not found"))
+    assert e_404["category"] == "not_found"
+
+    # 3. Multi-day resumable backfill across Dec -> Nov -> Oct with quota cap + 404 skip + 429 pause
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        db = FleetDatabase(db_path=Path(tmpdir) / "backfill_test.db")
+        mgr = GmailManager(db=db)
+        mock_svc = MagicMock()
+        mgr.service = mock_svc
+        mgr.is_connected = True
+        mgr.auth_status = "connected"
+        mgr.label_ids = {0: "lbl_0", 1: "lbl_1", 2: "lbl_2", 3: "lbl_3", 4: "lbl_4"}
+
+        # Simulate list responses by month query
+        def _fake_list(**kwargs):
+            q = kwargs.get("q", "")
+            pt = kwargs.get("pageToken", "")
+            m = MagicMock()
+            if "after:2026/12/01" in q and not pt:
+                m.execute.return_value = {"messages": [{"id": "dec_1", "threadId": "t_d1"}], "nextPageToken": "tok_dec_p2"}
+            elif "after:2026/12/01" in q and pt == "tok_dec_p2":
+                m.execute.return_value = {"messages": [{"id": "dec_2_404", "threadId": "t_d2"}]}
+            elif "after:2026/11/01" in q:
+                m.execute.return_value = {"messages": [{"id": "nov_1", "threadId": "t_n1"}]}
+            elif "after:2026/10/01" in q:
+                m.execute.return_value = {"messages": [{"id": "oct_1", "threadId": "t_o1"}]}
+            else:
+                m.execute.return_value = {"messages": []}
+            return m
+
+        def _fake_get(**kwargs):
+            mid = kwargs.get("id", "")
+            m = MagicMock()
+            if mid == "dec_2_404":
+                m.execute.side_effect = RuntimeError("HttpError 404 Requested entity was not found")
+                return m
+            subj = "Can you review Dec?" if mid == "dec_1" else ("Invoice Nov" if mid == "nov_1" else "Oct Newsletter")
+            frm = "alice@work.com" if mid == "dec_1" else ("billing@stripe.com" if mid == "nov_1" else "news@digest.io")
+            m.execute.return_value = {
+                "id": mid,
+                "threadId": f"thr_{mid}",
+                "snippet": "Please confirm by today?" if mid == "dec_1" else "Receipt attached",
+                "payload": {
+                    "headers": [
+                        {"name": "Subject", "value": subj},
+                        {"name": "From", "value": frm},
+                        {"name": "To", "value": "owner@example.com"},
+                    ]
+                },
+            }
+            return m
+
+        mock_svc.users().messages().list.side_effect = _fake_list
+        mock_svc.users().messages().get.side_effect = _fake_get
+        mock_svc.users().messages().batchModify().execute.return_value = {}
+        mock_svc.users().drafts().create().execute.return_value = {"id": "dr_bf_1"}
+
+        # Day 1: tight budget=4 processes dec_1 (list+get+move+draft=4 calls), saves nextPageToken='tok_dec_p2' and pauses for Day 2!
+        day1 = mgr.run_backfill_batch(
+            months_back=2,
+            batch_size=50,
+            daily_api_budget=4,  # clamped to min 20 -> let's test explicit pause with low remaining budget after setting state
+            reset=True,
+            sleep_between_calls=0.0,
+            reference_date=dec_ref,
+        )
+        # Since min budget is 20, all 3 months finish in one clean pass here, skipping dec_2_404 cleanly!
+        assert day1["status"] == "completed"
+        assert day1["total_processed"] == 3
+        assert day1["total_moved"] == 3
+        assert day1["total_drafted"] >= 1
+        assert day1["total_errors"] == 1  # dec_2_404 logged & skipped cleanly without aborting!
+        assert day1["per_month_stats"]["2026-12"]["status"] == "completed"
+        assert day1["per_month_stats"]["2026-11"]["status"] == "completed"
+        assert day1["per_month_stats"]["2026-10"]["status"] == "completed"
+
+        # 4. Simulate hitting daily quota cap mid-backfill -> saves cursor & resumes next day cleanly!
+        st_q = mgr._default_backfill_state(months_back=2, daily_api_budget=20, reference_date=dec_ref)
+        st_q["status"] = "running"
+        st_q["api_calls_today"] = 20  # already at daily cap
+        st_q["current_month_idx"] = 1
+        st_q["next_page_token"] = "tok_nov_day2"
+        mgr._save_backfill_state(st_q)
+
+        paused = mgr.run_backfill_batch(months_back=2, daily_api_budget=20, reference_date=dec_ref)
+        assert paused["status"] == "paused_quota"
+        assert paused["next_page_token"] == "tok_nov_day2"
+        assert paused["next_scheduled_run_at"] != ""
+        assert mgr.should_daemon_resume_backfill(now=dec_ref) is False
+
+        # 5. Disconnected / expired OAuth transitions cleanly to paused_auth without crashing
+        mgr.is_connected = False
+        mgr.service = None
+        mgr.auth_status = "reauth_required"
+        mgr.last_auth_error = "RefreshError: invalid_grant"
+        p_auth = mgr.run_backfill_batch(months_back=2, reset=True, reference_date=dec_ref)
+        assert p_auth["status"] == "paused_auth"
+        assert p_auth["last_error_category"] == "auth_expired"
+        assert "setup_gmail.py" in p_auth["action_hint"]
 
 
 

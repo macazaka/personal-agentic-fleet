@@ -33,7 +33,7 @@
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
               <h1 style="margin: 0; white-space: nowrap;">Personal Agentic Fleet</h1>
               <span class="badge" style="background: rgba(0, 242, 254, 0.15); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.35); font-size: 11px; font-weight: 700; cursor: pointer; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;" onclick="openReleaseNotesModal()" title="View Release Notes & Versions">
-                <span id="fleetHeaderVerBadge">v2.23.0</span>
+                <span id="fleetHeaderVerBadge">v2.24.0</span>
                 <span style="font-size: 9px; opacity: 0.8;">📜</span>
               </span>
             </div>
@@ -433,6 +433,7 @@
             <button title="📝 Note" class="filter-btn" onclick="filterEmails('Note')">📝 Note</button>
             <button title="ℹ️ FYI" class="filter-btn" onclick="filterEmails('FYI')">ℹ️ FYI</button>
             <button title="🚫 Ignore" class="filter-btn" onclick="filterEmails('Ignore')">🚫 Ignore</button>
+            <button id="btnFilterAcknowledgedDash" title="View emails you already clicked OK / Mark Read on" class="filter-btn" onclick="filterEmails('OKD')">👍 OK'd (0)</button>
           </div>
 
           <!-- Email Feed -->
@@ -2115,6 +2116,39 @@
     <!-- Daily KPI Summary Strip -->
     <div id="obsKpiSummaryGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px;"></div>
 
+    <!-- Fleet Events, Alerts, Warnings & Threshold Breaches Console -->
+    <div class="card" style="border-color: rgba(251, 191, 36, 0.35);">
+      <div class="card-title" style="flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>🚨 Fleet Events, Alerts, Warnings &amp; Threshold Breaches</span>
+          <span id="obsFleetEventsSummaryBadges" style="display: inline-flex; gap: 5px; flex-wrap: wrap;"></span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <div id="obsEventsFilterBar" style="display: inline-flex; gap: 4px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" data-obs-sev="ALL" onclick="window.ObservabilityUI.filterEvents('ALL')" style="font-size: 10.5px; padding: 3px 8px;" title="All">All</button>
+            <button type="button" class="btn" data-obs-sev="CRITICAL" onclick="window.ObservabilityUI.filterEvents('CRITICAL')" style="font-size: 10.5px; padding: 3px 8px; color: #fb7185;" title="Critical">Critical</button>
+            <button type="button" class="btn" data-obs-sev="ALERT" onclick="window.ObservabilityUI.filterEvents('ALERT')" style="font-size: 10.5px; padding: 3px 8px; color: #f97316;" title="Alerts">Alerts</button>
+            <button type="button" class="btn" data-obs-sev="WARNING" onclick="window.ObservabilityUI.filterEvents('WARNING')" style="font-size: 10.5px; padding: 3px 8px; color: #fbbf24;" title="Warnings">Warnings</button>
+            <button type="button" class="btn" data-obs-sev="INFO" onclick="window.ObservabilityUI.filterEvents('INFO')" style="font-size: 10.5px; padding: 3px 8px; color: #38bdf8;" title="Info">Info</button>
+          </div>
+          <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-muted); cursor: pointer;">
+            <input type="checkbox" id="obsEventsOpenOnlyToggle" onchange="window.ObservabilityUI.toggleOpenEventsOnly(this.checked)"> Open Only
+          </label>
+          <button type="button" class="btn" id="btnObsEvalThresholds" onclick="window.ObservabilityUI.evaluateThresholdsNow()" style="font-size: 10.5px; padding: 3px 9px; border-color: rgba(251, 191, 36, 0.45); color: #fde047;" title="🔍 Evaluate Thresholds Now">🔍 Evaluate Thresholds Now</button>
+        </div>
+      </div>
+      <div id="obsFleetEventsConsole" style="max-height: 300px; overflow-y: auto;"></div>
+    </div>
+
+    <!-- Fleet-Wide Lead & Lag Metrics Scorecard (All Agents) -->
+    <div class="card" style="border-color: rgba(56, 189, 248, 0.3);">
+      <div class="card-title">
+        <span>📋 Fleet-Wide Lead &amp; Lag Metrics Scorecard (All Built-in &amp; Custom Agents)</span>
+        <span style="font-size: 11px; color: var(--text-muted);">Click any agent row to inspect its step-hop &amp; trend charts</span>
+      </div>
+      <div id="obsLeadLagScorecardContainer" style="overflow-x: auto;"></div>
+    </div>
+
     <!-- L4 Critical Owner Decision Queue (Top Criticality Only) -->
     <div class="card" style="border-color: rgba(244, 63, 94, 0.35);">
       <div class="card-title">
@@ -2167,6 +2201,48 @@
         </div>
         <div id="obsRejectedSpuriousList"></div>
       </div>
+    </div>
+
+    <!-- Hypothesis, Correlation & Causation Testing Lab + Backlog Improvement Promotion -->
+    <div class="card" style="border-color: rgba(168, 85, 247, 0.38);">
+      <div class="card-title" style="flex-wrap: wrap; gap: 8px;">
+        <span>🧪 Hypothesis, Correlation &amp; Causation Testing Lab</span>
+        <span style="font-size: 11px; color: var(--text-muted);">Test any Lead → Lag hypothesis against all 5 causal proof gates &amp; promote improvements to Feature Backlog</span>
+      </div>
+
+      <!-- Interactive Custom Hypothesis Runner -->
+      <div style="padding: 12px 14px; border-radius: 10px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(168, 85, 247, 0.28); margin-bottom: 14px;">
+        <div style="font-size: 12px; font-weight: 700; color: #d8b4fe; margin-bottom: 8px;">🔬 Test Custom Hypothesis (On-Demand 5-Gate Proof)</div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; align-items: end;">
+          <div>
+            <label for="obsHypFeatureSelect" style="display: block; font-size: 10.5px; color: var(--text-muted); margin-bottom: 3px;">Target Agent / Feature</label>
+            <select id="obsHypFeatureSelect" onchange="window.ObservabilityUI.syncHypothesisMetricSelectors()" style="width: 100%; padding: 6px 8px; border-radius: 6px; background: rgba(2,6,23,0.85); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 11.5px;"></select>
+          </div>
+          <div>
+            <label for="obsHypLeadSelect" style="display: block; font-size: 10.5px; color: var(--text-muted); margin-bottom: 3px;">Lead Metric (Cause X)</label>
+            <select id="obsHypLeadSelect" style="width: 100%; padding: 6px 8px; border-radius: 6px; background: rgba(2,6,23,0.85); color: #fde047; border: 1px solid rgba(251,191,36,0.35); font-size: 11.5px;"></select>
+          </div>
+          <div>
+            <label for="obsHypLagSelect" style="display: block; font-size: 10.5px; color: var(--text-muted); margin-bottom: 3px;">Lag Metric (Outcome Y)</label>
+            <select id="obsHypLagSelect" style="width: 100%; padding: 6px 8px; border-radius: 6px; background: rgba(2,6,23,0.85); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35); font-size: 11.5px;"></select>
+          </div>
+          <div>
+            <label for="obsHypDirectionSelect" style="display: block; font-size: 10.5px; color: var(--text-muted); margin-bottom: 3px;">Expected Direction</label>
+            <select id="obsHypDirectionSelect" style="width: 100%; padding: 6px 8px; border-radius: 6px; background: rgba(2,6,23,0.85); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 11.5px;">
+              <option value="1">Positive (+1: Higher X increases Y)</option>
+              <option value="-1">Inverse (-1: Higher X reduces Y)</option>
+            </select>
+          </div>
+          <div>
+            <button type="button" class="btn btn-primary" id="btnObsRunCustomHypothesis" onclick="window.ObservabilityUI.runCustomHypothesisTest()" style="width: 100%; font-size: 11.5px; padding: 6px 12px; background: linear-gradient(135deg, #8b5cf6, #06b6d4); border: none; font-weight: 700;" title="🔬 Run 5-Gate Proof">🔬 Run 5-Gate Proof</button>
+          </div>
+        </div>
+        <div id="obsCustomHypothesisResult" style="margin-top: 10px;"></div>
+      </div>
+
+      <!-- Fleet-Wide Tracked Hypotheses & Correlation Matrix -->
+      <div style="font-size: 12px; font-weight: 700; color: #f8fafc; margin-bottom: 8px;">📈 Fleet-Wide Hypothesis &amp; Correlation Matrix (All Agents)</div>
+      <div id="obsHypothesisBoardContainer" style="overflow-x: auto;"></div>
     </div>
 
     <!-- Objective 4-Level Criticality Rubric + Overnight Upgrade Ledger -->
@@ -2829,7 +2905,7 @@
           <span style="font-size: 22px;">📜</span>
           <div>
             <strong style="font-size: 16px; color: var(--text);">Fleet Release Notes & Version History</strong>
-            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.23.0</div>
+            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.24.0</div>
           </div>
         </div>
         <button title="Close Release Notes modal" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="closeReleaseNotesModal()">✕</button>
@@ -4765,6 +4841,8 @@
   <script src="/static/js/create_agent.js"></script>
   <script src="/static/js/fleet_navigator.js"></script>
   <script src="/static/js/observability.js"></script>
+  <script src="/static/js/remote_chat.js"></script>
+  <script src="/static/js/wiki.js"></script>
   <script src="/static/js/app.js"></script>
 
 </body>

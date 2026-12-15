@@ -78,9 +78,169 @@ async function fetchEmails() {
     renderEmailHealthBar();
     renderNoisySenders();
     renderEmailList();
+    await fetchEmailBackfillStatus();
     await fetchEmailProposals();
   } catch (e) {
     console.error('Error fetching emails:', e);
+  }
+}
+
+async function fetchEmailBackfillStatus() {
+  try {
+    const res = await fetch('/api/emails/backfill/status');
+    if (!res.ok) return;
+    const data = await res.json();
+    renderGmailBackfillCard(data);
+  } catch (err) {
+    console.error('Error fetching Gmail backfill status:', err);
+  }
+}
+
+function renderGmailBackfillCard(bf) {
+  const badge = document.getElementById('gmailBackfillStatusBadge');
+  const body = document.getElementById('gmailBackfillBody');
+  if (!body || !bf) return;
+
+  const st = String(bf.status || 'idle');
+  const statusMap = {
+    completed: { txt: '✅ Completed (All 3 Months)', col: '#34d399', bg: 'rgba(16,185,129,0.16)' },
+    running: { txt: '🔄 Running (Auto-Paced)', col: '#38bdf8', bg: 'rgba(56,189,248,0.16)' },
+    paused_quota: { txt: '⏳ Paused — Daily Quota Cap (Auto-Resumes)', col: '#fbbf24', bg: 'rgba(251,191,36,0.16)' },
+    paused_auth: { txt: '🔐 OAuth Re-Auth Needed', col: '#fb7185', bg: 'rgba(244,63,94,0.16)' },
+    paused_error: { txt: '⚠️ Paused on Error (Auto-Retries)', col: '#f87171', bg: 'rgba(239,68,68,0.16)' },
+    paused_user: { txt: '⏸️ Paused by User', col: '#94a3b8', bg: 'rgba(148,163,184,0.16)' },
+    idle: { txt: 'Ready (Dec • Nov • Oct)', col: '#38bdf8', bg: 'rgba(56,189,248,0.14)' }
+  };
+  const meta = statusMap[st] || statusMap.idle;
+  if (badge) {
+    badge.innerText = meta.txt;
+    badge.style.color = meta.col;
+    badge.style.background = meta.bg;
+  }
+
+  const budgetInput = document.getElementById('gmailBackfillDailyBudget');
+  if (budgetInput && bf.daily_api_budget) {
+    budgetInput.value = Number(bf.daily_api_budget);
+  }
+
+  const months = Array.isArray(bf.months) ? bf.months : [];
+  const perMonth = bf.per_month_stats || {};
+  const monthPills = months.map(mk => {
+    const ms = perMonth[mk] || {};
+    const mSt = String(ms.status || 'pending');
+    const col = mSt === 'completed' ? '#34d399' : (mSt === 'running' ? '#38bdf8' : '#94a3b8');
+    return `
+      <div style="padding: 6px 10px; border-radius: 7px; background: rgba(255,255,255,0.03); border: 1px solid ${col}44; font-size: 11px;">
+        <strong style="color: ${col};">${escapeHtml(mk)}</strong>
+        <span style="color: #94a3b8;"> • ${escapeHtml(mSt)}</span>
+        <div style="color: #cbd5e1; margin-top: 2px;">
+          Processed: <strong>${Number(ms.processed || 0)}</strong> • Moved: <strong>${Number(ms.moved || 0)}</strong> • Drafts: <strong>${Number(ms.drafted || 0)}</strong>${ms.errors ? ` • <span style="color:#f87171;">Errors: ${Number(ms.errors)}</span>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const apiToday = Number(bf.api_calls_today || 0);
+  const apiBudget = Number(bf.daily_api_budget || 400);
+  const pct = Math.min(100, Math.round((apiToday / Math.max(1, apiBudget)) * 100));
+  const authAlert = (st === 'paused_auth' || !bf.connected_to_live_gmail) ? `
+    <div style="margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.38); color: #fecdd3; font-size: 11.5px;">
+      <strong>🔐 Gmail OAuth Re-Authorization Required:</strong> ${escapeHtml(bf.last_auth_error || bf.last_error || 'Token expired or disconnected.')}<br>
+      Run <code>C:\\Python314\\python.exe setup_gmail.py</code> once in your workspace, then click <strong>🔐 Check OAuth</strong> or <strong>▶ Run / Resume Batch</strong> (FleetDaemon will also auto-continue across days).
+    </div>
+  ` : '';
+  const nextRunNote = bf.next_scheduled_run_at
+    ? `<div style="margin-top: 6px; font-size: 11px; color: #94a3b8;">⏱️ Next automatic multi-day daemon continuation: <strong>${escapeHtml(bf.next_scheduled_run_at)}</strong></div>`
+    : '';
+  const recentErrs = Array.isArray(bf.recent_errors) ? bf.recent_errors : [];
+  const errNote = recentErrs.length > 0
+    ? `<div style="margin-top: 6px; font-size: 11px; color: #fca5a5;">⚠️ Last error (${escapeHtml(recentErrs[recentErrs.length - 1].category || '')}): ${escapeHtml(recentErrs[recentErrs.length - 1].detail || '')}</div>`
+    : '';
+
+  body.innerHTML = `
+    <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; font-size: 11.5px;">
+      <span>📊 Today's Google API Quota: <strong>${apiToday} / ${apiBudget}</strong> calls (${pct}%)</span>
+      <span>• Total Processed: <strong>${Number(bf.total_processed || 0)}</strong></span>
+      <span>• Moved to Labels: <strong>${Number(bf.total_moved || 0)}</strong></span>
+      <span>• Reply Drafts: <strong>${Number(bf.total_drafted || 0)}</strong></span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
+      ${monthPills}
+    </div>
+    ${authAlert}
+    ${nextRunNote}
+    ${errNote}
+  `;
+}
+
+async function runGmailBackfillBatch(reset = false) {
+  const btn = document.getElementById('btnGmailBackfillRun');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = '⏳ Processing Batch...';
+  }
+  const budget = Number(document.getElementById('gmailBackfillDailyBudget')?.value || 400);
+  try {
+    const res = await fetch('/api/emails/backfill/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        months_back: 2,
+        batch_size: 50,
+        daily_api_budget: budget,
+        move_to_folders: true,
+        auto_draft_respond: true,
+        reset: Boolean(reset)
+      })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      renderGmailBackfillCard(data);
+      const bs = data.batch_summary || {};
+      _emailNotify(
+        `Backfill [${data.status}]: processed ${bs.batch_processed || 0}, moved ${bs.batch_moved || 0}, drafted ${bs.batch_drafted || 0}`,
+        data.status === 'paused_auth' ? 'info' : 'success'
+      );
+      await fetchEmails();
+    } else {
+      _emailNotify(`Backfill error: ${data.error || res.statusText}`, 'error');
+    }
+  } catch (err) {
+    console.error('Backfill batch error:', err);
+    _emailNotify('Backfill batch failed to reach server', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerText = '▶ Run / Resume Batch';
+    }
+  }
+}
+
+async function pauseGmailBackfill() {
+  try {
+    const res = await fetch('/api/emails/backfill/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const data = await res.json();
+    if (res.ok) {
+      renderGmailBackfillCard(data);
+      _emailNotify('Gmail backfill paused (cursor saved)', 'info');
+    }
+  } catch (err) {
+    console.error('Pause backfill failed:', err);
+  }
+}
+
+async function reconnectGmailFromUI() {
+  try {
+    const res = await fetch('/api/emails/reconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const data = await res.json();
+    if (data.connected_to_live_gmail) {
+      _emailNotify('🟢 Live Gmail OAuth connected!', 'success');
+    } else {
+      _emailNotify(`🔐 Gmail needs OAuth login: run setup_gmail.py (${data.auth_status || 'reauth_required'})`, 'error');
+    }
+    await fetchEmails();
+  } catch (err) {
+    console.error('Reconnect Gmail error:', err);
   }
 }
 
@@ -452,6 +612,43 @@ async function saveDraftToGmail(encodedId) {
   }
 }
 
+async function acknowledgeEmail(encodedId) {
+  const id = decodeURIComponent(encodedId || '');
+  const email = globalEmails.find(x => x.id === id);
+  if (!email) return;
+
+  // Optimistic instant acknowledgment & clear out of active unread feed
+  const prevStatus = email.followup_status || 'none';
+  email.followup_status = 'done';
+  expandedEmailBodies.delete(id);
+  openDraftComposers.delete(id);
+  renderEmailList();
+
+  try {
+    const res = await fetch('/api/emails/followup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, followup_status: 'done', snooze_hours: 0 })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      email.followup_status = prevStatus;
+      renderEmailList();
+      _emailNotify(`Failed to mark read: ${data.error || res.statusText}`, 'error');
+      return;
+    }
+    const gmailTag = data.marked_read_in_gmail ? ' & marked Read in Gmail' : '';
+    _emailNotify(`👍 OK — cleared "${(email.subject || '').slice(0, 40)}"${gmailTag}`, 'success');
+    await fetchEmails();
+    if (typeof fetchBriefing === 'function') fetchBriefing(true);
+  } catch (err) {
+    email.followup_status = prevStatus;
+    renderEmailList();
+    console.error('Acknowledge email failed:', err);
+    _emailNotify('Failed to mark email as read', 'error');
+  }
+}
+
 async function setEmailFollowup(encodedId, statusVal, snoozeHours = 0) {
   const id = decodeURIComponent(encodedId || '');
   try {
@@ -791,11 +988,22 @@ function renderEmailList() {
   ].filter(Boolean);
   if (containers.length === 0) return;
 
+  // Update OK'd filter pill counts in both Dashboard and Email Intelligence panel
+  const okdCount = globalEmails.filter(e => e.followup_status === 'done').length;
+  ['btnFilterAcknowledgedDash', 'btnFilterAcknowledgedAgent'].forEach(bid => {
+    const bEl = document.getElementById(bid);
+    if (bEl) bEl.innerText = `👍 OK'd (${okdCount})`;
+  });
+
   let filtered = globalEmails.filter(e => {
-    if (activeFilter === 'DRAFTS') {
-      if (!e.draft_body) return false;
-    } else if (activeFilter !== 'ALL' && e.category_name !== activeFilter) {
-      return false;
+    if (activeFilter === 'OKD') {
+      if (e.followup_status !== 'done') return false;
+    } else if (activeFilter === 'DRAFTS') {
+      if (!e.draft_body || e.followup_status === 'done') return false;
+    } else {
+      // Hide already-OK'd emails from active unread folders so clicking OK clears them cleanly
+      if (e.followup_status === 'done') return false;
+      if (activeFilter !== 'ALL' && e.category_name !== activeFilter) return false;
     }
     if (emailSearchQuery) {
       const hay = `${e.subject || ''} ${e.from || ''} ${e.snippet || ''} ${e.moved_to_label || ''}`.toLowerCase();
@@ -945,6 +1153,11 @@ function renderEmailList() {
 
         <!-- Action Buttons Toolbar -->
         <div class="email-actions" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          ${e.followup_status !== 'done' ? `
+            <button title="Mark as read / OK and clear from active feed (also marks Read in Gmail)" class="email-act-btn" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border-color: rgba(16, 185, 129, 0.5); font-weight: 700;" onclick="acknowledgeEmail('${encId}')">👍 OK / Mark Read</button>
+          ` : `
+            <button title="Move back to active feed" class="email-act-btn" style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.4);" onclick="setEmailFollowup('${encId}', 'needs_reply', 0)">↩️ Reopen</button>
+          `}
           ${meetingLink ? `<a href="${encodeURI(meetingLink)}" target="_blank" rel="noopener noreferrer" class="email-act-btn" style="background: rgba(168,85,247,0.2); color: #d8b4fe; border-color: rgba(168,85,247,0.45);" title="Join meeting link">🎥 Join Meeting</a>` : ''}
           <button title="Create a smart AFCC priority task with extracted deadline" class="email-act-btn email-act-btn-task" onclick="createTaskFromEmail('${encId}')">
             ➕ Add to Tasks
@@ -970,11 +1183,8 @@ function renderEmailList() {
           </span>
 
           ${e.followup_status !== 'done' ? `
-            <button title="Mark email follow-up as done" class="email-act-btn" style="color: #34d399; border-color: rgba(16,185,129,0.35);" onclick="setEmailFollowup('${encId}', 'done', 0)">✅ Done</button>
             <button title="Snooze this email for 4 hours" class="email-act-btn" style="color: #d8b4fe; border-color: rgba(168,85,247,0.35);" onclick="setEmailFollowup('${encId}', 'snoozed', 4)">⏰ 4h</button>
-          ` : `
-            <button title="Reopen follow-up" class="email-act-btn" onclick="setEmailFollowup('${encId}', 'needs_reply', 0)">↩️ Reopen</button>
-          `}
+          ` : ''}
 
           ${unsubActionHtml}
           <a href="https://mail.google.com/mail/u/0/#search/${encodeURIComponent(e.subject || e.id)}" target="_blank" rel="noopener noreferrer" class="email-act-btn" title="Open search in Gmail">
@@ -1073,6 +1283,7 @@ window.saveDraftToGmail = saveDraftToGmail;
 window.moveEmailToFolder = moveEmailToFolder;
 window.moveAllEmailsToGmailLabels = moveAllEmailsToGmailLabels;
 window.draftAllRespondEmails = draftAllRespondEmails;
+window.acknowledgeEmail = acknowledgeEmail;
 window.setEmailFollowup = setEmailFollowup;
 window.toggleEmailRulesDrawer = toggleEmailRulesDrawer;
 window.fetchEmailRules = fetchEmailRules;
@@ -1082,5 +1293,9 @@ window.bulkCleanSender = bulkCleanSender;
 window.saveEmailPreference = saveEmailPreference;
 window.renderEmailList = renderEmailList;
 window.unsubscribeEmail = unsubscribeEmail;
+window.fetchEmailBackfillStatus = fetchEmailBackfillStatus;
+window.runGmailBackfillBatch = runGmailBackfillBatch;
+window.pauseGmailBackfill = pauseGmailBackfill;
+window.reconnectGmailFromUI = reconnectGmailFromUI;
 window.syncEmails = syncEmails;
 window.syncEmailsNow = () => syncEmails(true);

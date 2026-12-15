@@ -123,15 +123,42 @@ class DeterministicEventBus:
                 event.target, event.sender, event.action,
                 extra={"agent": event.sender, "action": event.action}
             )
+            try:
+                from fleet.core.observability_brain import observability_brain
+                observability_brain.record_fleet_event(
+                    feature_id="fleet_reliability",
+                    agent_id=str(event.target or event.sender),
+                    event_type="warning",
+                    severity="WARNING",
+                    title=f"Unknown EventBus target '{event.target}'",
+                    message=error_msg,
+                    details={"sender": event.sender, "action": event.action},
+                )
+            except Exception:
+                pass
             return {"status": "error", "message": error_msg}
 
+        import time as _time
+        t0 = _time.perf_counter()
         try:
             result = handler(event)
+            elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
             self.db.log_activity(
                 event.sender,
                 f"a2a_{event.action.lower()}",
                 f"Routed to {event.target} (ID: {event.correlation_id})"
             )
+            try:
+                from fleet.core.observability_brain import observability_brain
+                observability_brain.record_agent_execution_outcome(
+                    agent_id=target_key,
+                    action=event.action,
+                    duration_ms=elapsed_ms,
+                    success=True,
+                    db=None,
+                )
+            except Exception:
+                pass
             # Conscious Meta-Critique Loop (Non-blocking self-evaluation)
             try:
                 from fleet.core.mind import fleet_mind
@@ -151,6 +178,7 @@ class DeterministicEventBus:
                 "data": result
             }
         except Exception as e:
+            elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
             err = f"Execution error in {event.target}.{event.action}: {str(e)}"
             self.db.log_activity(event.sender, "event_bus_exception", err)
             logger.error(
@@ -159,6 +187,18 @@ class DeterministicEventBus:
                 exc_info=True,
                 extra={"agent": event.sender, "action": event.action}
             )
+            try:
+                from fleet.core.observability_brain import observability_brain
+                observability_brain.record_agent_execution_outcome(
+                    agent_id=target_key,
+                    action=event.action,
+                    duration_ms=elapsed_ms,
+                    success=False,
+                    error_message=err,
+                    db=None,
+                )
+            except Exception:
+                pass
             return {"status": "error", "message": err}
 
     def dispatch_parallel(self, events: List[FleetEvent], max_workers: int = 4) -> List[Dict[str, Any]]:
@@ -320,6 +360,25 @@ class DeterministicEventBus:
 
         elif action == "GET_ANALYTICS":
             return gmail_manager.db.get_email_intelligence_analytics()
+
+        elif action == "BACKFILL_STATUS":
+            return gmail_manager.get_backfill_state()
+
+        elif action == "BACKFILL_START":
+            return gmail_manager.run_backfill_batch(
+                months_back=int(p.get("months_back", 2)),
+                batch_size=int(p.get("batch_size", 50)),
+                daily_api_budget=int(p.get("daily_api_budget", 400)),
+                move_to_folders=bool(p.get("move_to_folders", True)),
+                auto_draft_respond=bool(p.get("auto_draft_respond", True)),
+                reset=bool(p.get("reset", False)),
+            )
+
+        elif action == "BACKFILL_PAUSE":
+            return gmail_manager.pause_backfill()
+
+        elif action == "RECONNECT":
+            return gmail_manager.reconnect_gmail()
 
         elif action == "UNSUBSCRIBE":
             return gmail_manager.unsubscribe_from_email(

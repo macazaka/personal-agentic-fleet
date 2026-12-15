@@ -1,52 +1,237 @@
 <div class="agent-panel" id="panel-remote_chat">
-    <div class="card" style="margin-bottom: 18px; border-left: 4px solid #38bdf8;">
-        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-            <div>
-                <h2 style="margin: 0; font-size: 1.2rem;">📱 Telegram &amp; WhatsApp Remote Bot Bridge</h2>
-                <p style="margin: 4px 0 0 0; font-size: 0.84rem; color: var(--text-muted);">
-                    Bidirectional mobile command router for Telegram Bot API &amp; WhatsApp Cloud Bridge ($0.00 Zero-Token Tier-0 Dispatch).
-                </p>
-            </div>
-            <div style="display: flex; gap: 8px;">
-                <button class="btn btn-sm" title="Refresh Mobile Bot Status" onclick="if(window.loadRemoteChatPanel) loadRemoteChatPanel()">🔄 Refresh</button>
-                <button class="btn btn-sm btn-primary" title="Simulate Mobile /status Command" onclick="if(window.simulateRemoteChatCmd) simulateRemoteChatCmd('/status')">▶ Test /status</button>
-            </div>
+  <!-- Header & Global Controls -->
+  <div class="card" style="margin-bottom: 16px; border-left: 4px solid #38bdf8; background: linear-gradient(135deg, rgba(15,23,42,0.95), rgba(14,42,68,0.75));">
+    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <h2 style="margin: 0; font-size: 1.2rem; color: #f8fafc;">📱 Telegram &amp; WhatsApp Unified Messaging Hub</h2>
+          <span id="rcUnreadTotalBadge" class="badge" style="background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); font-size: 10.5px;">0 Unread</span>
+          <span class="badge" style="background: rgba(16,185,129,0.14); color: #34d399; border: 1px solid rgba(16,185,129,0.35); font-size: 10.5px;">🔒 DPAPI Encrypted • $0.00</span>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 14px;">
-            <div style="padding: 12px; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid var(--border);">
-                <div style="font-size: 0.75rem; color: var(--text-muted);">✈️ TELEGRAM BOT BRIDGE</div>
-                <div style="font-size: 1.05rem; font-weight: 700; color: #38bdf8; margin-top: 4px;">Active (@PersonalFleetBot)</div>
-                <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 4px;">Allowlist &amp; HMAC-SHA256 Guarded</div>
-            </div>
-            <div style="padding: 12px; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid var(--border);">
-                <div style="font-size: 0.75rem; color: var(--text-muted);">💬 WHATSAPP CLOUD BRIDGE</div>
-                <div style="font-size: 1.05rem; font-weight: 700; color: #10b981; margin-top: 4px;">Active (Webhook Ready)</div>
-                <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 4px;">Offline Spooling Enabled</div>
-            </div>
-            <div style="padding: 12px; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid var(--border);">
-                <div style="font-size: 0.75rem; color: var(--text-muted);">⚡ MOBILE COMMANDS</div>
-                <div style="font-size: 0.8rem; color: var(--text-main); margin-top: 4px;">
-                    <code>/status</code> • <code>/briefing</code> • <code>/tasks</code> • <code>/add</code> • <code>/water</code> • <code>/ram</code> • <code>/prs</code>
-                </div>
-            </div>
-        </div>
+        <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: var(--text-muted);">
+          Read, reply, convert messages to AFCC Tasks, and push Daily Briefings across Personal Telegram (MTProto), Telegram Bot API, WhatsApp Web QR Bridge, and Meta WhatsApp Cloud API.
+        </p>
+      </div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-sm btn-primary" id="btnRcSyncAll" onclick="window.RemoteChatUI.syncAll()" title="Sync all connected Telegram &amp; WhatsApp channels">🔄 Sync All</button>
+        <button type="button" class="btn btn-sm" onclick="window.RemoteChatUI.toggleSetupDrawer()" style="border-color: rgba(168,85,247,0.45); color: #d8b4fe;" title="Configure Telegram &amp; WhatsApp connections">⚙️ Connect Accounts</button>
+        <button type="button" class="btn btn-sm" onclick="window.RemoteChatUI.load()" title="Refresh panel status">↻ Refresh</button>
+      </div>
     </div>
 
-    <div class="card" style="margin-bottom: 18px;">
-        <div class="card-header">
-            <h3 style="margin: 0; font-size: 1rem;">🧪 Interactive Mobile Bot Command Simulator</h3>
+    <div id="rcStatusBanner" style="margin-top: 10px; padding: 7px 11px; border-radius: 7px; background: rgba(2,6,23,0.45); border: 1px solid rgba(148,163,184,0.18); font-size: 11.5px; color: #7dd3fc;">
+      Loading Telegram &amp; WhatsApp connection status...
+    </div>
+
+    <!-- 4-Bridge Live Status Strip -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 10px; margin-top: 12px;">
+      <!-- 1. Telegram Personal (MTProto) -->
+      <div style="padding: 11px 12px; border-radius: 10px; background: rgba(15,23,42,0.65); border: 1px solid rgba(56,189,248,0.28);">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 10.5px; font-weight: 700; color: #7dd3fc;">✈️ TELEGRAM PERSONAL</span>
+          <span id="rcBadgeTgPersonal" class="badge" style="font-size: 9.5px; background: rgba(148,163,184,0.15); color: #cbd5e1;">Checking...</span>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
-            <select id="remoteChatChannelSelect" title="Select mobile channel" style="padding: 8px 10px; border-radius: 8px; background: rgba(15,23,42,0.8); color: var(--text-main); border: 1px solid var(--border);">
-                <option value="telegram">✈️ Telegram</option>
-                <option value="whatsapp">💬 WhatsApp</option>
+        <div id="rcMetaTgPersonal" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; min-height: 28px;">All personal DMs, groups &amp; channels (Telethon MTProto)</div>
+        <div style="display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap;">
+          <button type="button" class="btn" style="font-size: 10px; padding: 3px 8px;" onclick="window.RemoteChatUI.openSetupTab('tg_personal')" title="🔑 Link / OTP">🔑 Link / OTP</button>
+          <button type="button" class="btn" style="font-size: 10px; padding: 3px 8px; color: #fda4af; border-color: rgba(244,63,94,0.35);" onclick="window.RemoteChatUI.logoutTgPersonal()" title="Logout">Logout</button>
+        </div>
+      </div>
+
+      <!-- 2. Telegram Bot API -->
+      <div style="padding: 11px 12px; border-radius: 10px; background: rgba(15,23,42,0.65); border: 1px solid rgba(56,189,248,0.22);">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 10.5px; font-weight: 700; color: #38bdf8;">🤖 TELEGRAM BOT API</span>
+          <span id="rcBadgeTgBot" class="badge" style="font-size: 9.5px; background: rgba(148,163,184,0.15); color: #cbd5e1;">Checking...</span>
+        </div>
+        <div id="rcMetaTgBot" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; min-height: 28px;">Official @BotFather bot + zero-token /commands</div>
+        <div style="display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap;">
+          <button type="button" class="btn" style="font-size: 10px; padding: 3px 8px;" onclick="window.RemoteChatUI.openSetupTab('tg_bot')" title="⚙️ Configure Bot">⚙️ Configure Bot</button>
+        </div>
+      </div>
+
+      <!-- 3. WhatsApp Web QR Bridge (Personal) -->
+      <div style="padding: 11px 12px; border-radius: 10px; background: rgba(15,23,42,0.65); border: 1px solid rgba(16,185,129,0.28);">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 10.5px; font-weight: 700; color: #34d399;">💬 WHATSAPP QR BRIDGE</span>
+          <span id="rcBadgeWaWeb" class="badge" style="font-size: 9.5px; background: rgba(148,163,184,0.15); color: #cbd5e1;">Checking...</span>
+        </div>
+        <div id="rcMetaWaWeb" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; min-height: 28px;">Scan QR from WhatsApp → Linked Devices (Local Node sidecar)</div>
+        <div style="display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap;">
+          <button type="button" class="btn" style="font-size: 10px; padding: 3px 8px; border-color: rgba(16,185,129,0.45); color: #34d399;" onclick="window.RemoteChatUI.startWaBridge()" title="📱 Start &amp; QR">📱 Start &amp; QR</button>
+          <button type="button" class="btn" style="font-size: 10px; padding: 3px 8px;" onclick="window.RemoteChatUI.stopWaBridge()" title="⏹ Stop">⏹ Stop</button>
+        </div>
+      </div>
+
+      <!-- 4. Official WhatsApp Cloud API -->
+      <div style="padding: 11px 12px; border-radius: 10px; background: rgba(15,23,42,0.65); border: 1px solid rgba(16,185,129,0.22);">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 10.5px; font-weight: 700; color: #6ee7b7;">☁️ WHATSAPP CLOUD API</span>
+          <span id="rcBadgeWaCloud" class="badge" style="font-size: 9.5px; background: rgba(148,163,184,0.15); color: #cbd5e1;">Checking...</span>
+        </div>
+        <div id="rcMetaWaCloud" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; min-height: 28px;">Official Meta Graph API v20.0 + Webhook &amp; wa.me fallback</div>
+        <div style="display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap;">
+          <button type="button" class="btn" style="font-size: 10px; padding: 3px 8px;" onclick="window.RemoteChatUI.openSetupTab('wa_cloud')" title="⚙️ Cloud Setup">⚙️ Cloud Setup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Collapsible Setup & Connections Drawer -->
+  <div id="rcSetupDrawer" class="card" style="display: none; margin-bottom: 16px; border: 1px solid rgba(168,85,247,0.38);">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+      <div style="display: flex; gap: 6px; flex-wrap: wrap;" id="rcSetupTabBar">
+        <button type="button" class="btn btn-primary" data-rc-tab="tg_personal" onclick="window.RemoteChatUI.openSetupTab('tg_personal')" style="font-size: 11px; padding: 4px 10px;" title="✈️ Telegram Personal (OTP)">✈️ Telegram Personal (OTP)</button>
+        <button type="button" class="btn" data-rc-tab="tg_bot" onclick="window.RemoteChatUI.openSetupTab('tg_bot')" style="font-size: 11px; padding: 4px 10px;" title="🤖 Telegram Bot (@BotFather)">🤖 Telegram Bot (@BotFather)</button>
+        <button type="button" class="btn" data-rc-tab="wa_web" onclick="window.RemoteChatUI.openSetupTab('wa_web')" style="font-size: 11px; padding: 4px 10px;" title="💬 WhatsApp Web QR">💬 WhatsApp Web QR</button>
+        <button type="button" class="btn" data-rc-tab="wa_cloud" onclick="window.RemoteChatUI.openSetupTab('wa_cloud')" style="font-size: 11px; padding: 4px 10px;" title="☁️ WhatsApp Cloud API">☁️ WhatsApp Cloud API</button>
+        <button type="button" class="btn" data-rc-tab="simulator" onclick="window.RemoteChatUI.openSetupTab('simulator')" style="font-size: 11px; padding: 4px 10px;" title="🧪 Command Simulator">🧪 Command Simulator</button>
+      </div>
+      <button type="button" class="btn" onclick="window.RemoteChatUI.toggleSetupDrawer(false)" style="font-size: 11px; padding: 3px 9px;" title="✕ Hide Setup">✕ Hide Setup</button>
+    </div>
+
+    <!-- Tab 1: Telegram Personal Account (MTProto OTP) -->
+    <div id="rcTab_tg_personal" class="rc-setup-tab">
+      <div style="font-size: 11.5px; color: #cbd5e1; margin-bottom: 10px; line-height: 1.5;">
+        <strong>Read &amp; reply to ALL your personal Telegram chats &amp; groups:</strong>
+        1) Visit <a href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer" style="color: #38bdf8;">my.telegram.org/apps</a> → create an app to get your <code>api_id</code> and <code>api_hash</code>.
+        2) Enter them with your phone number (e.g. <code>+919876543210</code>) and click <strong>Send OTP Code</strong>.
+        3) Enter the code Telegram sends to your app (and 2FA password if enabled). All credentials are encrypted locally via Windows DPAPI.
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 10px;">
+        <input id="rcTgApiId" type="text" placeholder="Telegram api_id (numeric)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <input id="rcTgApiHash" type="password" placeholder="Telegram api_hash" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <input id="rcTgPhone" type="text" placeholder="Phone with country code (+91...)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <button type="button" class="btn btn-primary" onclick="window.RemoteChatUI.requestTgOtp()" style="font-size: 11.5px; padding: 7px 12px;" title="📩 1. Send OTP Code">📩 1. Send OTP Code</button>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px;">
+        <input id="rcTgOtpCode" type="text" placeholder="OTP code from Telegram app" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #fde047; border: 1px solid rgba(251,191,36,0.35); font-size: 12px;">
+        <input id="rcTg2faPassword" type="password" placeholder="2FA Cloud Password (only if enabled)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <button type="button" class="btn" onclick="window.RemoteChatUI.verifyTgOtp()" style="font-size: 11.5px; padding: 7px 12px; border-color: rgba(16,185,129,0.5); color: #34d399; font-weight: 700;" title="✅ 2. Verify &amp; Link Account">✅ 2. Verify &amp; Link Account</button>
+      </div>
+    </div>
+
+    <!-- Tab 2: Telegram Bot API (@BotFather) -->
+    <div id="rcTab_tg_bot" class="rc-setup-tab" style="display: none;">
+      <div style="font-size: 11.5px; color: #cbd5e1; margin-bottom: 10px; line-height: 1.5;">
+        <strong>Official Telegram Bot API:</strong> Message <code>@BotFather</code> on Telegram → run <code>/newbot</code> → paste the HTTP API Token below. Send <code>/status</code> or <code>/briefing</code> to your bot from your phone and AFCC auto-replies at $0.00!
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; align-items: center;">
+        <input id="rcTgBotToken" type="password" placeholder="Bot Token (from @BotFather)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <input id="rcTgDefaultChatId" type="text" placeholder="Default Chat ID (auto-detected on first msg)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #e2e8f0; cursor: pointer;">
+          <input id="rcTgAutoReply" type="checkbox" checked> Auto-reply to <code>/commands</code>
+        </label>
+        <button type="button" class="btn btn-primary" onclick="window.RemoteChatUI.saveTgBotConfig()" style="font-size: 11.5px; padding: 7px 12px;" title="💾 Save &amp; Validate Bot">💾 Save &amp; Validate Bot</button>
+      </div>
+    </div>
+
+    <!-- Tab 3: WhatsApp Web QR Bridge (Personal WhatsApp) -->
+    <div id="rcTab_wa_web" class="rc-setup-tab" style="display: none;">
+      <div style="display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start;">
+        <div style="flex: 1; min-width: 240px;">
+          <div style="font-size: 12px; font-weight: 700; color: #34d399; margin-bottom: 6px;">📱 Link Your Personal WhatsApp via Localhost QR Bridge</div>
+          <div style="font-size: 11.5px; color: #cbd5e1; line-height: 1.55; margin-bottom: 10px;">
+            1) Click <strong>Start Bridge &amp; Show QR</strong>.<br>
+            2) On your phone, open <strong>WhatsApp → Settings → Linked Devices → Link a Device</strong>.<br>
+            3) Scan the QR code shown on the right. The bridge runs 100% locally on <code>127.0.0.1:7894</code> authenticated with a per-session secret token.
+          </div>
+          <div style="display: flex; gap: 7px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" onclick="window.RemoteChatUI.startWaBridge()" style="background: linear-gradient(135deg, #10b981, #06b6d4); border: none; font-weight: 700; font-size: 11.5px; padding: 6px 12px;" title="🚀 Start Bridge &amp; Show QR">🚀 Start Bridge &amp; Show QR</button>
+            <button type="button" class="btn" onclick="window.RemoteChatUI.stopWaBridge()" style="font-size: 11.5px; padding: 6px 11px;" title="⏹ Stop Bridge">⏹ Stop Bridge</button>
+            <button type="button" class="btn" onclick="window.RemoteChatUI.logoutWaBridge()" style="font-size: 11.5px; padding: 6px 11px; color: #fda4af; border-color: rgba(244,63,94,0.35);" title="🔓 Unlink Phone">🔓 Unlink Phone</button>
+          </div>
+        </div>
+        <div id="rcWaQrBox" style="width: 240px; min-height: 220px; padding: 12px; border-radius: 10px; background: rgba(2,6,23,0.75); border: 1px solid rgba(16,185,129,0.35); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 11px; color: var(--text-muted);">
+          Click "Start Bridge &amp; Show QR" to generate a scannable WhatsApp QR code here.
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4: Official Meta WhatsApp Cloud API -->
+    <div id="rcTab_wa_cloud" class="rc-setup-tab" style="display: none;">
+      <div style="font-size: 11.5px; color: #cbd5e1; margin-bottom: 10px; line-height: 1.5;">
+        <strong>Official Meta WhatsApp Cloud API:</strong> From <a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer" style="color: #34d399;">Meta for Developers</a> → WhatsApp → API Setup, paste your Access Token &amp; Phone Number ID. Incoming Webhook endpoint: <code>/api/remote_chat/whatsapp/webhook</code>.
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
+        <input id="rcWaCloudToken" type="password" placeholder="Meta Cloud API Access Token" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <input id="rcWaPhoneNumberId" type="text" placeholder="Phone Number ID" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <input id="rcWaDefaultRecipient" type="text" placeholder="Default Recipient Phone (e.g. 9198...)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <input id="rcWaVerifyToken" type="text" placeholder="Webhook Verify Token (afcc_wa_verify)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <input id="rcWaAppSecret" type="password" placeholder="App Secret (optional HMAC verify)" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.8); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <button type="button" class="btn btn-primary" onclick="window.RemoteChatUI.saveWaCloudConfig()" style="font-size: 11.5px; padding: 7px 12px;" title="💾 Save &amp; Validate Cloud API">💾 Save &amp; Validate Cloud API</button>
+      </div>
+    </div>
+
+    <!-- Tab 5: Zero-Token Command Simulator -->
+    <div id="rcTab_simulator" class="rc-setup-tab" style="display: none;">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <select id="remoteChatChannelSelect" title="Select mobile channel" style="padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.85); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+          <option value="telegram">✈️ Telegram</option>
+          <option value="whatsapp">💬 WhatsApp</option>
+        </select>
+        <input id="remoteChatInput" type="text" placeholder="Test mobile command: /status, /briefing, /tasks, /add Buy milk, /water..." value="/briefing" style="flex: 1; min-width: 220px; padding: 7px 10px; border-radius: 7px; background: rgba(2,6,23,0.85); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 12px;">
+        <button type="button" class="btn btn-primary" onclick="window.sendSimulatedRemoteChat()" style="font-size: 11.5px; padding: 7px 12px;" title="📲 Run Command">📲 Run Command</button>
+      </div>
+      <div id="remoteChatHistoryContainer" style="margin-top: 10px; font-size: 11.5px; color: var(--text-muted);">
+        Ready to test zero-token mobile bot commands.
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Unified Split-Pane Messaging Inbox -->
+  <div class="card" style="padding: 0; overflow: hidden; border: 1px solid rgba(56,189,248,0.28);">
+    <div style="display: grid; grid-template-columns: minmax(250px, 320px) 1fr; min-height: 490px;">
+      <!-- Left Pane: Conversations List -->
+      <div style="border-right: 1px solid rgba(148,163,184,0.16); background: rgba(15,23,42,0.58); display: flex; flex-direction: column;">
+        <div style="padding: 10px; border-bottom: 1px solid rgba(148,163,184,0.14);">
+          <div style="display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap;" id="rcChannelFilterBar">
+            <button type="button" class="btn btn-primary" data-rc-chan="all" onclick="window.RemoteChatUI.filterChannel('all')" style="font-size: 10.5px; padding: 3px 8px;" title="All">All</button>
+            <button type="button" class="btn" data-rc-chan="telegram" onclick="window.RemoteChatUI.filterChannel('telegram')" style="font-size: 10.5px; padding: 3px 8px; color: #38bdf8;" title="✈️ Telegram">✈️ Telegram</button>
+            <button type="button" class="btn" data-rc-chan="whatsapp" onclick="window.RemoteChatUI.filterChannel('whatsapp')" style="font-size: 10.5px; padding: 3px 8px; color: #34d399;" title="💬 WhatsApp">💬 WhatsApp</button>
+            <button type="button" class="btn" onclick="window.RemoteChatUI.toggleNewMsgBox()" style="font-size: 10.5px; padding: 3px 8px; margin-left: auto; border-color: rgba(56,189,248,0.4); color: #7dd3fc;" title="✏️ New">✏️ New</button>
+          </div>
+          <input id="rcChatSearchInput" type="text" placeholder="🔍 Filter chats by name or message..." oninput="window.RemoteChatUI.renderChatList()" style="width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 7px; background: rgba(2,6,23,0.75); color: #f8fafc; border: 1px solid rgba(148,163,184,0.22); font-size: 11.5px;">
+
+          <!-- Inline New Message Composer -->
+          <div id="rcNewMsgBox" style="display: none; margin-top: 8px; padding: 9px; border-radius: 8px; background: rgba(2,6,23,0.82); border: 1px solid rgba(56,189,248,0.35);">
+            <div style="font-size: 10.5px; font-weight: 700; color: #7dd3fc; margin-bottom: 5px;">✏️ Start New Message</div>
+            <select id="rcNewMsgChannel" style="width: 100%; margin-bottom: 5px; padding: 5px 7px; border-radius: 6px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.28); font-size: 11px;">
+              <option value="telegram|auto">✈️ Telegram (Auto: Personal → Bot)</option>
+              <option value="telegram|telegram_personal">✈️ Telegram Personal (MTProto)</option>
+              <option value="telegram|telegram_bot">🤖 Telegram Bot API</option>
+              <option value="whatsapp|auto">💬 WhatsApp (Auto: QR Bridge → Cloud)</option>
+              <option value="whatsapp|whatsapp_web">💬 WhatsApp Web QR Bridge</option>
+              <option value="whatsapp|whatsapp_cloud">☁️ WhatsApp Cloud API</option>
             </select>
-            <input id="remoteChatInput" type="text" placeholder="Type a mobile bot command (e.g. /briefing, /add Review PRs, /water)..." value="/briefing" style="flex: 1; min-width: 240px; padding: 8px 12px; border-radius: 8px; background: rgba(15,23,42,0.8); color: var(--text-main); border: 1px solid var(--border);">
-            <button class="btn btn-primary" title="Send Simulated Mobile Command" onclick="if(window.sendSimulatedRemoteChat) sendSimulatedRemoteChat()">📲 Send Command</button>
+            <input id="rcNewMsgTarget" type="text" placeholder="Chat ID, @username, or +91 phone..." style="width: 100%; box-sizing: border-box; margin-bottom: 5px; padding: 5px 7px; border-radius: 6px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.28); font-size: 11px;">
+            <textarea id="rcNewMsgText" rows="2" placeholder="Write your message..." style="width: 100%; box-sizing: border-box; margin-bottom: 5px; padding: 5px 7px; border-radius: 6px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.28); font-size: 11px; resize: vertical;"></textarea>
+            <div style="display: flex; gap: 5px;">
+              <button type="button" class="btn btn-primary" onclick="window.RemoteChatUI.sendNewMessage()" style="flex: 1; font-size: 10.5px; padding: 4px 8px;" title="📤 Send Now">📤 Send Now</button>
+              <button type="button" class="btn" onclick="window.RemoteChatUI.toggleNewMsgBox(false)" style="font-size: 10.5px; padding: 4px 8px;" title="Cancel">Cancel</button>
+            </div>
+          </div>
         </div>
-        <div id="remoteChatHistoryContainer" style="margin-top: 14px; font-size: 0.85rem; color: var(--text-muted);">
-            Ready to process Telegram &amp; WhatsApp commands at $0.00 token cost.
-        </div>
-    </div>
-</div>
+        <div id="rcChatListContainer" style="flex: 1; overflow-y: auto; max-height: 440px;"></div>
+      </div>
 
+      <!-- Right Pane: Active Thread & Reply Composer -->
+      <div style="display: flex; flex-direction: column; background: rgba(2,6,23,0.42);">
+        <div id="rcThreadHeader" style="padding: 10px 14px; border-bottom: 1px solid rgba(148,163,184,0.14); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: rgba(15,23,42,0.65);">
+          <div>
+            <strong style="font-size: 13px; color: #f8fafc;">Unified Inbox Feed</strong>
+            <div style="font-size: 10.5px; color: var(--text-muted);">Select a conversation on the left or click "⚙️ Connect Accounts" to link Telegram &amp; WhatsApp.</div>
+          </div>
+        </div>
+
+        <div id="rcThreadMessages" style="flex: 1; overflow-y: auto; max-height: 365px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;"></div>
+
+        <!-- Reply Composer Bar -->
+        <div style="padding: 10px 12px; border-top: 1px solid rgba(148,163,184,0.16); background: rgba(15,23,42,0.75); display: flex; gap: 8px; align-items: center;">
+          <input id="rcReplyInput" type="text" placeholder="Reply in active conversation... (Press Enter to send)" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); window.RemoteChatUI.sendReply();}" style="flex: 1; padding: 8px 11px; border-radius: 8px; background: rgba(2,6,23,0.85); color: #f8fafc; border: 1px solid rgba(148,163,184,0.28); font-size: 12px;">
+          <button type="button" class="btn btn-primary" id="btnRcSendReply" onclick="window.RemoteChatUI.sendReply()" style="font-size: 11.5px; padding: 7px 14px; font-weight: 700;" title="📤 Send">📤 Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

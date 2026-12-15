@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "personal-agentic-fleet"
-version = "2.23.0"
+version = "2.24.0"
 description = "An open-source, local-first agentic operating system with a plug-and-play microkernel architecture."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,6 +36,9 @@ full = [
     "google-auth-httplib2>=0.1.1",
     "google-auth-oauthlib>=1.1.0",
 ]
+messaging = [
+    "telethon>=1.36.0",
+]
 dev = [
     "cryptography>=50.0.0",
     "pytest>=9.0.3",
@@ -56,6 +59,7 @@ include = ["fleet*"]
 
 [tool.pyright]
 include = ["fleet", "tests", "conftest.py", "pong.py"]
+exclude = ["fleet/data", "**/node_modules", "**/__pycache__"]
 extraPaths = ["."]
 pythonVersion = "3.10"
 typeCheckingMode = "basic"

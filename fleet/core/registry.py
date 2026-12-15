@@ -1174,28 +1174,55 @@ class AgentRegistry:
         def dispatch_agent_get(handler: Any, path: str, parsed_url: urllib.parse.ParseResult):
             parts = [p for p in path.split("/") if p]
             if len(parts) < 4:
-                handler.send_error(400, "Invalid agent path")
+                if hasattr(handler, "_send_json"):
+                    handler._send_json({"status": "error", "message": "Invalid agent path"}, 400)
+                else:
+                    handler.send_error(400, "Invalid agent path")
                 return
 
             agent_id = parts[3]
             subpath = parts[4] if len(parts) > 4 else ""
 
             if not re.match(r"^[a-zA-Z0-9_-]+$", agent_id):
-                handler.send_error(400, "Invalid agent identifier")
+                if hasattr(handler, "_send_json"):
+                    handler._send_json({"status": "error", "message": "Invalid agent identifier"}, 400)
+                else:
+                    handler.send_error(400, "Invalid agent identifier")
                 return
 
             agent = self.get_agent(agent_id)
             if not agent:
-                handler.send_error(404, f"Agent '{agent_id}' not found")
+                # Re-scan newly created or hot-reloaded custom agents once before returning 404
+                try:
+                    self.discover_and_load()
+                    agent = self.get_agent(agent_id)
+                except Exception:
+                    agent = None
+            if not agent:
+                if hasattr(handler, "_send_json"):
+                    handler._send_json({"status": "error", "message": f"Agent '{agent_id}' not found"}, 404)
+                else:
+                    handler.send_error(404, f"Agent '{agent_id}' not found")
                 return
 
             if subpath == "state":
-                manifest = agent.get_ui_manifest()
-                active_db = self._resolve_db()
-                if active_db is not None and hasattr(active_db, "get_custom_agent_dashboard_state"):
-                    state = active_db.get_custom_agent_dashboard_state(agent.id, manifest=manifest)
-                else:
-                    state = {
+                try:
+                    manifest = agent.get_ui_manifest()
+                except Exception:
+                    manifest = {
+                        "id": agent.id,
+                        "name": getattr(agent, "name", agent.id),
+                        "icon": getattr(agent, "icon", "⚡"),
+                        "category": getattr(agent, "category", "Custom"),
+                        "description": getattr(agent, "description", ""),
+                        "is_custom": getattr(agent, "is_custom", True),
+                    }
+
+                def _load_agent_state() -> Dict[str, Any]:
+                    active_db = self._resolve_db()
+                    if active_db is not None and hasattr(active_db, "get_custom_agent_dashboard_state"):
+                        return active_db.get_custom_agent_dashboard_state(agent.id, manifest=manifest)
+                    return {
                         "agent_id": agent.id,
                         "kpis": {"total_entries": 0, "total_runs": 0, "due_soon": 0, "warnings": 0, "numeric_sum": 0.0, "last_status": "ready"},
                         "entries": [],
@@ -1207,6 +1234,18 @@ class AgentRegistry:
                         "checklist_total": 0,
                         "checklist_streak": 0,
                     }
+
+                import sqlite3
+                try:
+                    state = _load_agent_state()
+                except sqlite3.OperationalError as db_exc:
+                    msg_low = str(db_exc).lower()
+                    if "disk i/o" in msg_low or "closed" in msg_low or "locked" in msg_low:
+                        from fleet.core.db.pool import close_all_pooled_connections
+                        close_all_pooled_connections()
+                        state = _load_agent_state()
+                    else:
+                        raise
                 handler._send_json({"status": "ok", "agent_id": agent.id, "manifest": manifest, "state": state})
                 return
 

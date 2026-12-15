@@ -91,3 +91,55 @@ def test_extract_meeting_agenda():
     assert m4["platform"] == "Calendly"
     assert any("deliverables" in p.lower() for p in m4["prep_notes"])
 
+
+def test_briefing_meeting_agenda_actions_and_filtering():
+    """Verify Calendar Agenda & Meeting Prep includes message_id/join_url, excludes ignored/done/snoozed, and renders action buttons."""
+    from datetime import timedelta
+    from fleet.core.briefing import extract_meeting_agenda
+
+    # 1. Join URL extraction + message_id preservation
+    m = extract_meeting_agenda(
+        "Invitation: Architecture Sync",
+        snippet="Join at https://meet.google.com/abc-defg-hij",
+        sender="lead@corp.com",
+        message_id="msg_meet_42",
+    )
+    assert m["message_id"] == "msg_meet_42"
+    assert m["join_url"] == "https://meet.google.com/abc-defg-hij"
+
+    # 2. Briefing filters out ignored (cat != 0), done, and future-snoozed meeting items
+    future_snooze = (datetime.now() + timedelta(hours=3)).isoformat()
+    sample_payload = {
+        "classified_sample": [
+            {"id": "m_active", "subject": "Active Roadmap Sync", "snippet": "https://meet.google.com/aaa-bbbb-ccc", "from": "pm@co.com", "category_id": 0, "followup_status": "none"},
+            {"id": "m_done", "subject": "Already Attended Sync", "snippet": "", "from": "pm@co.com", "category_id": 0, "followup_status": "done"},
+            {"id": "m_snoozed", "subject": "Snoozed Workshop", "snippet": "", "from": "ev@co.com", "category_id": 0, "followup_status": "snoozed", "snoozed_until": future_snooze},
+            {"id": "m_ignored", "subject": "e-Voting Notice", "snippet": "", "from": "evote@co.com", "category_id": 4, "followup_status": "none"},
+        ]
+    }
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        db = FleetDatabase(db_path=Path(tmpdir) / "test_meet_filter.db")
+        engine = BriefingEngine(db)
+        with patch("fleet.integrations.gmail_client.gmail_manager.sync_and_classify", return_value=sample_payload):
+            b = engine.generate_daily_briefing(use_cache=False)
+            ids = [item["message_id"] for item in b["upcoming_meetings"]]
+            assert ids == ["m_active"]
+            assert b["upcoming_meetings"][0]["join_url"] == "https://meet.google.com/aaa-bbbb-ccc"
+
+    # 3. Frontend briefing.js exposes Ignore + Done + Snooze + Add Prep Task + Draft RSVP + Join Meeting
+    root_dir = Path(__file__).resolve().parent.parent
+    briefing_js = (root_dir / "fleet" / "web" / "static" / "js" / "briefing.js").read_text(encoding="utf-8")
+    for sym in (
+        "function handleMeetingAgendaAction(",
+        "function createMeetingPrepTask(",
+        "function draftMeetingRsvp(",
+        "🚫 Ignore",
+        "✅ Done",
+        "⏰ Snooze 4h",
+        "➕ Add Prep Task",
+        "Draft RSVP",
+        "🎥 Join Meeting",
+    ):
+        assert sym in briefing_js, f"Missing {sym} in briefing.js"
+
+

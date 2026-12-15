@@ -1,4 +1,4 @@
-# Unified Fleet CLI & Proactive Automation Tools (`v2.23.0`)
+# Unified Fleet CLI & Proactive Automation Tools (`v2.24.0`)
 
 Personal Agentic Fleet provides a complete zero-token (`$0.00`) command-line interface and proactive automation suite that keeps code quality, release versions, security invariants, documentation, and the GitHub Wiki continuously synchronized.
 
@@ -33,7 +33,7 @@ Run via `fleet <command>`, `python -m fleet <command>`, or `.\fleet.bat <command
 Personal Agentic Fleet enforces a strict **Two-Tier Progressive Disclosure Model** across `README.md`, `docs/*.md`, and `wiki/*.md`:
 - **Tier 1 (`README.md`)**: Executive summary, OS compatibility table, 60-second installation, auto-synchronized What's New release box, and direct deep-dive links into the live GitHub Wiki.
 - **Tier 2 (`wiki/*.md` — 21 Deep-Dive Guides)**: Exhaustive subsystem specifications, mathematical formulas, SQL schemas, live AST-introspected REST API inventories, and operational runbooks.
-- **Automated Version Parity (`release_manager.py` & `doc_wiki_enhancer.py`)**: On every commit and release tag, `run_proactive_release_check()` and `run_proactive_doc_wiki_enhancement()` synchronize the exact semantic version (`v2.23.0`) across `fleet/__init__.py`, `fleet/config.py`, `pyproject.toml`, `dashboard.html`, `README.md`, `CHANGELOG.md`, `wiki/Home.md`, `wiki/_Sidebar.md`, `wiki/_Footer.md`, `wiki/Release-Notes.md`, and all deep-dive Wiki headers.
+- **Automated Version Parity (`release_manager.py` & `doc_wiki_enhancer.py`)**: On every commit and release tag, `run_proactive_release_check()` and `run_proactive_doc_wiki_enhancement()` synchronize the exact semantic version (`v2.24.0`) across `fleet/__init__.py`, `fleet/config.py`, `pyproject.toml`, `dashboard.html`, `README.md`, `CHANGELOG.md`, `wiki/Home.md`, `wiki/_Sidebar.md`, `wiki/_Footer.md`, `wiki/Release-Notes.md`, and all deep-dive Wiki headers.
 
 ---
 
@@ -76,7 +76,7 @@ Executed automatically on every `git commit` before code is staged:
 
 ---
 
-## 5. Isolated Agent Packages (`12` Built-In Agents)
+## 5. Isolated Agent Packages (`13` Built-In Agents)
 
 | Agent ID | Display Name & Version | Capability Permissions | Description |
 | :--- | :--- | :--- | :--- |
@@ -92,3 +92,4 @@ Executed automatically on every `git commit` before code is staged:
 | `pr_review` | **Admin PR Review & CI Quality Gate** (`v1.0.0`) | `db:read, db:write, event_bus:publish, event_bus:subscribe, network:github_api, ui:render` | Admin-only GitHub Pull Request auditor, CI health monitor, and Dependabot automation. |
 | `remote_chat` | **Telegram & WhatsApp Bot** (`v1.0.0`) | `db:read, db:write, event_bus:publish, network:outbound, ui:render` | Bidirectional Telegram & WhatsApp Remote Bot Interface for controlling Personal Agentic Fleet from mobile at $0.00 token cost. |
 | `tri_device` | **Tri-Device & Connections** (`v1.0.0`) | `db:read, db:write, event_bus:publish, network:outbound, ui:render` | Dedicated Tri-Device Ecosystem & Hardware Connections Hub managing Apple Watch (via mandatory iPhone Companion Relay), iPhone Bridge (ChandavaneMaCaZaKa), Wi-Fi LAN & Tailscale Mesh, 1-Tap UPI Payment Bridge, and Local Biometric Audio DSP. |
+| `wiki` | **Offline Wiki & Docs** (`v1.0.0`) | `db:read, ui:render` | 100% offline Wiki & Engineering Docs reader with ranked full-text search, Table of Contents, and standalone laptop SSD HTML export ($0.00 / 0 Tokens). |

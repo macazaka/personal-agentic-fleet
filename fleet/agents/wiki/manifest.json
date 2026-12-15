@@ -1,0 +1,13 @@
+{
+  "id": "wiki",
+  "name": "Offline Wiki & Docs",
+  "version": "1.0.0",
+  "icon": "📚",
+  "order": 82,
+  "category": "Knowledge",
+  "description": "100% offline Wiki & Engineering Docs reader with ranked full-text search, Table of Contents, and standalone laptop SSD HTML export ($0.00 / 0 Tokens).",
+  "permissions": [
+    "db:read",
+    "ui:render"
+  ]
+}

@@ -242,10 +242,15 @@ BUILTIN_FEATURE_SPECS: List[Dict[str, Any]] = [
         "lead_metrics": [
             {"key": "email_sync_blocking_ms", "label": "Synchronous Email Discovery Time", "unit": "ms", "warn": 250.0, "crit": 1000.0},
             {"key": "unapproved_proposals_count", "label": "Unapproved Proposals Backlog", "unit": "items", "warn": 10.0, "crit": 25.0},
+            {"key": "gmail_api_error_rate_pct", "label": "Gmail API / OAuth Error Rate", "unit": "%", "warn": 5.0, "crit": 20.0},
+            {"key": "gmail_backfill_quota_pct", "label": "Daily Gmail API Quota Used", "unit": "%", "warn": 75.0, "crit": 95.0},
+            {"key": "email_pending_replies_count", "label": "Pending Respond Emails", "unit": "emails", "warn": 5.0, "crit": 15.0},
         ],
         "lag_metrics": [
             {"key": "email_turn_p95_ms", "label": "Email Voice/UI Turn P95", "unit": "ms", "slo": 250.0},
             {"key": "virus_shield_pass_rate_pct", "label": "Pre-Download Virus Shield Health", "unit": "%", "slo": 99.0, "higher_is_better": True},
+            {"key": "email_inbox_health_score", "label": "Inbox Health Score", "unit": "pts", "slo": 75.0, "higher_is_better": True},
+            {"key": "email_draft_coverage_pct", "label": "Respond Auto-Draft Coverage", "unit": "%", "slo": 80.0, "higher_is_better": True},
         ],
         "causal_edges": [
             {
@@ -255,6 +260,22 @@ BUILTIN_FEATURE_SPECS: List[Dict[str, Any]] = [
                 "mechanism": "Synchronous IMAP/proposal discovery inside the voice request handler blocks response delivery until full scan completes.",
                 "remediation_id": "email_switch_voice_to_cached_proposals",
                 "criticality_inputs": {"blast_radius": 8, "security_privacy_data_impact": 4, "reversibility_risk": 6, "user_behavior_contract_change": 6, "verification_uncertainty": 6},
+            },
+            {
+                "lead_key": "email_pending_replies_count",
+                "lag_key": "email_inbox_health_score",
+                "expected_sign": -1,
+                "mechanism": "Unanswered Respond-folder emails accumulate SLA debt and pull down overall Inbox Health Score.",
+                "remediation_id": "email_auto_draft_pending_replies",
+                "criticality_inputs": {"blast_radius": 4, "security_privacy_data_impact": 0, "reversibility_risk": 2, "user_behavior_contract_change": 4, "verification_uncertainty": 4},
+            },
+            {
+                "lead_key": "gmail_api_error_rate_pct",
+                "lag_key": "email_inbox_health_score",
+                "expected_sign": -1,
+                "mechanism": "Expired Gmail OAuth tokens or Google 429 rate-limit errors stall inbox labeling and reply drafting.",
+                "remediation_id": "email_reauth_and_pace_gmail_quota",
+                "criticality_inputs": {"blast_radius": 6, "security_privacy_data_impact": 4, "reversibility_risk": 4, "user_behavior_contract_change": 4, "verification_uncertainty": 4},
             },
         ],
     },
@@ -272,9 +293,12 @@ BUILTIN_FEATURE_SPECS: List[Dict[str, Any]] = [
         "lead_metrics": [
             {"key": "briefing_cache_miss_pct", "label": "Briefing Cache Miss Rate", "unit": "%", "warn": 25.0, "crit": 60.0},
             {"key": "sqlite_schema_check_pct", "label": "Unskipped SQLite Schema Checks", "unit": "%", "warn": 5.0, "crit": 20.0},
+            {"key": "overdue_p1_tasks_count", "label": "Open High-Priority (P1) Tasks", "unit": "tasks", "warn": 5.0, "crit": 12.0},
+            {"key": "sqlite_io_error_rate_pct", "label": "SQLite Pool / Disk I/O Error Rate", "unit": "%", "warn": 1.0, "crit": 5.0},
         ],
         "lag_metrics": [
             {"key": "briefing_p95_ms", "label": "Briefing Generation P95", "unit": "ms", "slo": 60.0},
+            {"key": "task_completion_rate_pct", "label": "Active Cycle Task Completion Rate", "unit": "%", "slo": 55.0, "higher_is_better": True},
         ],
         "causal_edges": [
             {
@@ -292,6 +316,14 @@ BUILTIN_FEATURE_SPECS: List[Dict[str, Any]] = [
                 "mechanism": "Repeated sqlite_master schema probes on connection checkout add synchronous disk metadata latency.",
                 "remediation_id": "sqlite_optimize_schema_memo_cache",
                 "criticality_inputs": {"blast_radius": 10, "security_privacy_data_impact": 4, "reversibility_risk": 6, "user_behavior_contract_change": 2, "verification_uncertainty": 6},
+            },
+            {
+                "lead_key": "overdue_p1_tasks_count",
+                "lag_key": "task_completion_rate_pct",
+                "expected_sign": -1,
+                "mechanism": "Accumulating P1 tasks without recurring cycle rollover or skip-notes stalls overall cycle completion rate.",
+                "remediation_id": "tasks_prioritize_overdue_p1_rollover",
+                "criticality_inputs": {"blast_radius": 4, "security_privacy_data_impact": 0, "reversibility_risk": 2, "user_behavior_contract_change": 4, "verification_uncertainty": 4},
             },
         ],
     },
@@ -387,11 +419,62 @@ BUILTIN_FEATURE_SPECS: List[Dict[str, Any]] = [
         ],
         "lead_metrics": [
             {"key": "tri_device_sync_lag_sec", "label": "Tri-Device Sync Lag", "unit": "s", "warn": 300.0, "crit": 1800.0},
+            {"key": "meds_missed_today_count", "label": "Pending Prescriptions Today", "unit": "doses", "warn": 2.0, "crit": 5.0},
+            {"key": "hydration_deficit_glasses", "label": "Hydration Deficit vs Target", "unit": "glasses", "warn": 4.0, "crit": 7.0},
         ],
         "lag_metrics": [
             {"key": "health_dashboard_p95_ms", "label": "Health Dashboard P95", "unit": "ms", "slo": 60.0},
+            {"key": "wellness_adherence_pct", "label": "Daily Wellness Adherence Score", "unit": "%", "slo": 75.0, "higher_is_better": True},
         ],
-        "causal_edges": [],
+        "causal_edges": [
+            {
+                "lead_key": "meds_missed_today_count",
+                "lag_key": "wellness_adherence_pct",
+                "expected_sign": -1,
+                "mechanism": "Unlogged scheduled doses directly reduce daily metabolic & prescription adherence score.",
+                "remediation_id": "health_enable_proactive_med_reminders",
+                "criticality_inputs": {"blast_radius": 4, "security_privacy_data_impact": 0, "reversibility_risk": 2, "user_behavior_contract_change": 4, "verification_uncertainty": 4},
+            },
+        ],
+    },
+    {
+        "feature_id": "fleet_reliability",
+        "name": "Fleet Error Handling & Agent Reliability",
+        "icon": "🛡️",
+        "category": "Fleet Governance",
+        "steps": [
+            {"from": "ingress", "to": "api_router", "label": "API / EventBus Guard", "slo_ms": 10},
+            {"from": "api_router", "to": "agent_sandbox", "label": "Safe Agent Execution", "slo_ms": 120},
+            {"from": "agent_sandbox", "to": "threshold_eval", "label": "Threshold & Alert Eval", "slo_ms": 15},
+            {"from": "threshold_eval", "to": "obs_persist", "label": "Observability Event Log", "slo_ms": 10},
+        ],
+        "lead_metrics": [
+            {"key": "fleet_agent_error_rate_pct", "label": "Cross-Agent Error Rate", "unit": "%", "warn": 3.0, "crit": 10.0},
+            {"key": "slow_api_request_rate_pct", "label": "Slow API Request Rate (>1.2s)", "unit": "%", "warn": 5.0, "crit": 15.0},
+            {"key": "open_threshold_breaches_count", "label": "Open Threshold Breaches & Alerts", "unit": "alerts", "warn": 2.0, "crit": 6.0},
+        ],
+        "lag_metrics": [
+            {"key": "fleet_availability_pct", "label": "Fleet Task Success & Availability", "unit": "%", "slo": 99.0, "higher_is_better": True},
+            {"key": "mean_agent_latency_p95_ms", "label": "Mean Agent Execution P95", "unit": "ms", "slo": 180.0},
+        ],
+        "causal_edges": [
+            {
+                "lead_key": "fleet_agent_error_rate_pct",
+                "lag_key": "fleet_availability_pct",
+                "expected_sign": -1,
+                "mechanism": "Unhandled exceptions or stale external handles inside agents degrade end-to-end fleet availability.",
+                "remediation_id": "fleet_harden_agent_error_isolation",
+                "criticality_inputs": {"blast_radius": 8, "security_privacy_data_impact": 0, "reversibility_risk": 4, "user_behavior_contract_change": 4, "verification_uncertainty": 4},
+            },
+            {
+                "lead_key": "slow_api_request_rate_pct",
+                "lag_key": "mean_agent_latency_p95_ms",
+                "expected_sign": 1,
+                "mechanism": "Blocking I/O inside API handlers raises cross-agent tail latency and degrades dashboard responsiveness.",
+                "remediation_id": "fleet_optimize_slow_api_endpoints",
+                "criticality_inputs": {"blast_radius": 6, "security_privacy_data_impact": 0, "reversibility_risk": 4, "user_behavior_contract_change": 2, "verification_uncertainty": 4},
+            },
+        ],
     },
     {
         "feature_id": "activity_recorder",
@@ -623,6 +706,66 @@ PLAIN_ENGLISH_CAUSAL_GUIDES: Dict[str, Dict[str, str]] = {
             "Low-risk overnight enhancement (L1): Automatically verified during your idle sleep window and safely "
             "reversible."
         ),
+    },
+    "email_auto_draft_pending_replies": {
+        "simple_title": "Unanswered Respond Emails Lowering Inbox Health",
+        "problem_statement": (
+            "Several emails marked 'Respond' are waiting for a reply, causing response SLA backlog and lowering your Inbox Health Score."
+        ),
+        "solution": (
+            "Auto-generate threaded reply drafts in Gmail Drafts for all pending Respond emails so you can review and send in seconds."
+        ),
+        "relevant_notes": "Safe enhancement (L1): Creates drafts only — never sends emails automatically without your click.",
+    },
+    "email_reauth_and_pace_gmail_quota": {
+        "simple_title": "Gmail OAuth Expiry or API Rate Limits Blocking Inbox Sync",
+        "problem_statement": (
+            "Gmail API calls are failing due to an expired OAuth refresh token or Google rate-limit throttling, halting automatic labeling and drafting."
+        ),
+        "solution": (
+            "Re-authorize Gmail OAuth via setup_gmail.py and let the multi-day quota-paced backfill resume cleanly within your daily API call cap."
+        ),
+        "relevant_notes": "Safe reliability safeguard (L1–L2): Preserves exact pagination cursor across days with zero lost emails.",
+    },
+    "tasks_prioritize_overdue_p1_rollover": {
+        "simple_title": "Open High-Priority Tasks Slowing Cycle Completion",
+        "problem_statement": (
+            "High-priority P1 items are accumulating across cycles, pulling down overall monthly/daily task completion rates."
+        ),
+        "solution": (
+            "Review P1 tasks using the unified Edit + Notes panel to either close completed items or mark deferred items Skipped for the current cycle."
+        ),
+        "relevant_notes": "Low-risk productivity workflow (L1): Skipped recurring tasks automatically reopen next cycle.",
+    },
+    "health_enable_proactive_med_reminders": {
+        "simple_title": "Pending Daily Prescriptions Reducing Wellness Adherence",
+        "problem_statement": (
+            "Scheduled daily doses remain unlogged, lowering your daily wellness and metabolic protocol adherence score."
+        ),
+        "solution": (
+            "Keep proactive Windows toast reminders active and log doses from the Health & Wellness tab or Overview quick checklist."
+        ),
+        "relevant_notes": "Low-risk wellness enhancement (L1).",
+    },
+    "fleet_harden_agent_error_isolation": {
+        "simple_title": "Agent Exceptions Impacting Overall Fleet Availability",
+        "problem_statement": (
+            "Recurring runtime errors or external I/O timeouts inside one or more agents are raising the fleet-wide error rate."
+        ),
+        "solution": (
+            "Route agent tasks through safe_execute_task() with structured retry/fallback and resolve the top open alerts in the Fleet Events Console."
+        ),
+        "relevant_notes": "Safe resilience improvement (L2): Prevents a single agent failure from impacting other agents.",
+    },
+    "fleet_optimize_slow_api_endpoints": {
+        "simple_title": "Slow API Endpoints Raising Cross-Agent Latency",
+        "problem_statement": (
+            "A growing share of local API calls exceeded the 1.2s slow-request threshold, increasing dashboard and agent tail latency."
+        ),
+        "solution": (
+            "Shift heavy disk/network probes off synchronous HTTP handlers onto cached read-through snapshots and background daemon pulses."
+        ),
+        "relevant_notes": "Safe performance optimization (L2): Verified with automated latency benchmarks.",
     },
 }
 
@@ -968,6 +1111,14 @@ class ObservabilityBrain:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._buffer: Deque[Dict[str, Any]] = deque(maxlen=self.MAX_BUFFER_SIZE)
+        self._event_buffer: Deque[Dict[str, Any]] = deque(maxlen=256)
+        self._agent_exec_counters: Dict[str, Dict[str, Any]] = {}
+        self._api_exec_counters: Dict[str, Any] = {
+            "total": 0,
+            "errors": 0,
+            "slow": 0,
+            "latencies": deque(maxlen=128),
+        }
         self._last_flush_ts: float = 0.0
         self._total_ingested: int = 0
         self._total_flushed: int = 0
@@ -1085,6 +1236,33 @@ class ObservabilityBrain:
                         payload_json TEXT NOT NULL,
                         refreshed_at TEXT NOT NULL
                     )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS observability_fleet_events (
+                        event_id TEXT PRIMARY KEY,
+                        feature_id TEXT NOT NULL,
+                        agent_id TEXT DEFAULT '',
+                        event_type TEXT NOT NULL,
+                        severity TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        message TEXT DEFAULT '',
+                        metric_key TEXT DEFAULT '',
+                        metric_value REAL,
+                        threshold_value REAL,
+                        status TEXT NOT NULL DEFAULT 'OPEN',
+                        occurrence_count INTEGER DEFAULT 1,
+                        details_json TEXT DEFAULT '{}',
+                        first_seen_at TEXT NOT NULL,
+                        last_seen_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_obs_events_status_sev
+                    ON observability_fleet_events(status, severity, last_seen_at)
                     """
                 )
             self._schema_ready_paths.add(db_key)
@@ -1299,9 +1477,500 @@ class ObservabilityBrain:
                 )
             with self._lock:
                 self._total_flushed += len(rows)
+            self.flush_events_to_db(db)
             return len(rows)
         except Exception:
             return 0
+
+    # ------------------------------------------------------------------
+    # Fleet-Wide Events, Alerts, Warnings, Issues & Threshold Breach Engine
+    # ------------------------------------------------------------------
+    @staticmethod
+    def resolve_agent_feature_id(agent_id: str) -> str:
+        aid = str(agent_id or "").strip().lower()
+        alias_map = {
+            "overview": "daily_briefing",
+            "agenda": "daily_briefing",
+            "gmail": "email_intelligence",
+            "email": "email_intelligence",
+            "optimizer": "pc_optimizer",
+            "system": "pc_optimizer",
+            "health": "health_wellness",
+            "tri_device": "health_wellness",
+            "antigravity": "antigravity_live",
+            "mahadev": "mahadev_voice",
+            "voice": "mahadev_voice",
+            "observability": "fleet_reliability",
+            "notification": "fleet_reliability",
+            "mind": "fleet_reliability",
+        }
+        if aid in alias_map:
+            return alias_map[aid]
+        if aid.startswith("agent_"):
+            return aid
+        return f"agent_{aid}" if aid else "fleet_reliability"
+
+    def record_fleet_event(
+        self,
+        feature_id: str,
+        event_type: str,
+        severity: str,
+        title: str,
+        message: str = "",
+        agent_id: str = "",
+        metric_key: str = "",
+        metric_value: Optional[float] = None,
+        threshold_value: Optional[float] = None,
+        details: Optional[Dict[str, Any]] = None,
+        db: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """O(1) structured logging for fleet events, errors, warnings, alerts, issues & threshold breaches."""
+        import hashlib
+        now_iso = datetime.now().isoformat()
+        clean_sev = str(severity or "INFO").strip().upper()
+        if clean_sev not in ("CRITICAL", "ALERT", "WARNING", "INFO"):
+            clean_sev = "INFO"
+        clean_type = str(event_type or "event").strip().lower()
+        fid = str(feature_id or "fleet_reliability")[:64]
+        sig_src = f"{fid}|{clean_type}|{metric_key}|{title}"
+        event_id = "evt_" + hashlib.sha256(sig_src.encode("utf-8")).hexdigest()[:14]
+        ev_obj = {
+            "event_id": event_id,
+            "feature_id": fid,
+            "agent_id": str(agent_id or "")[:64],
+            "event_type": clean_type[:32],
+            "severity": clean_sev,
+            "title": str(title or "")[:180],
+            "message": str(message or "")[:500],
+            "metric_key": str(metric_key or "")[:96],
+            "metric_value": float(metric_value) if metric_value is not None else None,
+            "threshold_value": float(threshold_value) if threshold_value is not None else None,
+            "status": "OPEN",
+            "details_json": json.dumps(details or {}, ensure_ascii=False)[:1024],
+            "ts_iso": now_iso,
+        }
+        with self._lock:
+            self._event_buffer.append(ev_obj)
+        if db is not None and clean_sev in ("CRITICAL", "ALERT"):
+            self.flush_events_to_db(db)
+        return ev_obj
+
+    def record_agent_execution_outcome(
+        self,
+        agent_id: str,
+        action: str,
+        duration_ms: float,
+        success: bool,
+        error_message: str = "",
+        db: Optional[Any] = None,
+    ) -> None:
+        """Records cross-agent execution latency, error rate & emits alerts on failures or SLO spikes."""
+        fid = self.resolve_agent_feature_id(agent_id)
+        dur = max(0.0, float(duration_ms))
+        with self._lock:
+            c = self._agent_exec_counters.setdefault(
+                fid,
+                {"total": 0, "errors": 0, "latencies": deque(maxlen=64)},
+            )
+            c["total"] += 1
+            if not success:
+                c["errors"] += 1
+            c["latencies"].append(dur)
+            err_pct = round((c["errors"] / max(1, c["total"])) * 100.0, 2)
+            succ_pct = round(100.0 - err_pct, 2)
+
+            all_tot = sum(x["total"] for x in self._agent_exec_counters.values())
+            all_err = sum(x["errors"] for x in self._agent_exec_counters.values())
+            fleet_err_pct = round((all_err / max(1, all_tot)) * 100.0, 2)
+            fleet_avail_pct = round(100.0 - fleet_err_pct, 2)
+
+        self.record_metric(fid, "agent_exec_p95_ms", dur, "lag", "ms")
+        self.record_metric(fid, "agent_error_rate_pct", err_pct, "lead", "%")
+        self.record_metric(fid, "agent_success_rate_pct", succ_pct, "lag", "%")
+        self.record_metric("fleet_reliability", "fleet_agent_error_rate_pct", fleet_err_pct, "lead", "%")
+        self.record_metric("fleet_reliability", "fleet_availability_pct", fleet_avail_pct, "lag", "%")
+        self.record_metric("fleet_reliability", "mean_agent_latency_p95_ms", dur, "lag", "ms")
+
+        if not success:
+            self.record_fleet_event(
+                feature_id=fid,
+                agent_id=agent_id,
+                event_type="error",
+                severity="ALERT",
+                title=f"Agent failure in {agent_id}.{action}",
+                message=error_message or f"Execution failed in {agent_id}.{action}",
+                metric_key="agent_error_rate_pct",
+                metric_value=err_pct,
+                threshold_value=5.0,
+                details={"action": action, "duration_ms": dur},
+                db=db,
+            )
+        elif dur >= 1500.0:
+            self.record_fleet_event(
+                feature_id=fid,
+                agent_id=agent_id,
+                event_type="warning",
+                severity="WARNING",
+                title=f"Slow execution in {agent_id}.{action} ({dur:.0f}ms)",
+                message=f"Agent task '{action}' took {dur:.1f}ms (exceeded 1500ms slow threshold).",
+                metric_key="agent_exec_p95_ms",
+                metric_value=dur,
+                threshold_value=1500.0,
+                details={"action": action},
+                db=db,
+            )
+
+    def record_api_outcome(
+        self,
+        method: str,
+        path: str,
+        duration_ms: float,
+        success: bool,
+        error_message: str = "",
+    ) -> None:
+        """Tracks REST API error & slow-request rates into Fleet Reliability Lead/Lag metrics."""
+        dur = max(0.0, float(duration_ms))
+        with self._lock:
+            self._api_exec_counters["total"] += 1
+            if not success:
+                self._api_exec_counters["errors"] += 1
+            if dur >= 1200.0:
+                self._api_exec_counters["slow"] += 1
+            self._api_exec_counters["latencies"].append(dur)
+            tot = max(1, int(self._api_exec_counters["total"]))
+            slow_pct = round((int(self._api_exec_counters["slow"]) / tot) * 100.0, 2)
+            err_pct = round((int(self._api_exec_counters["errors"]) / tot) * 100.0, 2)
+
+        self.record_metric("fleet_reliability", "slow_api_request_rate_pct", slow_pct, "lead", "%")
+        self.record_metric("pc_optimizer", "http_p95_ms", dur, "lag", "ms")
+
+        if not success:
+            self.record_fleet_event(
+                feature_id="fleet_reliability",
+                agent_id="api_router",
+                event_type="error",
+                severity="ALERT",
+                title=f"API {method} {path} unhandled error",
+                message=error_message or f"Unhandled exception in {method} {path}",
+                metric_key="fleet_agent_error_rate_pct",
+                metric_value=err_pct,
+                threshold_value=3.0,
+                details={"method": method, "path": path, "duration_ms": round(dur, 2)},
+            )
+        elif dur >= 1200.0:
+            self.record_fleet_event(
+                feature_id="fleet_reliability",
+                agent_id="api_router",
+                event_type="warning",
+                severity="WARNING",
+                title=f"Slow API {method} {path} ({dur:.0f}ms)",
+                message=f"Endpoint {method} {path} took {dur:.1f}ms (> 1200ms threshold).",
+                metric_key="slow_api_request_rate_pct",
+                metric_value=slow_pct,
+                threshold_value=5.0,
+                details={"method": method, "path": path, "duration_ms": round(dur, 2)},
+            )
+
+    def flush_events_to_db(self, db: Any) -> int:
+        """Persists buffered fleet events with open-event deduplication and 500-row retention cap."""
+        if db is None:
+            return 0
+        with self._lock:
+            if not self._event_buffer:
+                return 0
+            batch = list(self._event_buffer)
+            self._event_buffer.clear()
+        self._ensure_schema(db)
+        try:
+            conn = db._get_connection()
+            with conn:
+                for ev in batch:
+                    conn.execute(
+                        """
+                        INSERT INTO observability_fleet_events (
+                            event_id, feature_id, agent_id, event_type, severity, title, message,
+                            metric_key, metric_value, threshold_value, status, occurrence_count,
+                            details_json, first_seen_at, last_seen_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', 1, ?, ?, ?)
+                        ON CONFLICT(event_id) DO UPDATE SET
+                            severity = excluded.severity,
+                            message = excluded.message,
+                            metric_value = excluded.metric_value,
+                            threshold_value = excluded.threshold_value,
+                            status = CASE WHEN observability_fleet_events.status = 'RESOLVED' THEN 'OPEN' ELSE observability_fleet_events.status END,
+                            occurrence_count = observability_fleet_events.occurrence_count + 1,
+                            details_json = excluded.details_json,
+                            last_seen_at = excluded.last_seen_at
+                        """,
+                        (
+                            ev["event_id"],
+                            ev["feature_id"],
+                            ev["agent_id"],
+                            ev["event_type"],
+                            ev["severity"],
+                            ev["title"],
+                            ev["message"],
+                            ev["metric_key"],
+                            ev["metric_value"],
+                            ev["threshold_value"],
+                            ev["details_json"],
+                            ev["ts_iso"],
+                            ev["ts_iso"],
+                        ),
+                    )
+                conn.execute(
+                    """
+                    DELETE FROM observability_fleet_events
+                    WHERE event_id NOT IN (
+                        SELECT event_id FROM observability_fleet_events ORDER BY last_seen_at DESC LIMIT 500
+                    )
+                    """
+                )
+            return len(batch)
+        except Exception:
+            return 0
+
+    def list_fleet_events(
+        self,
+        db: Any,
+        severity: Optional[str] = None,
+        feature_id: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 60,
+    ) -> List[Dict[str, Any]]:
+        if db is None:
+            return []
+        self._ensure_schema(db)
+        self.flush_events_to_db(db)
+        try:
+            conn = db._get_connection()
+            rows = conn.execute(
+                """
+                SELECT event_id, feature_id, agent_id, event_type, severity, title, message,
+                       metric_key, metric_value, threshold_value, status, occurrence_count,
+                       details_json, first_seen_at, last_seen_at
+                FROM observability_fleet_events
+                ORDER BY
+                    CASE status WHEN 'OPEN' THEN 0 WHEN 'ACKNOWLEDGED' THEN 1 ELSE 2 END,
+                    CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'ALERT' THEN 1 WHEN 'WARNING' THEN 2 ELSE 3 END,
+                    last_seen_at DESC
+                LIMIT 250
+                """
+            ).fetchall()
+            out: List[Dict[str, Any]] = []
+            sev_filter = str(severity or "").strip().upper()
+            fid_filter = str(feature_id or "").strip()
+            st_filter = str(status or "").strip().upper()
+            for r in rows:
+                ev = {
+                    "event_id": str(r[0]),
+                    "feature_id": str(r[1]),
+                    "agent_id": str(r[2] or ""),
+                    "event_type": str(r[3]),
+                    "severity": str(r[4]),
+                    "title": str(r[5]),
+                    "message": str(r[6] or ""),
+                    "metric_key": str(r[7] or ""),
+                    "metric_value": float(r[8]) if r[8] is not None else None,
+                    "threshold_value": float(r[9]) if r[9] is not None else None,
+                    "status": str(r[10]),
+                    "occurrence_count": int(r[11] or 1),
+                    "details": json.loads(str(r[12] or "{}")),
+                    "first_seen_at": str(r[13] or ""),
+                    "last_seen_at": str(r[14] or ""),
+                }
+                if sev_filter and sev_filter != "ALL" and ev["severity"] != sev_filter:
+                    continue
+                if fid_filter and fid_filter != "ALL" and ev["feature_id"] != fid_filter:
+                    continue
+                if st_filter and st_filter != "ALL" and ev["status"] != st_filter:
+                    continue
+                out.append(ev)
+                if len(out) >= limit:
+                    break
+            return out
+        except Exception:
+            return []
+
+    def resolve_fleet_event(self, db: Any, event_id: str, new_status: str = "RESOLVED") -> Dict[str, Any]:
+        if db is None:
+            return {"status": "error", "message": "Database unavailable"}
+        self._ensure_schema(db)
+        clean_st = str(new_status or "RESOLVED").strip().upper()
+        if clean_st not in ("OPEN", "ACKNOWLEDGED", "RESOLVED"):
+            clean_st = "RESOLVED"
+        now_iso = datetime.now().isoformat()
+        conn = db._get_connection()
+        with conn:
+            cur = conn.execute(
+                "UPDATE observability_fleet_events SET status = ?, last_seen_at = ? WHERE event_id = ?",
+                (clean_st, now_iso, event_id),
+            )
+        if cur.rowcount == 0:
+            return {"status": "error", "message": f"Event '{event_id}' not found"}
+        return {"status": "ok", "event_id": event_id, "new_status": clean_st}
+
+    def get_fleet_events_summary(self, db: Any) -> Dict[str, int]:
+        """Returns severity & status counts across observability_fleet_events."""
+        summary = {
+            "total": 0,
+            "open_total": 0,
+            "open_critical": 0,
+            "open_alert": 0,
+            "open_warning": 0,
+            "open_info": 0,
+            "acknowledged": 0,
+            "resolved": 0,
+        }
+        if db is None:
+            return summary
+        self._ensure_schema(db)
+        self.flush_events_to_db(db)
+        try:
+            conn = db._get_connection()
+            rows = conn.execute(
+                """
+                SELECT severity, status, COUNT(*)
+                FROM observability_fleet_events
+                GROUP BY severity, status
+                """
+            ).fetchall()
+            for r in rows:
+                sev = str(r[0] or "INFO").upper()
+                st = str(r[1] or "OPEN").upper()
+                cnt = int(r[2] or 0)
+                summary["total"] += cnt
+                if st == "RESOLVED":
+                    summary["resolved"] += cnt
+                else:
+                    if st == "ACKNOWLEDGED":
+                        summary["acknowledged"] += cnt
+                    summary["open_total"] += cnt
+                    if sev == "CRITICAL":
+                        summary["open_critical"] += cnt
+                    elif sev == "ALERT":
+                        summary["open_alert"] += cnt
+                    elif sev == "WARNING":
+                        summary["open_warning"] += cnt
+                    else:
+                        summary["open_info"] += cnt
+        except Exception:
+            pass
+        return summary
+
+    def evaluate_thresholds_and_emit_alerts(
+        self,
+        db: Any,
+        agent_registry: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        Evaluates EVERY Lead (warn/crit) and Lag (SLO) threshold across all built-in + custom agents.
+        Emits structured CRITICAL/WARNING threshold_breach events when breached and auto-resolves recovered ones.
+        """
+        if db is None:
+            return {"evaluated": 0, "breaches_active": 0, "auto_resolved": 0}
+        self._ensure_schema(db)
+        specs = self.auto_discover_feature_metric_specs(agent_registry=agent_registry, db=db)
+        conn = db._get_connection()
+        evaluated = 0
+        breaches_active = 0
+        active_breach_keys: set[Tuple[str, str]] = set()
+
+        for sp in specs:
+            fid = sp["feature_id"]
+            fname = sp["name"]
+            for lm in sp.get("lead_metrics", []):
+                mkey = lm["key"]
+                row = conn.execute(
+                    "SELECT value FROM observability_samples WHERE feature_id = ? AND metric_key = ? ORDER BY ts DESC LIMIT 1",
+                    (fid, mkey),
+                ).fetchone()
+                if not row:
+                    continue
+                val = float(row[0])
+                evaluated += 1
+                warn_t = float(lm.get("warn", 0.0))
+                crit_t = float(lm.get("crit", warn_t * 2.0))
+                unit = str(lm.get("unit", ""))
+                if crit_t > 0 and val >= crit_t:
+                    breaches_active += 1
+                    active_breach_keys.add((fid, mkey))
+                    self.record_fleet_event(
+                        feature_id=fid,
+                        event_type="threshold_breach",
+                        severity="CRITICAL",
+                        title=f"{fname}: {lm['label']} critical threshold breached",
+                        message=f"Lead metric '{lm['label']}' is {val:.1f}{unit} (Critical >= {crit_t:.1f}{unit}).",
+                        metric_key=mkey,
+                        metric_value=val,
+                        threshold_value=crit_t,
+                    )
+                elif warn_t > 0 and val >= warn_t:
+                    breaches_active += 1
+                    active_breach_keys.add((fid, mkey))
+                    self.record_fleet_event(
+                        feature_id=fid,
+                        event_type="threshold_breach",
+                        severity="WARNING",
+                        title=f"{fname}: {lm['label']} warning threshold breached",
+                        message=f"Lead metric '{lm['label']}' is {val:.1f}{unit} (Warn >= {warn_t:.1f}{unit}).",
+                        metric_key=mkey,
+                        metric_value=val,
+                        threshold_value=warn_t,
+                    )
+
+            for gm in sp.get("lag_metrics", []):
+                mkey = gm["key"]
+                row = conn.execute(
+                    "SELECT value FROM observability_samples WHERE feature_id = ? AND metric_key = ? ORDER BY ts DESC LIMIT 1",
+                    (fid, mkey),
+                ).fetchone()
+                if not row:
+                    continue
+                val = float(row[0])
+                evaluated += 1
+                slo = float(gm.get("slo", 0.0))
+                hib = bool(gm.get("higher_is_better", False))
+                unit = str(gm.get("unit", ""))
+                breached = (val < slo) if hib else (slo > 0 and val > slo)
+                if breached:
+                    breaches_active += 1
+                    active_breach_keys.add((fid, mkey))
+                    cmp_txt = f"< SLO {slo:.1f}{unit}" if hib else f"> SLO {slo:.1f}{unit}"
+                    self.record_fleet_event(
+                        feature_id=fid,
+                        event_type="threshold_breach",
+                        severity="ALERT",
+                        title=f"{fname}: {gm['label']} SLO breached",
+                        message=f"Lag SLO '{gm['label']}' is {val:.1f}{unit} ({cmp_txt}).",
+                        metric_key=mkey,
+                        metric_value=val,
+                        threshold_value=slo,
+                    )
+
+        self.flush_events_to_db(db)
+
+        # Auto-resolve threshold_breach events whose metric returned inside healthy thresholds
+        auto_resolved = 0
+        now_iso = datetime.now().isoformat()
+        open_tb = conn.execute(
+            "SELECT event_id, feature_id, metric_key FROM observability_fleet_events WHERE event_type = 'threshold_breach' AND status = 'OPEN'"
+        ).fetchall()
+        with conn:
+            for r in open_tb:
+                if (str(r[1]), str(r[2])) not in active_breach_keys:
+                    conn.execute(
+                        "UPDATE observability_fleet_events SET status = 'RESOLVED', last_seen_at = ? WHERE event_id = ?",
+                        (now_iso, str(r[0])),
+                    )
+                    auto_resolved += 1
+
+        self.record_metric("fleet_reliability", "open_threshold_breaches_count", float(breaches_active), "lead", "alerts")
+        return {
+            "evaluated": evaluated,
+            "breaches_active": breaches_active,
+            "auto_resolved": auto_resolved,
+        }
 
     def get_buffer_stats(self) -> Dict[str, Any]:
         with self._lock:
@@ -1539,9 +2208,144 @@ class ObservabilityBrain:
         except Exception:
             pass
 
+        # 3. Email Intelligence Live Lead/Lag Telemetry + OAuth Alerting
+        try:
+            if db is not None and hasattr(db, "get_email_intelligence_analytics"):
+                ea = db.get_email_intelligence_analytics()
+                pending_rep = float(ea.get("pending_replies", 0))
+                drafts_ready = float(ea.get("drafts_ready", 0))
+                respond_cnt = max(1, int((ea.get("counts") or {}).get("Respond", 0)))
+                draft_cov = min(100.0, round((drafts_ready / respond_cnt) * 100.0, 1))
+                inbox_health = float(ea.get("inbox_health_score", 100))
+                self.record_metric("email_intelligence", "email_pending_replies_count", pending_rep, "lead", "emails", ts=now_ts, bucket_key=bkey)
+                self.record_metric("email_intelligence", "email_inbox_health_score", inbox_health, "lag", "pts", ts=now_ts, bucket_key=bkey)
+                self.record_metric("email_intelligence", "email_draft_coverage_pct", draft_cov, "lag", "%", ts=now_ts, bucket_key=bkey)
+                harvested += 3
+
+            from fleet.integrations.gmail_client import gmail_manager
+            bf = gmail_manager.get_backfill_state()
+            budget = max(1, int(bf.get("daily_api_budget", 400)))
+            quota_pct = min(100.0, round((int(bf.get("api_calls_today", 0)) / budget) * 100.0, 1))
+            api_tot = max(1, int(bf.get("total_api_calls", 0)))
+            api_err = int(bf.get("total_errors", 0))
+            err_rate = 100.0 if bf.get("auth_status") == "reauth_required" else round((api_err / api_tot) * 100.0, 1)
+            self.record_metric("email_intelligence", "gmail_backfill_quota_pct", quota_pct, "lead", "%", ts=now_ts, bucket_key=bkey)
+            self.record_metric("email_intelligence", "gmail_api_error_rate_pct", err_rate, "lead", "%", ts=now_ts, bucket_key=bkey)
+            harvested += 2
+            if bf.get("auth_status") == "reauth_required":
+                self.record_fleet_event(
+                    feature_id="email_intelligence",
+                    agent_id="gmail",
+                    event_type="alert",
+                    severity="ALERT",
+                    title="Gmail OAuth token expired (invalid_grant)",
+                    message=str(bf.get("last_auth_error") or "Run setup_gmail.py to refresh Gmail OAuth token."),
+                    metric_key="gmail_api_error_rate_pct",
+                    metric_value=100.0,
+                    threshold_value=20.0,
+                )
+        except Exception:
+            pass
+
+        # 4. Tasks & Daily Briefing Lead/Lag Telemetry
+        try:
+            if db is not None and hasattr(db, "list_tasks"):
+                all_tasks = db.list_tasks(limit=200, exclude_tests=True)
+                if all_tasks:
+                    p1_open = sum(1 for t in all_tasks if t.get("priority") == "P1" and t.get("status") in ("pending", "in_progress"))
+                    done_cnt = sum(1 for t in all_tasks if t.get("status") in ("completed", "skipped"))
+                    comp_pct = round((done_cnt / max(1, len(all_tasks))) * 100.0, 1)
+                    self.record_metric("daily_briefing", "overdue_p1_tasks_count", float(p1_open), "lead", "tasks", ts=now_ts, bucket_key=bkey)
+                    self.record_metric("daily_briefing", "task_completion_rate_pct", comp_pct, "lag", "%", ts=now_ts, bucket_key=bkey)
+                    harvested += 2
+        except Exception:
+            pass
+
+        # 5. Health & Wellness Lead/Lag Telemetry
+        try:
+            if db is not None and hasattr(db, "list_medications"):
+                meds = db.list_medications()
+                total_m = len(meds)
+                taken_m = sum(1 for m in meds if m.get("taken_today"))
+                missed_m = max(0, total_m - taken_m)
+                water_info = db.get_water_intake_today() if hasattr(db, "get_water_intake_today") else {}
+                glasses = int((water_info or {}).get("glasses", 0))
+                target_g = max(1, int((water_info or {}).get("target_glasses", 8)))
+                deficit_g = max(0, target_g - glasses)
+                med_pct = (taken_m / max(1, total_m)) * 100.0 if total_m else 100.0
+                hyd_pct = min(100.0, (glasses / target_g) * 100.0)
+                adherence = round((med_pct * 0.6) + (hyd_pct * 0.4), 1)
+                self.record_metric("health_wellness", "meds_missed_today_count", float(missed_m), "lead", "doses", ts=now_ts, bucket_key=bkey)
+                self.record_metric("health_wellness", "hydration_deficit_glasses", float(deficit_g), "lead", "glasses", ts=now_ts, bucket_key=bkey)
+                self.record_metric("health_wellness", "wellness_adherence_pct", adherence, "lag", "%", ts=now_ts, bucket_key=bkey)
+                harvested += 3
+        except Exception:
+            pass
+
+        # 6. Feature Backlog & Every Custom Agent Lead/Lag Telemetry
+        try:
+            if db is not None and hasattr(db, "get_feature_backlog_stats"):
+                bs = db.get_feature_backlog_stats() or {}
+                b_tot = max(1, int(bs.get("total", 0)))
+                b_open = int(bs.get("unapproved", 0)) + int(bs.get("planned", 0))
+                b_done = int(bs.get("completed", 0))
+                self.record_metric("agent_backlog", "agent_queue_depth", float(b_open), "lead", "tasks", ts=now_ts, bucket_key=bkey)
+                self.record_metric("agent_backlog", "agent_success_rate_pct", round((b_done / b_tot) * 100.0, 1), "lag", "%", ts=now_ts, bucket_key=bkey)
+                harvested += 2
+        except Exception:
+            pass
+
+        try:
+            if agent_registry and hasattr(agent_registry, "agents") and db is not None and hasattr(db, "get_custom_agent_dashboard_state"):
+                for aid, ag in agent_registry.agents.items():
+                    if not getattr(ag, "is_custom", False):
+                        continue
+                    c_state = db.get_custom_agent_dashboard_state(aid)
+                    c_kpis = c_state.get("kpis") or {}
+                    due_soon = int(c_kpis.get("due_soon", 0))
+                    warns = int(c_kpis.get("warnings", 0))
+                    tot_ent = max(1, int(c_kpis.get("total_entries", 0)))
+                    fid_c = f"agent_{aid}"
+                    self.record_metric(fid_c, "agent_queue_depth", float(due_soon), "lead", "tasks", ts=now_ts, bucket_key=bkey)
+                    self.record_metric(fid_c, "agent_error_rate_pct", round((warns / tot_ent) * 100.0, 1), "lead", "%", ts=now_ts, bucket_key=bkey)
+                    overdue_items = [cd for cd in (c_state.get("countdowns") or []) if cd.get("urgency") == "overdue"]
+                    if overdue_items:
+                        self.record_fleet_event(
+                            feature_id=fid_c,
+                            agent_id=aid,
+                            event_type="warning",
+                            severity="WARNING",
+                            title=f"{getattr(ag, 'name', aid)}: {len(overdue_items)} overdue item(s)",
+                            message=f"Overdue: {overdue_items[0].get('title', '')} ({abs(int(overdue_items[0].get('days_left', 0)))}d overdue).",
+                            metric_key="agent_queue_depth",
+                            metric_value=float(len(overdue_items)),
+                            threshold_value=1.0,
+                        )
+                    harvested += 2
+        except Exception:
+            pass
+
+        # 7. Cross-Agent Fleet Reliability Telemetry
+        with self._lock:
+            api_tot = int(self._api_exec_counters["total"])
+            api_err = int(self._api_exec_counters["errors"])
+            api_slow = int(self._api_exec_counters["slow"])
+            api_lats = list(self._api_exec_counters["latencies"])
+        if api_tot > 0:
+            self.record_metric("fleet_reliability", "fleet_agent_error_rate_pct", round((api_err / api_tot) * 100.0, 2), "lead", "%", ts=now_ts, bucket_key=bkey)
+            self.record_metric("fleet_reliability", "slow_api_request_rate_pct", round((api_slow / api_tot) * 100.0, 2), "lead", "%", ts=now_ts, bucket_key=bkey)
+            self.record_metric("fleet_reliability", "fleet_availability_pct", round(100.0 - ((api_err / api_tot) * 100.0), 2), "lag", "%", ts=now_ts, bucket_key=bkey)
+            if api_lats:
+                s_lats = sorted(api_lats)
+                p95_val = s_lats[min(len(s_lats) - 1, int(len(s_lats) * 0.95))]
+                self.record_metric("fleet_reliability", "mean_agent_latency_p95_ms", round(float(p95_val), 2), "lag", "ms", ts=now_ts, bucket_key=bkey)
+            harvested += 4
+
         self.auto_discover_feature_metric_specs(agent_registry=agent_registry, db=db)
         flushed = self.flush_to_db(db, force=True)
-        return {"harvested": harvested, "flushed": flushed, "vitals": vitals}
+        threshold_res = self.evaluate_thresholds_and_emit_alerts(db=db, agent_registry=agent_registry)
+        self.flush_to_db(db, force=True)
+        return {"harvested": harvested, "flushed": flushed, "vitals": vitals, "thresholds": threshold_res}
 
     # ------------------------------------------------------------------
     # Baseline Telemetry Seeder (Only When DB Has Zero Samples Yet)
@@ -1646,6 +2450,25 @@ class ObservabilityBrain:
             self.record_step_hop("activity_recorder", "audio_fusion", "req_flow_gen", 29.0, ts=bts, bucket_key=bkey)
             self.record_step_hop("activity_recorder", "req_flow_gen", "unit_test_gen", 195.0, ts=bts, bucket_key=bkey)
             self.record_step_hop("activity_recorder", "unit_test_gen", "sandbox_run", 130.0, ts=bts, bucket_key=bkey)
+
+            # Fleet Reliability & Error Handling (agent error rate(t-1) -> fleet availability(t))
+            fr_err = float([0.5, 0.8, 1.4, 2.2, 3.8, 5.6, 7.2, 6.0, 4.1, 2.0, 1.0, 1.8, 3.5, 5.4, 6.8, 4.6, 2.4, 1.1][i])
+            fr_err_prev = float([0.5, 0.8, 1.4, 2.2, 3.8, 5.6, 7.2, 6.0, 4.1, 2.0, 1.0, 1.8, 3.5, 5.4, 6.8, 4.6, 2.4, 1.1][prev_i])
+            fr_slow = round(1.2 + fr_err * 0.9, 2)
+            fr_slow_prev = round(1.2 + fr_err_prev * 0.9, 2)
+            self.record_metric("fleet_reliability", "fleet_agent_error_rate_pct", fr_err, "lead", "%", ts=bts, bucket_key=bkey)
+            self.record_metric("fleet_reliability", "slow_api_request_rate_pct", fr_slow, "lead", "%", ts=bts, bucket_key=bkey)
+            self.record_metric("fleet_reliability", "open_threshold_breaches_count", float(1 if fr_err >= 4.0 else 0), "lead", "count", ts=bts, bucket_key=bkey)
+            self.record_metric("fleet_reliability", "fleet_availability_pct", round(max(85.0, 100.0 - fr_err_prev * 1.15), 2), "lag", "%", ts=bts, bucket_key=bkey)
+            self.record_metric("fleet_reliability", "mean_agent_latency_p95_ms", round(42.0 + fr_slow_prev * 34.0, 1), "lag", "ms", ts=bts, bucket_key=bkey)
+            self.record_step_hop("fleet_reliability", "http_in", "router_dispatch", 1.8, ts=bts, bucket_key=bkey)
+            self.record_step_hop("fleet_reliability", "router_dispatch", "agent_exec", round(28.0 + fr_slow * 12.0, 1), ts=bts, bucket_key=bkey)
+            self.record_step_hop("fleet_reliability", "agent_exec", "sqlite_commit", 6.5, ts=bts, bucket_key=bkey)
+            self.record_step_hop("fleet_reliability", "sqlite_commit", "response_emit", 2.2, ts=bts, bucket_key=bkey)
+
+            # Flush periodically during baseline seeding so the 512-slot ring buffer never evicts early buckets
+            if (i + 1) % 4 == 0:
+                self.flush_to_db(db, force=True)
 
         self.flush_to_db(db, force=True)
         return True
@@ -2427,6 +3250,474 @@ class ObservabilityBrain:
             "causal_insights": insights,
         }
 
+    # ------------------------------------------------------------------
+    # Fleet-Wide Lead & Lag Scorecard, Hypothesis Lab & Improvement Promotion
+    # ------------------------------------------------------------------
+    def build_fleet_lead_lag_scorecard(
+        self,
+        db: Any,
+        agent_registry: Optional[Any] = None,
+    ) -> List[Dict[str, Any]]:
+        """Builds a unified Lead & Lag health scorecard across every built-in and custom agent."""
+        self._ensure_schema(db)
+        self.flush_to_db(db, force=True)
+        specs = self.auto_discover_feature_metric_specs(agent_registry=agent_registry, db=db)
+        conn = db._get_connection()
+
+        # Latest sample per (feature_id, metric_key) using static SQL
+        latest_map: Dict[Tuple[str, str], float] = {}
+        sample_rows = conn.execute(
+            """
+            SELECT feature_id, metric_key, value
+            FROM observability_samples
+            WHERE metric_kind IN ('lead', 'lag')
+            ORDER BY ts DESC
+            LIMIT 4000
+            """
+        ).fetchall()
+        for r in sample_rows:
+            pair = (str(r[0]), str(r[1]))
+            if pair not in latest_map:
+                latest_map[pair] = round(float(r[2]), 2)
+
+        # Open event counts per feature_id
+        open_events_map: Dict[str, Dict[str, int]] = {}
+        ev_rows = conn.execute(
+            """
+            SELECT feature_id, severity, COUNT(*)
+            FROM observability_fleet_events
+            WHERE status != 'RESOLVED'
+            GROUP BY feature_id, severity
+            """
+        ).fetchall()
+        for r in ev_rows:
+            fid = str(r[0] or "fleet_reliability")
+            sev = str(r[1] or "INFO").upper()
+            cnt = int(r[2] or 0)
+            bucket = open_events_map.setdefault(fid, {"total": 0, "critical": 0, "alert": 0, "warning": 0, "info": 0})
+            bucket["total"] += cnt
+            if sev == "CRITICAL":
+                bucket["critical"] += cnt
+            elif sev == "ALERT":
+                bucket["alert"] += cnt
+            elif sev == "WARNING":
+                bucket["warning"] += cnt
+            else:
+                bucket["info"] += cnt
+
+        scorecard: List[Dict[str, Any]] = []
+        for sp in specs:
+            fid = str(sp["feature_id"])
+            lead_items: List[Dict[str, Any]] = []
+            lag_items: List[Dict[str, Any]] = []
+            penalty = 0
+            has_crit = False
+            has_warn = False
+
+            for m in sp.get("lead_metrics", []):
+                mk = str(m["key"])
+                val = latest_map.get((fid, mk))
+                warn_t = float(m.get("warn", 0.0))
+                crit_t = float(m.get("crit", 0.0))
+                if val is None:
+                    st = "NO_DATA"
+                elif crit_t > 0 and val >= crit_t:
+                    st = "CRIT"
+                    penalty += 25
+                    has_crit = True
+                elif warn_t > 0 and val >= warn_t:
+                    st = "WARN"
+                    penalty += 10
+                    has_warn = True
+                else:
+                    st = "OK"
+                lead_items.append({
+                    "key": mk,
+                    "label": str(m.get("label") or _humanize_identifier(mk)),
+                    "unit": str(m.get("unit") or ""),
+                    "latest": val,
+                    "warn": warn_t,
+                    "crit": crit_t,
+                    "status": st,
+                })
+
+            for m in sp.get("lag_metrics", []):
+                mk = str(m["key"])
+                val = latest_map.get((fid, mk))
+                slo = float(m.get("slo", 0.0))
+                higher_better = bool(m.get("higher_is_better", False))
+                if val is None:
+                    st = "NO_DATA"
+                elif higher_better and slo > 0 and val < slo:
+                    st = "BREACH"
+                    penalty += 20
+                    has_warn = True
+                elif (not higher_better) and slo > 0 and val > slo:
+                    st = "BREACH"
+                    penalty += 20
+                    has_warn = True
+                else:
+                    st = "OK"
+                lag_items.append({
+                    "key": mk,
+                    "label": str(m.get("label") or _humanize_identifier(mk)),
+                    "unit": str(m.get("unit") or ""),
+                    "latest": val,
+                    "slo": slo,
+                    "higher_is_better": higher_better,
+                    "status": st,
+                })
+
+            ev_stats = open_events_map.get(fid, {"total": 0, "critical": 0, "alert": 0, "warning": 0, "info": 0})
+            penalty += ev_stats["critical"] * 20 + ev_stats["alert"] * 12 + ev_stats["warning"] * 5
+            if ev_stats["critical"] > 0:
+                has_crit = True
+            elif ev_stats["alert"] > 0 or ev_stats["warning"] > 0:
+                has_warn = True
+
+            health_score = max(0, min(100, 100 - penalty))
+            overall_status = "CRITICAL" if (has_crit or health_score < 60) else ("DEGRADED" if (has_warn or health_score < 85) else "HEALTHY")
+
+            scorecard.append({
+                "feature_id": fid,
+                "name": str(sp.get("name") or fid),
+                "icon": str(sp.get("icon") or "🔭"),
+                "category": str(sp.get("category") or "Agent"),
+                "health_score": health_score,
+                "overall_status": overall_status,
+                "open_events": ev_stats,
+                "lead_metrics": lead_items,
+                "lag_metrics": lag_items,
+                "lead_breaches": sum(1 for x in lead_items if x["status"] in ("WARN", "CRIT")),
+                "lag_breaches": sum(1 for x in lag_items if x["status"] == "BREACH"),
+            })
+
+        scorecard.sort(key=lambda item: (item["health_score"], -item["open_events"]["total"], item["name"]))
+        return scorecard
+
+    def build_hypothesis_and_correlation_board(
+        self,
+        db: Any,
+        agent_registry: Optional[Any] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Evaluates all registered fleet hypotheses (Lead -> Lag pairs across every feature & agent),
+        exposing correlation, temporal lag, partial-r confounder control, Cohen's d, all 5 gates,
+        and actionable improvement recommendations ready to promote to Feature Backlog.
+        """
+        self._ensure_schema(db)
+        self.flush_to_db(db, force=True)
+        specs = self.auto_discover_feature_metric_specs(agent_registry=agent_registry, db=db)
+        conn = db._get_connection()
+        cpu_map = self._load_bucketed_series(conn, "system", "system_cpu_pct")
+
+        board: List[Dict[str, Any]] = []
+        for sp in specs:
+            fid = str(sp["feature_id"])
+            fname = str(sp.get("name") or fid)
+            ficon = str(sp.get("icon") or "🔭")
+            lead_labels = {str(m["key"]): str(m.get("label") or m["key"]) for m in sp.get("lead_metrics", [])}
+            lag_labels = {str(m["key"]): str(m.get("label") or m["key"]) for m in sp.get("lag_metrics", [])}
+
+            for edge in sp.get("causal_edges", []):
+                lead_k = str(edge["lead_key"])
+                lag_k = str(edge["lag_key"])
+                exp_sign = int(edge.get("expected_sign", 1))
+                mech = str(edge.get("mechanism") or "")
+                rem_id = str(edge.get("remediation_id") or "")
+                lead_map = self._load_bucketed_series(conn, fid, lead_k)
+                lag_map = self._load_bucketed_series(conn, fid, lag_k)
+                common_b = sorted(set(lead_map.keys()) & set(lag_map.keys()))
+
+                crit_in = edge.get("criticality_inputs") or {}
+                crit = evaluate_criticality_level(
+                    blast_radius=int(crit_in.get("blast_radius", 6)),
+                    security_privacy_data_impact=int(crit_in.get("security_privacy_data_impact", 0)),
+                    reversibility_risk=int(crit_in.get("reversibility_risk", 4)),
+                    user_behavior_contract_change=int(crit_in.get("user_behavior_contract_change", 4)),
+                    verification_uncertainty=int(crit_in.get("verification_uncertainty", 4)),
+                    hard_triggers=list(crit_in.get("hard_triggers") or []),
+                )
+
+                direction_word = "increases" if exp_sign >= 0 else "reduces"
+                lead_lbl = lead_labels.get(lead_k, _humanize_identifier(lead_k))
+                lag_lbl = lag_labels.get(lag_k, _humanize_identifier(lag_k))
+                hypothesis_stmt = f"Higher '{lead_lbl}' {direction_word} '{lag_lbl}' in {fname}."
+
+                if len(common_b) < 8:
+                    proof = {
+                        "verdict": "COLLECTING_SAMPLES",
+                        "is_causal": False,
+                        "failed_gate": f"Gate 0: Sample Size ({len(common_b)}/8 buckets)",
+                        "gates": {
+                            "gate1_statistical_association": False,
+                            "gate2_temporal_precedence": False,
+                            "gate3_confounder_control": False,
+                            "gate4_structural_mechanism": True,
+                            "gate5_dose_response": False,
+                        },
+                        "sample_count": len(common_b),
+                        "pearson_r": 0.0,
+                        "r_forward_lag1": 0.0,
+                        "r_reverse_lag1": 0.0,
+                        "partial_r_controlled": 0.0,
+                        "p_value": 1.0,
+                        "cohens_d": 0.0,
+                        "causal_confidence_pct": 0.0,
+                    }
+                else:
+                    xs = [lead_map[b] for b in common_b]
+                    ys = [lag_map[b] for b in common_b]
+                    zs = [cpu_map.get(b, 20.0) for b in common_b] if cpu_map else None
+                    proof = evaluate_5_gate_causation(
+                        lead_series=xs,
+                        lag_series=ys,
+                        confounder_series=zs,
+                        has_structural_dag_edge=True,
+                        expected_sign=exp_sign,
+                    )
+
+                guide = build_plain_english_insight_guide(
+                    {
+                        "feature_id": fid,
+                        "lead_metric": lead_k,
+                        "lag_metric": lag_k,
+                        "remediation_id": rem_id,
+                        "verdict": "VERIFIED_CAUSAL" if proof.get("is_causal") else str(proof.get("verdict") or "REJECTED_SPURIOUS"),
+                        "criticality_level": crit["level"],
+                        "causal_confidence_pct": proof.get("causal_confidence_pct", 0.0),
+                        "mechanism": mech,
+                        "failed_gate": proof.get("failed_gate", ""),
+                    },
+                    specs=specs,
+                )
+
+                board.append({
+                    "hypothesis_id": f"hyp:{fid}:{lead_k}->{lag_k}",
+                    "feature_id": fid,
+                    "feature_name": fname,
+                    "feature_icon": ficon,
+                    "lead_metric": lead_k,
+                    "lead_label": lead_lbl,
+                    "lag_metric": lag_k,
+                    "lag_label": lag_lbl,
+                    "expected_sign": exp_sign,
+                    "hypothesis_statement": hypothesis_stmt,
+                    "mechanism": mech,
+                    "remediation_id": rem_id,
+                    "criticality_level": crit["level"],
+                    "criticality_score": crit["score"],
+                    "verdict": proof["verdict"],
+                    "is_causal": bool(proof.get("is_causal", False)),
+                    "failed_gate": str(proof.get("failed_gate") or ""),
+                    "gates": proof.get("gates") or {},
+                    "sample_count": int(proof.get("sample_count", 0)),
+                    "pearson_r": float(proof.get("pearson_r", 0.0)),
+                    "r_forward_lag1": float(proof.get("r_forward_lag1", 0.0)),
+                    "r_reverse_lag1": float(proof.get("r_reverse_lag1", 0.0)),
+                    "partial_r_controlled": float(proof.get("partial_r_controlled", 0.0)),
+                    "p_value": float(proof.get("p_value", 1.0)),
+                    "cohens_d": float(proof.get("cohens_d", 0.0)),
+                    "causal_confidence_pct": float(proof.get("causal_confidence_pct", 0.0)),
+                    "suggested_improvement_title": guide.get("simple_title") or f"Improve {fname}: {lead_lbl} -> {lag_lbl}",
+                    "suggested_improvement_solution": guide.get("solution") or mech,
+                })
+
+        order_rank = {"VERIFIED_CAUSAL": 0, "COLLECTING_SAMPLES": 1, "REJECTED_SPURIOUS": 2, "INSUFFICIENT_DATA": 3}
+        board.sort(key=lambda x: (order_rank.get(x["verdict"], 4), -x["causal_confidence_pct"], -x["criticality_score"]))
+        return board
+
+    def test_custom_hypothesis(
+        self,
+        db: Any,
+        feature_id: str,
+        lead_metric: str,
+        lag_metric: str,
+        expected_sign: int = 1,
+        mechanism: str = "",
+        lead_feature_id: str = "",
+        agent_registry: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        Runs an on-demand 5-Gate Correlation-to-Causation proof test for ANY user-chosen
+        Lead -> Lag metric pair across the fleet and returns every gate result + improvement proposal.
+        """
+        self._ensure_schema(db)
+        self.flush_to_db(db, force=True)
+        fid = str(feature_id or "").strip()
+        l_fid = str(lead_feature_id or fid).strip() or fid
+        lead_k = str(lead_metric or "").strip()
+        lag_k = str(lag_metric or "").strip()
+        if not fid or not lead_k or not lag_k:
+            return {"status": "error", "message": "feature_id, lead_metric, and lag_metric are required."}
+
+        specs = self.auto_discover_feature_metric_specs(agent_registry=agent_registry, db=db)
+        spec_map = {str(s["feature_id"]): s for s in specs}
+        target_spec = spec_map.get(fid)
+        has_dag_edge = False
+        remediation_id = ""
+        edge_mechanism = mechanism
+        if target_spec:
+            for e in target_spec.get("causal_edges", []):
+                if e.get("lead_key") == lead_k and e.get("lag_key") == lag_k and l_fid == fid:
+                    has_dag_edge = True
+                    remediation_id = str(e.get("remediation_id") or "")
+                    if not edge_mechanism:
+                        edge_mechanism = str(e.get("mechanism") or "")
+                    break
+            if not has_dag_edge and l_fid == fid:
+                lead_keys = {str(m["key"]) for m in target_spec.get("lead_metrics", [])}
+                lag_keys = {str(m["key"]) for m in target_spec.get("lag_metrics", [])}
+                if lead_k in lead_keys and lag_k in lag_keys:
+                    has_dag_edge = True
+
+        conn = db._get_connection()
+        lead_map = self._load_bucketed_series(conn, l_fid, lead_k)
+        lag_map = self._load_bucketed_series(conn, fid, lag_k)
+        cpu_map = self._load_bucketed_series(conn, "system", "system_cpu_pct")
+        common_b = sorted(set(lead_map.keys()) & set(lag_map.keys()))
+
+        xs = [lead_map[b] for b in common_b]
+        ys = [lag_map[b] for b in common_b]
+        zs = [cpu_map.get(b, 20.0) for b in common_b] if cpu_map else None
+
+        exp_s = 1 if int(expected_sign) >= 0 else -1
+        proof = evaluate_5_gate_causation(
+            lead_series=xs,
+            lag_series=ys,
+            confounder_series=zs,
+            has_structural_dag_edge=has_dag_edge,
+            expected_sign=exp_s,
+        )
+
+        guide = build_plain_english_insight_guide(
+            {
+                "feature_id": fid,
+                "lead_metric": lead_k,
+                "lag_metric": lag_k,
+                "remediation_id": remediation_id,
+                "verdict": proof["verdict"],
+                "criticality_level": "L2",
+                "causal_confidence_pct": proof.get("causal_confidence_pct", 0.0),
+                "mechanism": edge_mechanism or f"Hypothesis test: {l_fid}.{lead_k} -> {fid}.{lag_k}",
+                "failed_gate": proof.get("failed_gate", ""),
+            },
+            specs=specs,
+        )
+
+        dir_txt = "positively drives" if exp_s > 0 else "inversely reduces"
+        hyp_stmt = f"H1: {l_fid}.{lead_k} {dir_txt} {fid}.{lag_k}"
+        sugg_title = f"Observability Improvement: Mitigate {_humanize_identifier(lead_k)} impact on {_humanize_identifier(lag_k)}"
+        sugg_desc = (
+            f"Hypothesis tested via 5-Gate Causal Proof ({proof['verdict']}, {proof.get('causal_confidence_pct', 0)}% confidence; "
+            f"n={proof.get('sample_count', 0)}, r={proof.get('pearson_r', 0)}, r_fwd={proof.get('r_forward_lag1', 0)}, "
+            f"partial_r|CPU={proof.get('partial_r_controlled', 0)}, Cohen's d={proof.get('cohens_d', 0)}). "
+            f"{guide.get('solution', '')}"
+        ).strip()
+
+        self.record_fleet_event(
+            feature_id=fid,
+            agent_id="hypothesis_lab",
+            event_type="hypothesis_test",
+            severity="INFO",
+            title=f"Hypothesis Test: {lead_k} -> {lag_k} ({proof['verdict']})",
+            message=f"{hyp_stmt} • n={proof.get('sample_count', 0)}, r={proof.get('pearson_r', 0)}, conf={proof.get('causal_confidence_pct', 0)}%",
+            metric_key=lead_k,
+            metric_value=float(proof.get("pearson_r", 0.0)),
+            details={"lag_metric": lag_k, "verdict": proof["verdict"], "is_causal": proof.get("is_causal", False)},
+        )
+        self.flush_events_to_db(db)
+
+        return {
+            "status": "ok",
+            "feature_id": fid,
+            "lead_feature_id": l_fid,
+            "lead_metric": lead_k,
+            "lag_metric": lag_k,
+            "expected_sign": exp_s,
+            "has_structural_dag_edge": has_dag_edge,
+            "hypothesis_statement": hyp_stmt,
+            "proof": proof,
+            "plain_english": guide,
+            "suggested_improvement_title": sugg_title,
+            "suggested_improvement_description": sugg_desc,
+        }
+
+    def promote_hypothesis_to_improvement(
+        self,
+        db: Any,
+        feature_id: str,
+        title: str,
+        description: str,
+        criticality_level: str = "L2",
+        remediation_id: str = "",
+    ) -> Dict[str, Any]:
+        """Promotes a tested hypothesis or verified causal insight directly into the Feature Backlog."""
+        self._ensure_schema(db)
+        clean_title = str(title or "").strip()[:180]
+        clean_desc = str(description or "").strip()[:1500]
+        if not clean_title:
+            return {"status": "error", "message": "Improvement title is required."}
+
+        crit_u = str(criticality_level or "L2").strip().upper()
+        priority = "P1" if crit_u in ("L4", "L3") else ("P2" if crit_u == "L2" else "P3")
+
+        existing = None
+        if hasattr(db, "find_feature_backlog_item_by_title"):
+            try:
+                existing = db.find_feature_backlog_item_by_title(clean_title)
+            except Exception:
+                existing = None
+
+        already_existed = False
+        backlog_id = 0
+        if existing and isinstance(existing, dict) and existing.get("id"):
+            already_existed = True
+            backlog_id = int(existing["id"])
+        elif hasattr(db, "add_feature_backlog_item"):
+            backlog_id = int(
+                db.add_feature_backlog_item(
+                    title=clean_title,
+                    description=clean_desc or f"Promoted from Observability Hypothesis Lab for {feature_id}.",
+                    category="Observability",
+                    priority=priority,
+                    status="Planned",
+                    target_version="v2.24.0",
+                )
+                or 0
+            )
+        else:
+            conn = db._get_connection()
+            now_iso = datetime.now().isoformat()
+            with conn:
+                cur = conn.execute(
+                    """
+                    INSERT INTO feature_backlog (title, description, category, priority, status, target_version, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (clean_title, clean_desc, "Observability", priority, "Planned", "v2.24.0", now_iso, now_iso),
+                )
+                backlog_id = int(cur.lastrowid or 0)
+
+        self.record_fleet_event(
+            feature_id=str(feature_id or "fleet_reliability"),
+            agent_id="hypothesis_lab",
+            event_type="improvement_promoted",
+            severity="INFO",
+            title=f"Promoted Improvement to Backlog: {clean_title[:80]}",
+            message=f"Backlog ID #{backlog_id} ({priority}) created from Observability Lab.",
+            details={"backlog_id": backlog_id, "remediation_id": remediation_id, "already_existed": already_existed},
+        )
+        self.flush_events_to_db(db)
+
+        return {
+            "status": "ok",
+            "backlog_item_id": backlog_id,
+            "already_existed": already_existed,
+            "priority": priority,
+            "title": clean_title,
+        }
+
     def refresh_daily_observability_digest(
         self,
         db: Any,
@@ -2455,6 +3746,19 @@ class ObservabilityBrain:
                             for entry in arr:
                                 if isinstance(entry, dict) and not entry.get("plain_english"):
                                     entry["plain_english"] = build_plain_english_insight_guide(entry)
+                    # Always refresh live fleet events & enrich newer observability panels if missing
+                    live_events = self.list_fleet_events(db, limit=60)
+                    ev_sum = self.get_fleet_events_summary(db)
+                    cached["fleet_events"] = live_events
+                    cached["fleet_events_summary"] = ev_sum
+                    if not cached.get("lead_lag_scorecard"):
+                        cached["lead_lag_scorecard"] = self.build_fleet_lead_lag_scorecard(db, agent_registry=agent_registry)
+                    if not cached.get("hypothesis_board"):
+                        cached["hypothesis_board"] = self.build_hypothesis_and_correlation_board(db, agent_registry=agent_registry)
+                    k_obj = cached.setdefault("kpis", {})
+                    k_obj["open_alerts_warnings"] = int(ev_sum.get("open_critical", 0) + ev_sum.get("open_alert", 0) + ev_sum.get("open_warning", 0))
+                    k_obj["open_critical_alerts"] = int(ev_sum.get("open_critical", 0) + ev_sum.get("open_alert", 0))
+                    k_obj["hypotheses_tracked"] = len(cached.get("hypothesis_board") or [])
                     cached["served_from_daily_cache"] = True
                     return cached
                 except Exception:
@@ -2547,6 +3851,10 @@ class ObservabilityBrain:
         total_samples = int(conn.execute("SELECT COUNT(*) FROM observability_samples").fetchone()[0])
         idle_status = self.check_system_idle_for_analysis(db=db)
         cfg = self.get_config(db)
+        fleet_events_list = self.list_fleet_events(db, limit=60)
+        ev_summary = self.get_fleet_events_summary(db)
+        lead_lag_scorecard = self.build_fleet_lead_lag_scorecard(db, agent_registry=agent_registry)
+        hypothesis_board = self.build_hypothesis_and_correlation_board(db, agent_registry=agent_registry)
 
         feature_summaries = [
             {
@@ -2557,6 +3865,8 @@ class ObservabilityBrain:
                 "hops_count": len(sp.get("steps", [])),
                 "lead_count": len(sp.get("lead_metrics", [])),
                 "lag_count": len(sp.get("lag_metrics", [])),
+                "lead_metrics": [{"key": m["key"], "label": m.get("label", m["key"]), "unit": m.get("unit", "")} for m in sp.get("lead_metrics", [])],
+                "lag_metrics": [{"key": m["key"], "label": m.get("label", m["key"]), "unit": m.get("unit", "")} for m in sp.get("lag_metrics", [])],
                 "verified_issues": sum(1 for x in verified_causal if x["feature_id"] == sp["feature_id"]),
                 "l4_pending": sum(1 for x in l4_decisions if x["feature_id"] == sp["feature_id"]),
             }
@@ -2579,10 +3889,19 @@ class ObservabilityBrain:
                 "spurious_correlations_rejected": len(rejected_spurious),
                 "overnight_upgrades_delivered": sum(1 for u in upgrade_runs if u["status"] == "APPLIED_VERIFIED"),
                 "l4_owner_decisions_pending": len(l4_decisions),
+                "open_alerts_warnings": int(ev_summary.get("open_critical", 0) + ev_summary.get("open_alert", 0) + ev_summary.get("open_warning", 0)),
+                "open_critical_alerts": int(ev_summary.get("open_critical", 0) + ev_summary.get("open_alert", 0)),
+                "hypotheses_tracked": len(hypothesis_board),
+                "lead_metrics_total": sum(len(sp.get("lead_metrics", [])) for sp in specs),
+                "lag_metrics_total": sum(len(sp.get("lag_metrics", [])) for sp in specs),
                 "by_criticality": level_counts,
             },
             "criticality_definitions": CRITICALITY_LEVEL_DEFINITIONS,
             "features": feature_summaries,
+            "lead_lag_scorecard": lead_lag_scorecard,
+            "fleet_events": fleet_events_list,
+            "fleet_events_summary": ev_summary,
+            "hypothesis_board": hypothesis_board,
             "verified_causal_insights": verified_causal,
             "rejected_spurious_correlations": rejected_spurious,
             "l4_owner_decision_queue": l4_decisions,

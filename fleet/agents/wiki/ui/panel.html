@@ -1,0 +1,65 @@
+<div class="agent-panel" id="panel-wiki">
+  <!-- Header & Offline Search Bar -->
+  <div class="card" style="margin-bottom: 14px; border-left: 4px solid #38bdf8; background: linear-gradient(135deg, rgba(15,23,42,0.95), rgba(14,42,68,0.78));">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <h2 style="margin: 0; font-size: 1.2rem; color: #f8fafc;">📚 Offline Wiki &amp; Engineering Docs</h2>
+          <span id="wikiStatsBadge" class="badge" style="background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); font-size: 10.5px;">Offline Ready</span>
+          <span class="badge" style="background: rgba(16,185,129,0.14); color: #34d399; border: 1px solid rgba(16,185,129,0.35); font-size: 10.5px;">✈️ 100% Offline • $0.00</span>
+        </div>
+        <div id="wikiSsdExportMeta" style="font-size: 11.5px; color: var(--text-muted); margin-top: 4px;">
+          Full-text searchable local Wiki &amp; Docs + standalone laptop SSD copy (works even without Wi-Fi or AFCC server).
+        </div>
+      </div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-sm btn-primary" id="btnWikiSyncSsd" onclick="window.OfflineWikiUI.exportOfflineSsd()" title="Rebuild standalone zero-internet HTML Wiki on C:\ SSD">💾 Sync C:\ Offline Copy</button>
+        <a class="btn btn-sm" href="/api/wiki/offline_bundle.html" target="_blank" rel="noopener noreferrer" style="text-decoration: none; border-color: rgba(56,189,248,0.4); color: #7dd3fc;" title="Open standalone searchable offline Wiki in a new tab">🌐 Open Standalone</a>
+        <a class="btn btn-sm" href="/api/wiki/offline_bundle.html?download=1" download="AFCC_Offline_Wiki.html" style="text-decoration: none; border-color: rgba(16,185,129,0.4); color: #34d399;" title="Download single-file searchable offline HTML Wiki">📥 Download HTML</a>
+        <button type="button" class="btn btn-sm" onclick="window.OfflineWikiUI.load(true)" title="Re-index markdown files from disk">🔄 Re-index</button>
+      </div>
+    </div>
+
+    <!-- Search Bar + Scope Pills -->
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px;">
+      <div style="flex: 1; min-width: 240px; position: relative;">
+        <input id="wikiSearchInput" type="search" placeholder="🔍 Search all Wiki pages, Architecture docs, APIs, Troubleshooting... (live full-text search)"
+          oninput="window.OfflineWikiUI.onSearchInput(this.value)"
+          onkeydown="if(event.key==='Escape'){this.value=''; window.OfflineWikiUI.clearSearch();}"
+          style="width: 100%; box-sizing: border-box; padding: 9px 13px; border-radius: 8px; background: rgba(2,6,23,0.85); color: #f8fafc; border: 1px solid rgba(56,189,248,0.38); font-size: 12.5px;">
+      </div>
+      <div id="wikiScopeBar" style="display: inline-flex; gap: 4px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-primary" data-wiki-scope="all" onclick="window.OfflineWikiUI.setScope('all')" style="font-size: 11px; padding: 5px 10px;" title="All">All</button>
+        <button type="button" class="btn" data-wiki-scope="wiki" onclick="window.OfflineWikiUI.setScope('wiki')" style="font-size: 11px; padding: 5px 10px; color: #38bdf8;" title="📚 Wiki">📚 Wiki</button>
+        <button type="button" class="btn" data-wiki-scope="docs" onclick="window.OfflineWikiUI.setScope('docs')" style="font-size: 11px; padding: 5px 10px; color: #a78bfa;" title="📐 Docs">📐 Docs</button>
+        <button type="button" class="btn" data-wiki-scope="guides" onclick="window.OfflineWikiUI.setScope('guides')" style="font-size: 11px; padding: 5px 10px; color: #34d399;" title="📄 Guides">📄 Guides</button>
+      </div>
+    </div>
+    <div id="wikiStatusLine" style="margin-top: 7px; font-size: 11px; color: #7dd3fc;">Loading offline wiki index...</div>
+  </div>
+
+  <!-- 3-Column Offline Wiki Workspace -->
+  <div class="card" style="padding: 0; overflow: hidden; border: 1px solid rgba(56,189,248,0.24);">
+    <div style="display: grid; grid-template-columns: minmax(220px, 260px) 1fr minmax(175px, 210px); min-height: 540px;">
+      <!-- Left Column: Categorized Page Tree -->
+      <div style="border-right: 1px solid rgba(148,163,184,0.16); background: rgba(15,23,42,0.62); padding: 10px; overflow-y: auto; max-height: 680px;">
+        <div style="display: flex; gap: 5px; margin-bottom: 8px;">
+          <button type="button" class="btn" id="btnWikiBack" onclick="window.OfflineWikiUI.goBack()" style="flex: 1; font-size: 10.5px; padding: 3px 6px;" title="Previous visited page">← Back</button>
+          <button type="button" class="btn" onclick="window.OfflineWikiUI.openPage('Home')" style="flex: 1; font-size: 10.5px; padding: 3px 6px;" title="Go to Wiki Home">🏠 Home</button>
+        </div>
+        <div id="wikiSidebarTree"></div>
+      </div>
+
+      <!-- Center Column: Markdown Reader / Search Results -->
+      <div id="wikiReaderPane" style="padding: 20px 26px; overflow-y: auto; max-height: 680px; background: rgba(2,6,23,0.42); line-height: 1.65;">
+        <div id="wikiArticleContent" style="max-width: 860px; margin: 0 auto; font-size: 13px; color: #e2e8f0;"></div>
+      </div>
+
+      <!-- Right Column: On This Page TOC -->
+      <div style="border-left: 1px solid rgba(148,163,184,0.16); background: rgba(15,23,42,0.52); padding: 12px 10px; overflow-y: auto; max-height: 680px;">
+        <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 8px;">On This Page</div>
+        <div id="wikiTocContainer" style="font-size: 11.5px;"></div>
+      </div>
+    </div>
+  </div>
+</div>

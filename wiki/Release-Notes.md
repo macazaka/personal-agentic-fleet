@@ -1,4 +1,4 @@
-# Release Notes & Version History (Current: `v2.23.0`)
+# Release Notes & Version History (Current: `v2.24.0`)
 
 This page is **automatically synchronized** from [`CHANGELOG.md`](https://github.com/macazaka/personal-agentic-fleet/blob/main/CHANGELOG.md) by `fleet.tools.doc_wiki_enhancer` whenever release versions or release notes are updated.
 
@@ -8,6 +8,30 @@ All notable changes to the **Personal Agentic Fleet** project will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.24.0] - 2026-12-15
+
+### Added
+- **Unified Telegram & WhatsApp Messaging Hub (`remote_chat`, Dual-Mode, $0.00 / 0 Tokens)**:
+  - **Telegram Personal Account (Telethon MTProto) + Official Bot API (`@BotFather`)**: Added [`telegram_client.py`](fleet/integrations/telegram_client.py) supporting interactive OTP/2FA login directly from the AFCC Dashboard to read & reply to personal Telegram DMs/groups/channels, alongside zero-dependency Bot API polling (`/getMe`, `/getUpdates`, `/sendMessage`) and automatic zero-token slash-command execution.
+  - **WhatsApp Web QR Bridge (Local Node.js Baileys Sidecar) + Official Meta WhatsApp Cloud API**: Added [`whatsapp_client.py`](fleet/integrations/whatsapp_client.py) and localhost-only `X-Bridge-Token`-authenticated [`whatsapp_web_bridge.mjs`](fleet/integrations/whatsapp_web_bridge.mjs) rendering a live scannable QR code in the Dashboard for personal WhatsApp sync & replies, plus Meta Graph API v20.0 messaging, HMAC-SHA256 webhook verification, and `wa.me` click-to-chat fallback.
+  - **Split-Pane Unified Inbox & DPAPI Vault**: Added persistent SQLite `messaging_chats` & `messaging_messages` tables, encrypted at-rest credential vault (`fleet/data/user/remote_chat_vault.json`), 1-click **➕ Add to Tasks**, **👍 OK / Mark Read**, **🚫 Ignore**, **📋 Push Daily Briefing**, and rich UI ([`panel.html`](fleet/agents/remote_chat/ui/panel.html), [`remote_chat.js`](fleet/web/static/js/remote_chat.js)).
+- **Offline Wiki & Engineering Docs Reader with Ranked Full-Text Search + Standalone Laptop SSD Export (`wiki`)**:
+  - Added [`offline_wiki.py`](fleet/core/offline_wiki.py) and built-in [`OfflineWikiAgent`](fleet/agents/wiki/agent.py) indexing all `48` local pages (`wiki/`, `docs/`, `fleet/docs/`, and root guides) with multi-term ranked full-text search, scope filters, contextual snippets, section heading jumps, and TOC navigation ([`panel.html`](fleet/agents/wiki/ui/panel.html), [`wiki.js`](fleet/web/static/js/wiki.js)).
+  - Added 1-click standalone zero-CDN offline HTML bundle export (`AFCC_Offline_Wiki.html` saved to `%LOCALAPPDATA%/PersonalAgenticFleet/offline_wiki/` and downloadable via `/api/wiki/offline_bundle.html`) so the full searchable Wiki works even without Wi-Fi, AFCC server, or external USB storage.
+- **Fleet-Wide Error Handling, Events/Alerts/Thresholds, Lead & Lag Scorecard & 5-Gate Hypothesis Testing Lab**:
+  - Instrumented [`base_agent.py`](fleet/core/base_agent.py) (`safe_execute_task`), [`event_bus.py`](fleet/core/event_bus.py), and [`router.py`](fleet/api/router.py) to capture unhandled agent/API exceptions and slow latencies into `observability_fleet_events` and `fleet_reliability` Lead/Lag metrics.
+  - Added automated Lead (`warn`/`crit`) and Lag SLO threshold evaluation with auto-resolution (`evaluate_thresholds_and_emit_alerts`), Fleet-Wide Lead & Lag Scorecard across all 15 agents, interactive 5-Gate Custom Hypothesis Testing (`POST /api/observability/hypothesis/test`), and 1-click **Promote to Feature Backlog** (`POST /api/observability/hypothesis/promote`) in [`observability_brain.py`](fleet/core/observability_brain.py), [`observability_api.py`](fleet/api/observability_api.py), and [`observability.js`](fleet/web/static/js/observability.js).
+- **3-Month Quota-Paced Multi-Day Gmail Backfill, OK/Mark Read & Calendar Agenda Action Buttons**:
+  - Added quota-paced 3-month (`Dec → Nov → Oct`) resumable Gmail backfill with agent-wide error handling and encrypted token decryption fix in [`gmail_client.py`](fleet/integrations/gmail_client.py), [`email_api.py`](fleet/api/email_api.py), and [`daemon.py`](fleet/daemon.py).
+  - Added **👍 OK / Mark Read** button with Gmail `UNREAD` label sync in [`emails.js`](fleet/web/static/js/emails.js) and actionable **🚫 Ignore**, **✅ Done**, **⏰ Snooze 4h**, **➕ Add Prep Task**, **✉️ Draft RSVP**, and **🎥 Join Meeting** controls on **Calendar Agenda & Meeting Prep** in [`briefing.py`](fleet/core/briefing.py) and [`briefing.js`](fleet/web/static/js/briefing.js).
+
+### Fixed
+- **Systemic Custom Agent State Fetch Resilience**: Added `studioFetchJsonWithRetry` with in-flight deduplication, session cache fallback, inline Retry banner, and backend SQLite I/O retry + structured JSON 404 handling in [`create_agent.js`](fleet/web/static/js/create_agent.js) and [`registry.py`](fleet/core/registry.py).
+- **Observability Baseline Seeding Ring-Buffer Flush**: Added periodic flushes inside `_ensure_baseline_samples_if_empty` so baseline buckets are never evicted from the bounded 512-slot ring buffer.
+- **Pyright Runtime Exclusion**: Excluded `fleet/data` and `node_modules` in [`pyproject.toml`](pyproject.toml) to keep static type checks fast and focused on first-party source.
 
 ---
 

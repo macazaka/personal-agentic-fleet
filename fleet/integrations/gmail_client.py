@@ -7,13 +7,15 @@ Includes simulated mock mode if credentials.json is not yet provided.
 """
 
 import base64
+import calendar
 from email.message import EmailMessage
 import json
 import os
 import re
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from fleet.config import DATA_DIR, USER_NAME
 from fleet.core.database import FleetDatabase
@@ -44,20 +46,148 @@ TOKEN_FILE = DATA_DIR / "gmail_token.json"
 
 
 
-def get_two_month_lookback_query() -> str:
+def compute_lookback_months(
+    months_back: int = 2,
+    reference_date: Optional[datetime] = None,
+) -> List[str]:
     """
-    Computes query date starting from the 1st of the previous month.
+    Returns ordered YYYY-MM keys covering the current month plus `months_back` full prior months,
+    newest first (e.g., on 2026-12-05 with months_back=2 -> ['2026-12', '2026-11', '2026-10']).
+    """
+    ref = reference_date or datetime.now()
+    y, m = ref.year, ref.month
+    months: List[str] = []
+    for _ in range(max(0, int(months_back)) + 1):
+        months.append(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    return months
+
+
+def build_month_gmail_query(
+    month_key: str,
+    label_map: Optional[Dict[int, str]] = None,
+) -> str:
+    """
+    Builds a strict Gmail search query for a single YYYY-MM month window
+    (`after:YYYY/MM/01 before:NEXT_YYYY/NEXT_MM/01`), excluding already-labeled Fleet emails.
+    """
+    parts = str(month_key or "").split("-")
+    y = int(parts[0])
+    m = int(parts[1])
+    next_y = y + 1 if m == 12 else y
+    next_m = 1 if m == 12 else m + 1
+    start_str = f"{y:04d}/{m:02d}/01"
+    end_str = f"{next_y:04d}/{next_m:02d}/01"
+    lmap = label_map or CATEGORY_LABEL_MAP
+    exclusions = " ".join([f'-label:"{label}"' for label in lmap.values()])
+    return f"after:{start_str} before:{end_str} {exclusions}"
+
+
+def get_two_month_lookback_query(
+    months_back: int = 2,
+    reference_date: Optional[datetime] = None,
+) -> str:
+    """
+    Computes query date starting from the 1st of the month `months_back` months prior
+    (e.g., in Dec 2026 with months_back=2 -> after:2026/10/01 covering Oct, Nov, and Dec).
     Excludes emails that already have one of our Fleet labels (incremental delta sync).
     """
-    now = datetime.now()
-    first_of_this_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    last_month_end = first_of_this_month - timedelta(days=1)
-    start_of_last_month = last_month_end.replace(day=1)
-    date_str = start_of_last_month.strftime("%Y/%m/%d")
+    months = compute_lookback_months(months_back=months_back, reference_date=reference_date)
+    oldest = months[-1]  # e.g. '2026-10'
+    y, m = oldest.split("-")
+    date_str = f"{int(y):04d}/{int(m):02d}/01"
 
     # Incremental exclusion
     exclusions = " ".join([f'-label:"{label}"' for label in CATEGORY_LABEL_MAP.values()])
     return f"after:{date_str} {exclusions}"
+
+
+def classify_gmail_api_error(exc: Exception) -> Dict[str, Any]:
+    """
+    Deterministically categorizes Google Gmail API / OAuth / network errors so the agent
+    can choose the exact recovery path (retry, quota pause, re-auth pause, or skip message).
+    """
+    raw = f"{type(exc).__name__}: {exc}"
+    low = raw.lower()
+    http_status = 0
+    resp_obj = getattr(exc, "resp", None)
+    if resp_obj is not None:
+        try:
+            http_status = int(getattr(resp_obj, "status", 0) or 0)
+        except Exception:
+            http_status = 0
+
+    if (
+        "invalid_grant" in low
+        or "refresherror" in low
+        or "token has been expired or revoked" in low
+        or "invalid credentials" in low
+        or http_status == 401
+    ):
+        return {
+            "category": "auth_expired",
+            "http_status": http_status or 401,
+            "retryable": False,
+            "pause_reason": "paused_auth",
+            "detail": raw,
+            "action_hint": "Gmail OAuth token expired or revoked. Run `C:\\Python314\\python.exe setup_gmail.py` to re-authorize Gmail, then click Resume Backfill.",
+        }
+
+    if (
+        http_status == 429
+        or "ratelimitexceeded" in low
+        or "userratelimitexceeded" in low
+        or "dailylimitexceeded" in low
+        or "quotaexceeded" in low
+        or "quota exceeded" in low
+        or "too many requests" in low
+    ):
+        is_daily = "dailylimitexceeded" in low or "quotaexceeded" in low or "quota exceeded" in low
+        return {
+            "category": "rate_limit",
+            "http_status": http_status or 429,
+            "retryable": not is_daily,
+            "is_daily_quota": is_daily,
+            "pause_reason": "paused_quota",
+            "detail": raw,
+            "action_hint": "Google Gmail API rate/quota limit reached. Backfill cursor saved and scheduled to auto-resume safely.",
+        }
+
+    if (
+        http_status in (500, 502, 503, 504)
+        or isinstance(exc, (TimeoutError, ConnectionError, OSError))
+        or any(k in low for k in ("timed out", "timeout", "connection reset", "broken pipe", "ssl", "temporary failure", "eof occurred"))
+    ):
+        return {
+            "category": "transient_network",
+            "http_status": http_status or 503,
+            "retryable": True,
+            "pause_reason": "paused_error",
+            "detail": raw,
+            "action_hint": "Temporary network or Google backend hiccup; will retry automatically.",
+        }
+
+    if http_status == 404 or "notfound" in low or "requested entity was not found" in low:
+        return {
+            "category": "not_found",
+            "http_status": 404,
+            "retryable": False,
+            "pause_reason": "",
+            "detail": raw,
+            "action_hint": "Message or draft no longer exists in Gmail; skipped safely.",
+        }
+
+    return {
+        "category": "client_error" if 400 <= http_status < 500 else "unknown",
+        "http_status": http_status,
+        "retryable": False,
+        "pause_reason": "paused_error",
+        "detail": raw,
+        "action_hint": "Inspect recent_errors in Email Intelligence backfill status.",
+    }
 
 
 def extract_unsubscribe_info(headers: Dict[str, str], snippet: str = "") -> Dict[str, Any]:
@@ -118,14 +248,15 @@ class GmailManager:
         self.service = None
         self.label_ids: Dict[int, str] = {}
         self.is_connected = False
+        self.auth_status: str = "disconnected"
+        self.last_auth_error: str = ""
         self._init_service()
 
     def _init_service(self):
-        """Attempt to initialize the official Google API Gmail service."""
+        """Attempt to initialize the official Google API Gmail service with structured auth diagnostics."""
         try:
             from google.auth.transport.requests import Request
             from google.oauth2.credentials import Credentials
-            from google_auth_oauthlib.flow import InstalledAppFlow
             from googleapiclient.discovery import build
 
             if os.environ.get("FLEET_TEST_MODE") == "1":
@@ -133,16 +264,16 @@ class GmailManager:
                 from unittest.mock import Mock
                 if not isinstance(getattr(Credentials, "from_authorized_user_file", None), Mock):
                     self.is_connected = False
+                    self.auth_status = "test_offline"
                     return
 
             creds = None
             if TOKEN_FILE.exists():
-                creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
                 from unittest.mock import Mock
                 if isinstance(getattr(Credentials, "from_authorized_user_file", None), Mock):
                     creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
                 else:
-                    from fleet.core.crypto_vault import read_encrypted_json_file, write_encrypted_json_file
+                    from fleet.core.crypto_vault import read_encrypted_json_file
                     tok_info = read_encrypted_json_file(TOKEN_FILE)
                     if isinstance(tok_info, dict) and hasattr(Credentials, "from_authorized_user_info"):
                         creds = Credentials.from_authorized_user_info(tok_info, SCOPES)
@@ -158,14 +289,74 @@ class GmailManager:
                     except Exception:
                         with open(TOKEN_FILE, "w") as token:
                             token.write(creds.to_json())
+            else:
+                self.auth_status = "missing_token" if get_credentials_file().exists() else "missing_credentials"
 
             if creds and creds.valid:
                 self.service = build("gmail", "v1", credentials=creds)
                 self.is_connected = True
+                self.auth_status = "connected"
+                self.last_auth_error = ""
                 self._ensure_labels_exist()
         except Exception as e:
             self.is_connected = False
-            # Silent fallback to mock mode
+            err_info = classify_gmail_api_error(e)
+            self.auth_status = "reauth_required" if err_info["category"] == "auth_expired" else "error"
+            self.last_auth_error = err_info["detail"]
+            try:
+                self.db.log_activity("GmailManager", "auth_init_warning", err_info["detail"][:240])
+            except Exception:
+                pass
+
+    def reconnect_gmail(self) -> Dict[str, Any]:
+        """Re-attempts non-interactive Gmail OAuth initialization / refresh and reports exact auth health."""
+        self.service = None
+        self.is_connected = False
+        self.label_ids.clear()
+        self._init_service()
+        return {
+            "status": "connected" if self.is_connected else "reauth_required",
+            "connected_to_live_gmail": self.is_connected,
+            "auth_status": self.auth_status,
+            "last_auth_error": self.last_auth_error,
+            "credentials_present": get_credentials_file().exists(),
+            "token_present": TOKEN_FILE.exists(),
+            "reauth_command": "C:\\Python314\\python.exe setup_gmail.py" if not self.is_connected else "",
+        }
+
+    def _execute_gmail_call(
+        self,
+        op_name: str,
+        fn: Callable[[], Any],
+        max_retries: int = 3,
+        base_delay: float = 1.0,
+    ) -> Tuple[Optional[Any], Optional[Dict[str, Any]]]:
+        """
+        Centralized fault-tolerant Gmail API executor with exponential backoff for transient
+        network & burst 429 rate-limit errors, immediate abort on expired OAuth (`invalid_grant`),
+        and structured activity logging.
+        """
+        last_err_info: Optional[Dict[str, Any]] = None
+        for attempt in range(max_retries + 1):
+            try:
+                return fn(), None
+            except Exception as exc:
+                err_info = classify_gmail_api_error(exc)
+                last_err_info = err_info
+                if err_info["category"] == "auth_expired":
+                    self.is_connected = False
+                    self.auth_status = "reauth_required"
+                    self.last_auth_error = err_info["detail"]
+                    self.db.log_activity("GmailManager", f"{op_name}_auth_error", err_info["detail"][:240])
+                    return None, err_info
+                if err_info.get("retryable") and attempt < max_retries:
+                    delay = min(12.0, base_delay * (2 ** attempt))
+                    if os.environ.get("FLEET_TEST_MODE") != "1":
+                        time.sleep(delay)
+                    continue
+                self.db.log_activity("GmailManager", f"{op_name}_error", err_info["detail"][:240])
+                return None, err_info
+        return None, last_err_info
 
     def authenticate_interactive(self):
         """Called interactively by setup_gmail.py to open browser and authorize."""
@@ -898,17 +1089,29 @@ class GmailManager:
         followup_status: str,
         snooze_hours: int = 0,
     ) -> Dict[str, Any]:
-        """Upgrade #7: Sets follow-up status (needs_reply / draft_ready / snoozed / done) with optional snooze timer."""
+        """Upgrade #7: Sets follow-up / acknowledged state (needs_reply / draft_ready / snoozed / done) and marks Read in Gmail when done."""
         snoozed_until = ""
         if followup_status == "snoozed":
             hrs = max(1, int(snooze_hours or 4))
             snoozed_until = (datetime.now() + timedelta(hours=hrs)).isoformat()
+        marked_read_in_gmail = False
+        if followup_status == "done" and self.is_connected and self.service and message_id:
+            try:
+                self.service.users().messages().modify(
+                    userId="me",
+                    id=message_id,
+                    body={"removeLabelIds": ["UNREAD"]},
+                ).execute()
+                marked_read_in_gmail = True
+            except Exception as exc:
+                self.db.log_activity("GmailManager", "mark_read_error", str(exc))
         ok = self.db.update_email_followup(message_id, followup_status, snoozed_until=snoozed_until)
         return {
             "status": "success" if ok else "not_found",
             "message_id": message_id,
             "followup_status": followup_status,
             "snoozed_until": snoozed_until,
+            "marked_read_in_gmail": marked_read_in_gmail,
         }
 
     def bulk_action_sender(self, sender: str, action: str = "move_ignore") -> Dict[str, Any]:
@@ -938,6 +1141,517 @@ class GmailManager:
             "action": action,
             "processed_count": processed,
         }
+
+    # --- Quota-Paced Multi-Day Resumable Backfill Engine (Dec / Nov / Oct) ---
+    def _default_backfill_state(
+        self,
+        months_back: int = 2,
+        batch_size: int = 50,
+        daily_api_budget: int = 400,
+        move_to_folders: bool = True,
+        auto_draft_respond: bool = True,
+        reference_date: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        now = reference_date or datetime.now()
+        months = compute_lookback_months(months_back=months_back, reference_date=now)
+        per_month = {
+            mk: {
+                "month": mk,
+                "status": "pending",
+                "processed": 0,
+                "moved": 0,
+                "drafted": 0,
+                "skipped_known": 0,
+                "errors": 0,
+            }
+            for mk in months
+        }
+        return {
+            "job_id": f"gmail_backfill_{now.strftime('%Y%m%d_%H%M%S')}",
+            "status": "idle",
+            "months": months,
+            "months_back": int(months_back),
+            "current_month_idx": 0,
+            "next_page_token": "",
+            "batch_size": max(5, min(200, int(batch_size or 50))),
+            "daily_api_budget": max(20, min(5000, int(daily_api_budget or 400))),
+            "move_to_folders": bool(move_to_folders),
+            "auto_draft_respond": bool(auto_draft_respond),
+            "quota_date": now.strftime("%Y-%m-%d"),
+            "api_calls_today": 0,
+            "total_api_calls": 0,
+            "total_processed": 0,
+            "total_moved": 0,
+            "total_drafted": 0,
+            "total_skipped_known": 0,
+            "total_errors": 0,
+            "per_month_stats": per_month,
+            "recent_errors": [],
+            "last_error": "",
+            "last_error_category": "",
+            "action_hint": "",
+            "next_scheduled_run_at": "",
+            "started_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+            "completed_at": "",
+        }
+
+    def get_backfill_state(self, reference_date: Optional[datetime] = None) -> Dict[str, Any]:
+        """Reads the persisted multi-day Gmail backfill cursor & quota state from SQLite."""
+        raw = self.db.get_setting("gmail_backfill_state_json", "") if hasattr(self.db, "get_setting") else ""
+        state: Dict[str, Any] = {}
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    state = parsed
+            except Exception:
+                state = {}
+        if not state or not state.get("months"):
+            state = self._default_backfill_state(months_back=2, reference_date=reference_date)
+
+        today_str = (reference_date or datetime.now()).strftime("%Y-%m-%d")
+        if state.get("quota_date") != today_str:
+            state["quota_date"] = today_str
+            state["api_calls_today"] = 0
+
+        state["connected_to_live_gmail"] = self.is_connected
+        state["auth_status"] = self.auth_status
+        state["last_auth_error"] = self.last_auth_error
+        return state
+
+    def _save_backfill_state(self, state: Dict[str, Any]) -> None:
+        state["updated_at"] = datetime.now().isoformat()
+        if hasattr(self.db, "set_setting"):
+            persist = {
+                k: v for k, v in state.items()
+                if k not in ("connected_to_live_gmail", "auth_status", "last_auth_error")
+            }
+            self.db.set_setting("gmail_backfill_state_json", json.dumps(persist, ensure_ascii=False))
+
+    def _append_backfill_error(self, state: Dict[str, Any], err_info: Dict[str, Any], context: str = "") -> None:
+        state["total_errors"] = int(state.get("total_errors", 0)) + 1
+        state["last_error"] = err_info.get("detail", "")
+        state["last_error_category"] = err_info.get("category", "unknown")
+        state["action_hint"] = err_info.get("action_hint", "")
+        rec = list(state.get("recent_errors") or [])
+        rec.append({
+            "at": datetime.now().isoformat(),
+            "context": context,
+            "category": err_info.get("category", "unknown"),
+            "http_status": err_info.get("http_status", 0),
+            "detail": str(err_info.get("detail", ""))[:240],
+        })
+        state["recent_errors"] = rec[-20:]
+
+    def pause_backfill(self) -> Dict[str, Any]:
+        """Pauses any active multi-day backfill while preserving exact pagination cursor."""
+        state = self.get_backfill_state()
+        if state.get("status") != "completed":
+            state["status"] = "paused_user"
+            state["next_scheduled_run_at"] = ""
+            self._save_backfill_state(state)
+        return self.get_backfill_state()
+
+    def should_daemon_resume_backfill(self, now: Optional[datetime] = None) -> bool:
+        """Returns True when FleetDaemon should automatically run the next multi-day backfill batch."""
+        if not self.is_connected or not self.service:
+            return False
+        state = self.get_backfill_state(reference_date=now)
+        st = str(state.get("status") or "idle")
+        if st not in ("running", "paused_quota", "paused_error"):
+            return False
+        if int(state.get("api_calls_today", 0)) >= int(state.get("daily_api_budget", 400)):
+            return False
+        next_at = str(state.get("next_scheduled_run_at") or "").strip()
+        if next_at:
+            try:
+                ref_now = now or datetime.now()
+                if datetime.fromisoformat(next_at) > ref_now:
+                    return False
+            except Exception:
+                pass
+        return True
+
+    def run_backfill_batch(
+        self,
+        months_back: int = 2,
+        batch_size: int = 50,
+        daily_api_budget: int = 400,
+        move_to_folders: bool = True,
+        auto_draft_respond: bool = True,
+        reset: bool = False,
+        sleep_between_calls: float = 0.15,
+        reference_date: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """
+        Executes ONE quota-safe batch of the multi-month (Dec -> Nov -> Oct) Gmail backfill:
+          - Respects `daily_api_budget` and automatically saves exact `next_page_token` cursor
+            for multi-day resumption if quota or Google 429 rate limit is reached.
+          - Skips already-cached message IDs to minimize Google API quota burn.
+          - Moves every classified email to its target Gmail label (Meetings, Respond, Note, FYI, Ignore)
+            and auto-drafts threaded replies in Gmail Drafts for Respond emails.
+          - Handles auth expiry (`invalid_grant`), transient network errors, and per-message 404s cleanly.
+        """
+        now = reference_date or datetime.now()
+        today_str = now.strftime("%Y-%m-%d")
+
+        if reset:
+            state = self._default_backfill_state(
+                months_back=months_back,
+                batch_size=batch_size,
+                daily_api_budget=daily_api_budget,
+                move_to_folders=move_to_folders,
+                auto_draft_respond=auto_draft_respond,
+                reference_date=now,
+            )
+        else:
+            state = self.get_backfill_state(reference_date=now)
+            expected_months = compute_lookback_months(months_back=months_back, reference_date=now)
+            if state.get("status") in ("idle", "completed") or state.get("months") != expected_months:
+                state = self._default_backfill_state(
+                    months_back=months_back,
+                    batch_size=batch_size,
+                    daily_api_budget=daily_api_budget,
+                    move_to_folders=move_to_folders,
+                    auto_draft_respond=auto_draft_respond,
+                    reference_date=now,
+                )
+            else:
+                state["batch_size"] = max(5, min(200, int(batch_size or state.get("batch_size", 50))))
+                state["daily_api_budget"] = max(20, min(5000, int(daily_api_budget or state.get("daily_api_budget", 400))))
+                state["move_to_folders"] = bool(move_to_folders)
+                state["auto_draft_respond"] = bool(auto_draft_respond)
+
+        if state.get("quota_date") != today_str:
+            state["quota_date"] = today_str
+            state["api_calls_today"] = 0
+
+        # If disconnected / OAuth expired, still enrich & auto-draft local cached emails and pause cleanly
+        if not self.is_connected or not self.service:
+            prefs = self._get_email_automation_prefs()
+            local_drafts = 0
+            if auto_draft_respond:
+                try:
+                    d_res = self.draft_replies_for_respond_emails(
+                        tone=prefs.get("draft_tone", "professional"),
+                        only_missing=True,
+                    )
+                    local_drafts = int(d_res.get("drafts_created", 0))
+                    state["total_drafted"] = int(state.get("total_drafted", 0)) + local_drafts
+                except Exception:
+                    pass
+            state["status"] = "paused_auth"
+            state["last_error_category"] = "auth_expired" if self.auth_status == "reauth_required" else "disconnected"
+            state["last_error"] = self.last_auth_error or "Live Gmail OAuth connection is not active."
+            state["action_hint"] = (
+                "Run `C:\\Python314\\python.exe setup_gmail.py` to refresh Gmail OAuth, "
+                "then click Resume Backfill (or let FleetDaemon auto-resume)."
+            )
+            self._save_backfill_state(state)
+            out = self.get_backfill_state()
+            out["batch_summary"] = {
+                "batch_processed": 0,
+                "batch_moved": 0,
+                "batch_drafted": local_drafts,
+                "api_calls_this_batch": 0,
+                "local_cached_drafts_created": local_drafts,
+            }
+            return out
+
+        # Check daily Google API call budget BEFORE issuing calls
+        budget = int(state["daily_api_budget"])
+        if int(state["api_calls_today"]) >= budget:
+            tomorrow_8am = (now + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+            state["status"] = "paused_quota"
+            state["next_scheduled_run_at"] = tomorrow_8am.isoformat()
+            state["action_hint"] = (
+                f"Daily Google API budget ({state['api_calls_today']}/{budget} calls) reached. "
+                f"Auto-scheduled to resume on {tomorrow_8am.strftime('%Y-%m-%d %H:%M')}."
+            )
+            self._save_backfill_state(state)
+            out = self.get_backfill_state(reference_date=now)
+            out["batch_summary"] = {"batch_processed": 0, "batch_moved": 0, "batch_drafted": 0, "api_calls_this_batch": 0}
+            return out
+
+        # Ensure Gmail labels exist before moving
+        if len(self.label_ids) < len(CATEGORIES):
+            self._ensure_labels_exist()
+
+        prefs = self._get_email_automation_prefs()
+        custom_rules = self.db.list_email_rules() if hasattr(self.db, "list_email_rules") else []
+        vip_senders = prefs["vip_senders"]
+        label_style = prefs["label_style"]
+        active_lmap = get_label_map(label_style)
+        known_ids = self.db.get_known_email_ids()
+
+        months: List[str] = list(state.get("months") or [])
+        m_idx = int(state.get("current_month_idx", 0))
+        page_token = str(state.get("next_page_token") or "")
+        max_batch = int(state["batch_size"])
+
+        state["status"] = "running"
+        state["last_error"] = ""
+        state["last_error_category"] = ""
+        state["action_hint"] = ""
+
+        batch_processed = 0
+        batch_moved = 0
+        batch_drafted = 0
+        api_calls_this_batch = 0
+
+        def _budget_left() -> int:
+            return max(0, budget - int(state["api_calls_today"]))
+
+        def _consume_call(n: int = 1) -> None:
+            nonlocal api_calls_this_batch
+            api_calls_this_batch += n
+            state["api_calls_today"] = int(state.get("api_calls_today", 0)) + n
+            state["total_api_calls"] = int(state.get("total_api_calls", 0)) + n
+
+        while m_idx < len(months) and batch_processed < max_batch:
+            if _budget_left() <= 1:
+                tomorrow_8am = (now + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+                state["status"] = "paused_quota"
+                state["current_month_idx"] = m_idx
+                state["next_page_token"] = page_token
+                state["next_scheduled_run_at"] = tomorrow_8am.isoformat()
+                state["action_hint"] = (
+                    f"Daily API budget ({state['api_calls_today']}/{budget}) reached during {months[m_idx]}. "
+                    f"Cursor saved; will auto-resume {tomorrow_8am.strftime('%Y-%m-%d %H:%M')}."
+                )
+                break
+
+            month_key = months[m_idx]
+            m_stats = state["per_month_stats"].setdefault(
+                month_key,
+                {"month": month_key, "status": "running", "processed": 0, "moved": 0, "drafted": 0, "skipped_known": 0, "errors": 0},
+            )
+            m_stats["status"] = "running"
+
+            month_query = build_month_gmail_query(month_key, label_map=active_lmap)
+            remaining_for_batch = max(1, min(max_batch - batch_processed, _budget_left() - 1))
+
+            def _backfill_list_call(q: str, mr: int, pt: str) -> Callable[[], Any]:
+                def _call() -> Any:
+                    kwargs: Dict[str, Any] = {"userId": "me", "q": q, "maxResults": mr}
+                    if pt:
+                        kwargs["pageToken"] = pt
+                    return self.service.users().messages().list(**kwargs).execute()  # type: ignore[union-attr]
+                return _call
+
+            _consume_call(1)
+            list_res, list_err = self._execute_gmail_call(
+                "backfill_list",
+                _backfill_list_call(month_query, remaining_for_batch, page_token),
+            )
+            if list_err is not None or list_res is None:
+                err_obj = list_err or {"category": "unknown", "detail": "Empty list response"}
+                self._append_backfill_error(state, err_obj, context=f"list:{month_key}")
+                m_stats["errors"] = int(m_stats.get("errors", 0)) + 1
+                state["current_month_idx"] = m_idx
+                state["next_page_token"] = page_token
+                if err_obj["category"] == "auth_expired":
+                    state["status"] = "paused_auth"
+                elif err_obj["category"] == "rate_limit":
+                    resume_dt = (
+                        (now + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+                        if err_obj.get("is_daily_quota")
+                        else (now + timedelta(minutes=30))
+                    )
+                    state["status"] = "paused_quota"
+                    state["next_scheduled_run_at"] = resume_dt.isoformat()
+                else:
+                    state["status"] = "paused_error"
+                    state["next_scheduled_run_at"] = (now + timedelta(minutes=15)).isoformat()
+                break
+
+            msgs = list_res.get("messages", []) or []
+            next_tok = str(list_res.get("nextPageToken") or "")
+
+            fetched_raw: List[Dict[str, Any]] = []
+            aborted_mid_page = False
+
+            for msg in msgs:
+                mid = str(msg.get("id") or "")
+                if not mid:
+                    continue
+                if mid in known_ids:
+                    m_stats["skipped_known"] = int(m_stats.get("skipped_known", 0)) + 1
+                    state["total_skipped_known"] = int(state.get("total_skipped_known", 0)) + 1
+                    continue
+                if _budget_left() <= 1:
+                    aborted_mid_page = True
+                    break
+
+                def _backfill_get_call(m_id: str) -> Callable[[], Any]:
+                    def _call() -> Any:
+                        return self.service.users().messages().get(  # type: ignore[union-attr]
+                            userId="me",
+                            id=m_id,
+                            format="metadata",
+                            metadataHeaders=[
+                                "From", "To", "Cc", "Subject", "Date", "Message-ID", "Reply-To",
+                                "Content-Type", "List-Unsubscribe", "List-Unsubscribe-Post",
+                                "List-Id", "Precedence", "Auto-Submitted",
+                            ],
+                        ).execute()
+                    return _call
+
+                _consume_call(1)
+                msg_data, get_err = self._execute_gmail_call("backfill_get", _backfill_get_call(mid))
+                if sleep_between_calls > 0 and os.environ.get("FLEET_TEST_MODE") != "1":
+                    time.sleep(sleep_between_calls)
+
+                if get_err is not None or msg_data is None:
+                    err_obj = get_err or {"category": "unknown", "detail": "Empty message payload"}
+                    self._append_backfill_error(state, err_obj, context=f"get:{month_key}:{mid}")
+                    m_stats["errors"] = int(m_stats.get("errors", 0)) + 1
+                    if err_obj["category"] == "not_found":
+                        continue  # Skip deleted message and keep going
+                    if err_obj["category"] in ("auth_expired", "rate_limit"):
+                        aborted_mid_page = True
+                        state["status"] = err_obj["pause_reason"]
+                        if err_obj["category"] == "rate_limit":
+                            resume_dt = (
+                                (now + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+                                if err_obj.get("is_daily_quota")
+                                else (now + timedelta(minutes=30))
+                            )
+                            state["next_scheduled_run_at"] = resume_dt.isoformat()
+                        break
+                    continue
+
+                headers = {h["name"].lower(): h["value"] for h in msg_data.get("payload", {}).get("headers", [])}
+                unsub_info = extract_unsubscribe_info(headers, msg_data.get("snippet", ""))
+                precedence = headers.get("precedence", "").lower()
+                auto_sub = headers.get("auto-submitted", "").lower()
+                is_bulk_list = bool(
+                    headers.get("list-id")
+                    or unsub_info.get("can_unsubscribe")
+                    or precedence in ("bulk", "list", "junk")
+                    or (auto_sub and auto_sub != "no")
+                )
+                to_hdr = headers.get("to", "")
+                cc_hdr = headers.get("cc", "")
+                to_count = len([x for x in to_hdr.split(",") if "@" in x])
+                is_direct_to = (not is_bulk_list) and (to_count <= 2) and (not cc_hdr or len(cc_hdr.split(",")) <= 2)
+
+                fetched_raw.append({
+                    "id": mid,
+                    "thread_id": str(msg_data.get("threadId") or msg.get("threadId") or ""),
+                    "rfc_message_id": headers.get("message-id", ""),
+                    "reply_to": headers.get("reply-to", ""),
+                    "date": headers.get("date", ""),
+                    "subject": headers.get("subject", "(No Subject)"),
+                    "from": headers.get("from", "Unknown"),
+                    "snippet": msg_data.get("snippet", ""),
+                    "body": msg_data.get("snippet", ""),
+                    "mime_type": headers.get("content-type", ""),
+                    "has_calendar_part": "text/calendar" in headers.get("content-type", ""),
+                    "is_direct_to": is_direct_to,
+                    "is_bulk_list": is_bulk_list,
+                    "can_unsubscribe": unsub_info["can_unsubscribe"],
+                    "unsubscribe_url": unsub_info["unsubscribe_url"],
+                    "unsubscribe_type": unsub_info["unsubscribe_type"],
+                    "unsubscribed": self.db.is_email_unsubscribed(mid),
+                })
+
+            if fetched_raw:
+                classified_chunk = self.classifier.classify_batch(
+                    fetched_raw,
+                    custom_rules=custom_rules,
+                    vip_senders=vip_senders,
+                    label_style=label_style,
+                )
+                self.db.save_classified_emails(classified_chunk)
+                for item in classified_chunk:
+                    known_ids.add(str(item["id"]))
+                chunk_len = len(classified_chunk)
+                batch_processed += chunk_len
+                m_stats["processed"] = int(m_stats.get("processed", 0)) + chunk_len
+                state["total_processed"] = int(state.get("total_processed", 0)) + chunk_len
+
+                # Move chunk emails to target Gmail folder labels
+                if state["move_to_folders"] and self.is_connected and self.service:
+                    try:
+                        moved_n = self._apply_labels_to_gmail(
+                            classified_chunk,
+                            auto_archive_ignore=True,
+                            move_to_folders=True,
+                        )
+                        _consume_call(1)
+                        batch_moved += moved_n
+                        m_stats["moved"] = int(m_stats.get("moved", 0)) + moved_n
+                        state["total_moved"] = int(state.get("total_moved", 0)) + moved_n
+                    except Exception as mv_exc:
+                        self._append_backfill_error(state, classify_gmail_api_error(mv_exc), context=f"move:{month_key}")
+                        m_stats["errors"] = int(m_stats.get("errors", 0)) + 1
+
+                # Auto-draft threaded Gmail replies for Respond emails in this chunk
+                if state["auto_draft_respond"] and self.is_connected and self.service:
+                    for item in classified_chunk:
+                        if int(item.get("category_id", 4)) == 1 and _budget_left() > 0:
+                            d_res = self.draft_reply_for_email(
+                                str(item["id"]),
+                                tone=prefs.get("draft_tone", "professional"),
+                            )
+                            _consume_call(1)
+                            if d_res.get("status") == "success":
+                                batch_drafted += 1
+                                m_stats["drafted"] = int(m_stats.get("drafted", 0)) + 1
+                                state["total_drafted"] = int(state.get("total_drafted", 0)) + 1
+
+            if aborted_mid_page:
+                state["current_month_idx"] = m_idx
+                state["next_page_token"] = page_token
+                if state["status"] == "running":
+                    tomorrow_8am = (now + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+                    state["status"] = "paused_quota"
+                    state["next_scheduled_run_at"] = tomorrow_8am.isoformat()
+                break
+
+            if next_tok:
+                page_token = next_tok
+                state["current_month_idx"] = m_idx
+                state["next_page_token"] = page_token
+            else:
+                # Finished this month completely -> advance to next older month!
+                m_stats["status"] = "completed"
+                m_idx += 1
+                page_token = ""
+                state["current_month_idx"] = m_idx
+                state["next_page_token"] = ""
+
+        # Finalize state transition
+        if state["status"] == "running":
+            if m_idx >= len(months):
+                state["status"] = "completed"
+                state["completed_at"] = datetime.now().isoformat()
+                state["next_scheduled_run_at"] = ""
+            else:
+                # More work remains; schedule next batch automatically in 5 minutes (or tomorrow if daily cap hit)
+                if int(state["api_calls_today"]) >= budget:
+                    tomorrow_8am = (now + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+                    state["status"] = "paused_quota"
+                    state["next_scheduled_run_at"] = tomorrow_8am.isoformat()
+                else:
+                    state["next_scheduled_run_at"] = (now + timedelta(minutes=5)).isoformat()
+
+        self._save_backfill_state(state)
+        self.db.log_activity(
+            "GmailManager",
+            "backfill_batch",
+            f"Backfill [{state['status']}]: processed={batch_processed}, moved={batch_moved}, drafted={batch_drafted}, api_calls_today={state['api_calls_today']}/{budget}",
+        )
+        out = self.get_backfill_state()
+        out["batch_summary"] = {
+            "batch_processed": batch_processed,
+            "batch_moved": batch_moved,
+            "batch_drafted": batch_drafted,
+            "api_calls_this_batch": api_calls_this_batch,
+        }
+        return out
 
     def unsubscribe_from_email(self, message_id: str, url: Optional[str] = None,
                                unsub_type: str = "http", sender: str = "",

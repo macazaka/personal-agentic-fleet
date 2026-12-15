@@ -90,13 +90,33 @@ class ApiRouter:
                 if entry not in self.post_prefix_routes:
                     self.post_prefix_routes.append(entry)
 
+    @staticmethod
+    def _record_api_telemetry(method: str, path: str, duration_ms: float, error: Optional[Exception] = None) -> None:
+        if path.startswith("/api/observability"):
+            return
+        try:
+            from fleet.core.observability_brain import observability_brain
+            observability_brain.record_api_outcome(
+                method=method,
+                path=path,
+                duration_ms=duration_ms,
+                success=error is None,
+                error_message=f"{type(error).__name__}: {error}" if error is not None else "",
+            )
+        except Exception:
+            pass
+
     def dispatch_get(self, handler: Any, path: str, parsed_url: urllib.parse.ParseResult) -> bool:
+        import time as _time
         # 1. Exact match
         fn = self.get_routes.get(path)
         if fn:
+            t0 = _time.perf_counter()
             try:
                 fn(handler, parsed_url)
+                self._record_api_telemetry("GET", path, (_time.perf_counter() - t0) * 1000.0)
             except Exception as e:
+                self._record_api_telemetry("GET", path, (_time.perf_counter() - t0) * 1000.0, error=e)
                 logger.error(
                     "Unhandled exception in API GET %s: %s",
                     path, e,
@@ -113,12 +133,15 @@ class ApiRouter:
         for prefix, prefix_fn in self.get_prefix_routes:
             if path.startswith(prefix):
                 sig = inspect.signature(prefix_fn)
+                t0 = _time.perf_counter()
                 try:
                     if len(sig.parameters) >= 3:
                         prefix_fn(handler, path, parsed_url)
                     else:
                         prefix_fn(handler, parsed_url)
+                    self._record_api_telemetry("GET", path, (_time.perf_counter() - t0) * 1000.0)
                 except Exception as e:
+                    self._record_api_telemetry("GET", path, (_time.perf_counter() - t0) * 1000.0, error=e)
                     logger.error(
                         "Unhandled exception in API GET prefix %s for path %s: %s",
                         prefix, path, e,
@@ -134,12 +157,16 @@ class ApiRouter:
         return False
 
     def dispatch_post(self, handler: Any, path: str, body: Dict[str, Any]) -> bool:
+        import time as _time
         # 1. Exact match
         fn = self.post_routes.get(path)
         if fn:
+            t0 = _time.perf_counter()
             try:
                 fn(handler, body)
+                self._record_api_telemetry("POST", path, (_time.perf_counter() - t0) * 1000.0)
             except Exception as e:
+                self._record_api_telemetry("POST", path, (_time.perf_counter() - t0) * 1000.0, error=e)
                 logger.error(
                     "Unhandled exception in API POST %s: %s",
                     path, e,
@@ -156,12 +183,15 @@ class ApiRouter:
         for prefix, prefix_fn in self.post_prefix_routes:
             if path.startswith(prefix):
                 sig = inspect.signature(prefix_fn)
+                t0 = _time.perf_counter()
                 try:
                     if len(sig.parameters) >= 3:
                         prefix_fn(handler, path, body)
                     else:
                         prefix_fn(handler, body)
+                    self._record_api_telemetry("POST", path, (_time.perf_counter() - t0) * 1000.0)
                 except Exception as e:
+                    self._record_api_telemetry("POST", path, (_time.perf_counter() - t0) * 1000.0, error=e)
                     logger.error(
                         "Unhandled exception in API POST prefix %s for path %s: %s",
                         prefix, path, e,

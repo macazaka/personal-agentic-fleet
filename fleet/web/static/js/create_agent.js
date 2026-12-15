@@ -785,9 +785,12 @@ async function openEvolveAgentModal(agentId) {
 
     let manifest = null;
     try {
-      const res = await fetch(`/api/fleet/agents/${encodeURIComponent(agentId)}/state`);
-      if (res.ok) {
-        const data = await res.json();
+      const { res, data } = await studioFetchJsonWithRetry(
+        `/api/fleet/agents/${encodeURIComponent(agentId)}/state`,
+        { cache: 'no-store' },
+        2
+      );
+      if (res.ok && data) {
         manifest = data.manifest || null;
       }
     } catch (_) {}
@@ -2957,6 +2960,10 @@ async function studioFetchJsonWithRetry(url, options = {}, retries = 2) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const res = await fetch(url, options);
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) {
+        await new Promise(resolve => setTimeout(resolve, 650 * (attempt + 1)));
+        continue;
+      }
       const rawText = await res.text();
       let data = {};
       if (rawText) {
@@ -3587,31 +3594,101 @@ const CustomAgentRuntime = {
   _searchQueryByAgent: {},
   _editingRecordByAgent: {},
   _pendingExtractionByAgent: {},
+  _mountInFlightByAgent: {},
 
-  async mount(agentId) {
+  _getSessionCachedState(agentId) {
+    try {
+      const raw = sessionStorage.getItem(`afcc_agent_state_${agentId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return (parsed && parsed.state) ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  },
+
+  _saveSessionCachedState(agentId, state, manifest) {
+    try {
+      sessionStorage.setItem(
+        `afcc_agent_state_${agentId}`,
+        JSON.stringify({ state, manifest, ts: Date.now() })
+      );
+    } catch (_) {}
+  },
+
+  _clearMountErrorBanner(agentId) {
+    const existing = document.getElementById(`studio_mount_err_${agentId}`);
+    if (existing) existing.remove();
+  },
+
+  _showMountErrorBanner(agentId, message, hasCachedFallback) {
+    const panel = document.getElementById(`studio_panel_${agentId}`);
+    if (!panel) return;
+    this._clearMountErrorBanner(agentId);
+    const banner = document.createElement('div');
+    banner.id = `studio_mount_err_${agentId}`;
+    banner.style.cssText = 'margin-bottom: 10px; padding: 9px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.42); color: #fecaca; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;';
+    banner.innerHTML = `
+      <span>⚠️ ${studioEscapeHtml(message)}${hasCachedFallback ? ' (Showing last cached snapshot.)' : ''}</span>
+      <button type="button" class="btn" style="padding: 3px 10px; font-size: 11px; border-color: rgba(248, 113, 113, 0.55); color: #fff; background: rgba(239, 68, 68, 0.28);" onclick="CustomAgentRuntime.mount('${studioEscapeHtml(agentId)}', { force: true })">🔄 Retry Now</button>
+    `;
+    panel.prepend(banner);
+  },
+
+  async mount(agentId, opts = {}) {
     if (!agentId) return;
     const panel = document.getElementById(`studio_panel_${agentId}`);
     if (!panel) return;
     this.bindDocFileInputFeedback(agentId);
-    try {
-      const res = await fetch(`/api/fleet/agents/${encodeURIComponent(agentId)}/state`);
-      if (!res.ok) {
-        if (res.status !== 404 && typeof showFleetToast === 'function') {
-          const errPayload = await res.json().catch(() => ({}));
-          showFleetToast(`✕ Failed to load '${agentId}' state: ${errPayload.message || `HTTP ${res.status}`}`, true);
-        }
-        return;
-      }
-      const data = await res.json();
-      if (data && data.state) {
-        this.renderState(agentId, data.state, data.manifest);
-      }
-    } catch (err) {
-      console.warn(`CustomAgentRuntime mount failed for ${agentId}:`, err);
-      if (typeof showFleetToast === 'function') {
-        showFleetToast(`✕ Failed to load '${agentId}' state: ${err.message || err}`, true);
-      }
+
+    // Hydrate immediately from in-memory or sessionStorage snapshot so pane is never blank during fetch
+    const memState = this._lastStateByAgent[agentId];
+    const sesCached = memState ? { state: memState, manifest: this._lastManifestByAgent[agentId] } : this._getSessionCachedState(agentId);
+    if (sesCached && sesCached.state) {
+      this.renderState(agentId, sesCached.state, sesCached.manifest);
     }
+
+    // Deduplicate concurrent mounts for the same agentId unless explicitly forced
+    if (this._mountInFlightByAgent[agentId] && !opts.force) {
+      return this._mountInFlightByAgent[agentId];
+    }
+
+    const mountPromise = (async () => {
+      try {
+        const { res, data } = await studioFetchJsonWithRetry(
+          `/api/fleet/agents/${encodeURIComponent(agentId)}/state`,
+          { cache: 'no-store' },
+          3
+        );
+        if (!res.ok) {
+          if (res.status !== 404) {
+            const errMsg = `Failed to load '${agentId}' state: ${(data && data.message) || `HTTP ${res.status}`}`;
+            this._showMountErrorBanner(agentId, errMsg, Boolean(sesCached && sesCached.state));
+            if (typeof showFleetToast === 'function') {
+              showFleetToast(`✕ ${errMsg}`, true);
+            }
+          }
+          return;
+        }
+        this._clearMountErrorBanner(agentId);
+        if (data && data.state) {
+          this._saveSessionCachedState(agentId, data.state, data.manifest);
+          this.renderState(agentId, data.state, data.manifest);
+        }
+      } catch (err) {
+        console.warn(`CustomAgentRuntime mount failed for ${agentId}:`, err);
+        const errMsg = `Failed to load '${agentId}' state: ${(err && err.message) || err}`;
+        this._showMountErrorBanner(agentId, errMsg, Boolean(sesCached && sesCached.state));
+        if (typeof showFleetToast === 'function') {
+          showFleetToast(`✕ ${errMsg}`, true);
+        }
+      } finally {
+        delete this._mountInFlightByAgent[agentId];
+      }
+    })();
+
+    this._mountInFlightByAgent[agentId] = mountPromise;
+    return mountPromise;
   },
 
   bindDocFileInputFeedback(agentId) {

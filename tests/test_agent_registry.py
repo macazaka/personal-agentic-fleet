@@ -253,3 +253,68 @@ def test_agent_customization_api_endpoints():
         assert res_post["status"] == "success"
         assert res_post["agent"]["name"] == "Mission Control"
         assert res_post["agent"]["icon"] == "🛰️"
+
+
+def test_custom_agent_state_endpoint_systemic_resilience_and_ui_retry():
+    """Verify /api/fleet/agents/<id>/state recovers from SQLite disk I/O & manifest errors, returns JSON 404, and UI uses retry."""
+    import sqlite3
+    import urllib.parse
+    from unittest.mock import MagicMock, patch
+    from fleet.api.router import ApiRouter
+    from fleet.core.database import FleetDatabase
+    from fleet.core.registry import AgentRegistry
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        db = FleetDatabase(db_path=Path(tmpdir) / "state_resilience.db")
+        reg = AgentRegistry(db=db)
+        reg.discover_and_load()
+        local_router = ApiRouter()
+        reg.register_all_routes(local_router)
+
+        # 1. Missing agent returns clean JSON 404 (not raw HTML send_error)
+        h_404 = MagicMock()
+        path_404 = "/api/fleet/agents/nonexistent_custom_agent_xyz/state"
+        assert local_router.dispatch_get(h_404, path_404, urllib.parse.urlparse(path_404)) is True
+        h_404._send_json.assert_called()
+        payload_404, status_404 = h_404._send_json.call_args[0]
+        assert status_404 == 404
+        assert payload_404["status"] == "error"
+
+        # 2. Transient SQLite disk I/O error & manifest I/O error both recover cleanly
+        first_agent = next(iter(reg.agents.values()))
+        attempts = {"n": 0}
+        orig_get_state = db.get_custom_agent_dashboard_state
+
+        def _flaky_state(aid, manifest=None):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise sqlite3.OperationalError("disk I/O error")
+            return orig_get_state(aid, manifest=manifest)
+
+        h_ok = MagicMock()
+        path_ok = f"/api/fleet/agents/{first_agent.id}/state"
+        with patch.object(first_agent, "get_ui_manifest", side_effect=OSError("USB drive blip")), \
+             patch.object(db, "get_custom_agent_dashboard_state", side_effect=_flaky_state), \
+             patch("fleet.core.db.pool.close_all_pooled_connections") as mock_pool_reset:
+            assert local_router.dispatch_get(h_ok, path_ok, urllib.parse.urlparse(path_ok)) is True
+            assert attempts["n"] == 2
+            assert mock_pool_reset.call_count == 1
+            h_ok._send_json.assert_called()
+            payload_ok = h_ok._send_json.call_args[0][0]
+            assert payload_ok["status"] == "ok"
+            assert payload_ok["agent_id"] == first_agent.id
+            assert isinstance(payload_ok["state"], dict)
+
+    # 3. Frontend CustomAgentRuntime.mount uses studioFetchJsonWithRetry + session cache + retry banner (no bare fetch /state)
+    root_dir = Path(__file__).resolve().parent.parent
+    js_txt = (root_dir / "fleet" / "web" / "static" / "js" / "create_agent.js").read_text(encoding="utf-8")
+    assert "await fetch(`/api/fleet/agents/${encodeURIComponent(agentId)}/state`)" not in js_txt
+    for sym in (
+        "_mountInFlightByAgent",
+        "_getSessionCachedState(",
+        "_showMountErrorBanner(",
+        "studioFetchJsonWithRetry",
+        "🔄 Retry Now",
+    ):
+        assert sym in js_txt, f"Missing {sym} in create_agent.js"
+

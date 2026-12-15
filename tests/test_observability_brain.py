@@ -335,3 +335,164 @@ def test_causal_insights_include_novice_friendly_plain_english_guides(tmp_path):
     })
     for k in required_keys:
         assert custom_guide[k].strip()
+
+
+def test_agent_error_handling_events_and_threshold_auto_resolution(tmp_path):
+    from fleet.core.base_agent import FleetAgent
+    from fleet.core.database import FleetDatabase
+    from fleet.core.event_bus import DeterministicEventBus, FleetEvent
+    from fleet.core.observability_brain import ObservabilityBrain, observability_brain
+
+    class FailingAgent(FleetAgent):
+        @property
+        def id(self) -> str:
+            return "email"
+
+        @property
+        def name(self) -> str:
+            return "Email Intelligence Agent"
+
+        @property
+        def description(self) -> str:
+            return "Test agent"
+
+        @property
+        def icon(self) -> str:
+            return "📧"
+
+        def execute_task(self, task: str, payload=None):
+            if task == "explode":
+                raise RuntimeError("Simulated Gmail 429 quota burst")
+            return {"status": "ok", "task": task}
+
+    db = FleetDatabase(tmp_path / "obs_events.db")
+
+    # 1. FleetAgent.safe_execute_task captures exceptions without crashing & emits ALERT event
+    agent = FailingAgent(agent_dir=tmp_path)
+    ok_res = agent.safe_execute_task("ping")
+    assert ok_res["status"] == "ok"
+    err_res = agent.safe_execute_task("explode")
+    assert err_res["status"] == "error"
+    assert "RuntimeError" in err_res["error_type"]
+
+    # Flush process singleton events into temp DB to inspect
+    observability_brain.flush_to_db(db, force=True)
+    ev_data = observability_brain.list_fleet_events(db, severity="ALERT", limit=20)
+    assert any("Simulated Gmail 429 quota burst" in e["message"] for e in ev_data)
+
+    # 2. DeterministicEventBus.dispatch captures missing agent warnings and handler exceptions safely
+    bus = DeterministicEventBus(db=db)
+    missing = bus.dispatch(FleetEvent(sender="test", target="GhostWorker", action="ping"))
+    assert missing["status"] == "error"
+    observability_brain.flush_to_db(db, force=True)
+    warn_data = observability_brain.list_fleet_events(db, severity="WARNING", limit=20)
+    assert any("GhostWorker" in e["title"] or "GhostWorker" in e["message"] for e in warn_data)
+
+    # 3. Isolated brain threshold evaluation detects breach, then auto-resolves on recovery
+    brain = ObservabilityBrain()
+    brain.record_metric("fleet_reliability", "fleet_agent_error_rate_pct", 18.0, "lead", "%")
+    brain.flush_to_db(db, force=True)
+    eval1 = brain.evaluate_thresholds_and_emit_alerts(db=db)
+    assert eval1["breaches_active"] >= 1
+
+    # Recover metric below threshold and verify auto-resolution
+    brain.record_metric("fleet_reliability", "fleet_agent_error_rate_pct", 0.2, "lead", "%")
+    brain.flush_to_db(db, force=True)
+    eval2 = brain.evaluate_thresholds_and_emit_alerts(db=db)
+    assert eval2["auto_resolved"] >= 1
+
+
+def test_fleet_lead_lag_scorecard_hypothesis_lab_and_backlog_promotion(tmp_path):
+    from fleet.core.database import FleetDatabase
+    from fleet.core.observability_brain import ObservabilityBrain
+
+    db = FleetDatabase(tmp_path / "obs_lab.db")
+    brain = ObservabilityBrain()
+
+    # Seed baseline + harvest live telemetry across all domains & build full daily digest
+    brain.refresh_daily_observability_digest(db=db, force=True)
+    harvest = brain.harvest_live_telemetry_snapshot(db=db)
+    assert harvest["harvested"] >= 1
+    digest = brain.refresh_daily_observability_digest(db=db, force=True)
+
+    # 1. Fleet Lead & Lag scorecard covers built-in domains including fleet_reliability & email_intelligence
+    scorecard = digest.get("lead_lag_scorecard", [])
+    assert len(scorecard) >= 7
+    fids = {r["feature_id"] for r in scorecard}
+    assert "fleet_reliability" in fids
+    assert "email_intelligence" in fids
+    assert "daily_briefing" in fids
+    for row in scorecard:
+        assert 0 <= row["health_score"] <= 100
+        assert row["overall_status"] in ("HEALTHY", "DEGRADED", "CRITICAL")
+        assert isinstance(row["lead_metrics"], list)
+        assert isinstance(row["lag_metrics"], list)
+
+    # 2. Hypothesis & Correlation Board tracks all causal edges with 5-gate proofs
+    board = digest.get("hypothesis_board", [])
+    assert len(board) >= 6
+    assert any(h["verdict"] == "VERIFIED_CAUSAL" for h in board)
+    assert digest["kpis"]["hypotheses_tracked"] == len(board)
+    assert digest["kpis"]["lead_metrics_total"] >= 15
+    assert digest["kpis"]["lag_metrics_total"] >= 10
+
+    # 3. Interactive custom hypothesis test on a true causal chain (fleet_reliability error -> availability)
+    custom_res = brain.test_custom_hypothesis(
+        db=db,
+        feature_id="fleet_reliability",
+        lead_metric="fleet_agent_error_rate_pct",
+        lag_metric="fleet_availability_pct",
+        expected_sign=-1,
+    )
+    assert custom_res["status"] == "ok"
+    assert custom_res["proof"]["verdict"] == "VERIFIED_CAUSAL"
+    assert custom_res["proof"]["is_causal"] is True
+    assert all(custom_res["proof"]["gates"].values())
+
+    # 4. Promote hypothesis improvement directly into Feature Backlog (and deduplicate on second call)
+    promo1 = brain.promote_hypothesis_to_improvement(
+        db=db,
+        feature_id="fleet_reliability",
+        title="Observability: Circuit-Break Failing Fleet Agents Automatically",
+        description="Auto-promoted from 5-Gate Causal Proof in Observability Lab.",
+        criticality_level="L3",
+    )
+    assert promo1["status"] == "ok"
+    assert promo1["backlog_item_id"] > 0
+    assert promo1["already_existed"] is False
+    assert promo1["priority"] == "P1"
+
+    promo2 = brain.promote_hypothesis_to_improvement(
+        db=db,
+        feature_id="fleet_reliability",
+        title="Observability: Circuit-Break Failing Fleet Agents Automatically",
+        description="Duplicate check.",
+        criticality_level="L3",
+    )
+    assert promo2["already_existed"] is True
+    assert promo2["backlog_item_id"] == promo1["backlog_item_id"]
+
+    # 5. New UI containers & handlers wired in dashboard.html & observability.js
+    dash_html = (REPO_ROOT / "fleet" / "web" / "templates" / "dashboard.html").read_text(encoding="utf-8")
+    obs_js = (REPO_ROOT / "fleet" / "web" / "static" / "js" / "observability.js").read_text(encoding="utf-8")
+    for elem_id in (
+        "obsFleetEventsConsole",
+        "obsLeadLagScorecardContainer",
+        "obsHypothesisBoardContainer",
+        "obsHypFeatureSelect",
+        "obsHypLeadSelect",
+        "obsHypLagSelect",
+        "obsCustomHypothesisResult",
+        "btnObsEvalThresholds",
+        "btnObsRunCustomHypothesis",
+    ):
+        assert elem_id in dash_html, f"Missing new Observability element: {elem_id}"
+    for fn_name in (
+        "renderFleetEventsConsole",
+        "renderLeadLagScorecard",
+        "renderHypothesisBoard",
+        "runCustomHypothesisTest",
+        "evaluateThresholdsNow",
+        "promoteBoardHypothesis",
+    ):
+        assert fn_name in obs_js, f"Missing JS handler: {fn_name}"

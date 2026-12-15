@@ -53,6 +53,8 @@ def sync_emails(handler: Any, body: Dict[str, Any]):
         }
     ))
     if res.get("status") == "success":
+        from fleet.core.briefing import invalidate_briefing_cache
+        invalidate_briefing_cache()
         handler._send_json(res["data"])
     else:
         handler._send_json({"error": res.get("message")}, 500)
@@ -79,6 +81,8 @@ def move_email_to_folder(handler: Any, body: Dict[str, Any]):
         }
     ))
     if res.get("status") == "success":
+        from fleet.core.briefing import invalidate_briefing_cache
+        invalidate_briefing_cache()
         handler._send_json(res["data"])
     else:
         handler._send_json({"error": res.get("message")}, 500)
@@ -94,6 +98,8 @@ def move_all_emails_to_folders(handler: Any, body: Dict[str, Any]):
         payload={"remove_from_inbox": bool(body.get("remove_from_inbox", True))}
     ))
     if res.get("status") == "success":
+        from fleet.core.briefing import invalidate_briefing_cache
+        invalidate_briefing_cache()
         handler._send_json(res["data"])
     else:
         handler._send_json({"error": res.get("message")}, 500)
@@ -119,6 +125,8 @@ def draft_reply_endpoint(handler: Any, body: Dict[str, Any]):
         }
     ))
     if res.get("status") == "success":
+        from fleet.core.briefing import invalidate_briefing_cache
+        invalidate_briefing_cache()
         handler._send_json(res["data"])
     else:
         handler._send_json({"error": res.get("message")}, 500)
@@ -137,6 +145,8 @@ def draft_respond_batch_endpoint(handler: Any, body: Dict[str, Any]):
         }
     ))
     if res.get("status") == "success":
+        from fleet.core.briefing import invalidate_briefing_cache
+        invalidate_briefing_cache()
         handler._send_json(res["data"])
     else:
         handler._send_json({"error": res.get("message")}, 500)
@@ -161,6 +171,8 @@ def set_email_followup_endpoint(handler: Any, body: Dict[str, Any]):
         }
     ))
     if res.get("status") == "success":
+        from fleet.core.briefing import invalidate_briefing_cache
+        invalidate_briefing_cache()
         handler._send_json(res["data"])
     else:
         handler._send_json({"error": res.get("message")}, 500)
@@ -269,6 +281,87 @@ def update_email_preferences_endpoint(handler: Any, body: Dict[str, Any]):
         gmail_manager.label_ids.clear()
         gmail_manager._ensure_labels_exist()
     handler._send_json({"status": "updated", "updated": updated, "automation_prefs": gmail_manager._get_email_automation_prefs()})
+
+
+@router.get("/api/emails/backfill/status")
+def get_email_backfill_status_endpoint(handler: Any, parsed_url: urllib.parse.ParseResult):
+    """Returns multi-day Gmail backfill progress, per-month stats (Dec/Nov/Oct), daily API quota & error diagnostics."""
+    try:
+        res = srv.bus.dispatch(FleetEvent(
+            sender="WebDashboard",
+            target="email",
+            action="BACKFILL_STATUS",
+            payload={},
+        ))
+        if res.get("status") == "success":
+            handler._send_json(res["data"])
+        else:
+            handler._send_json({"status": "error", "error": res.get("message", "Unknown backfill status error")}, 500)
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
+@router.post("/api/emails/backfill/start")
+def start_email_backfill_endpoint(handler: Any, body: Dict[str, Any]):
+    """Starts or resumes a quota-paced multi-day Gmail backfill batch (default: current month + 2 prior months)."""
+    try:
+        res = srv.bus.dispatch(FleetEvent(
+            sender="WebDashboard",
+            target="email",
+            action="BACKFILL_START",
+            payload={
+                "months_back": int(body.get("months_back", 2)),
+                "batch_size": int(body.get("batch_size", 50)),
+                "daily_api_budget": int(body.get("daily_api_budget", 400)),
+                "move_to_folders": bool(body.get("move_to_folders", True)),
+                "auto_draft_respond": bool(body.get("auto_draft_respond", True)),
+                "reset": bool(body.get("reset", False)),
+            },
+        ))
+        if res.get("status") == "success":
+            from fleet.core.briefing import invalidate_briefing_cache
+            invalidate_briefing_cache()
+            handler._send_json(res["data"])
+        else:
+            handler._send_json({"status": "error", "error": res.get("message", "Backfill start failed")}, 500)
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
+@router.post("/api/emails/backfill/pause")
+def pause_email_backfill_endpoint(handler: Any, body: Dict[str, Any]):
+    """Pauses an active multi-day Gmail backfill while preserving exact pagination cursor."""
+    try:
+        res = srv.bus.dispatch(FleetEvent(
+            sender="WebDashboard",
+            target="email",
+            action="BACKFILL_PAUSE",
+            payload={},
+        ))
+        if res.get("status") == "success":
+            handler._send_json(res["data"])
+        else:
+            handler._send_json({"status": "error", "error": res.get("message", "Backfill pause failed")}, 500)
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
+@router.post("/api/emails/reconnect")
+def reconnect_gmail_endpoint(handler: Any, body: Dict[str, Any]):
+    """Re-checks or refreshes Gmail OAuth credentials without blocking and returns structured auth diagnostics."""
+    try:
+        res = srv.bus.dispatch(FleetEvent(
+            sender="WebDashboard",
+            target="email",
+            action="RECONNECT",
+            payload={},
+        ))
+        if res.get("status") == "success":
+            handler._send_json(res["data"])
+        else:
+            handler._send_json({"status": "error", "error": res.get("message", "Gmail reconnect failed")}, 500)
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
 
 
 @router.post("/api/emails/unsubscribe")

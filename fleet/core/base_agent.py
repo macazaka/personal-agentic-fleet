@@ -226,6 +226,93 @@ class FleetAgent(ABC):
         """
         return {"status": "NOT_IMPLEMENTED", "agent": self.id, "task": task}
 
+    def emit_observability_event(
+        self,
+        event_type: str,
+        severity: str,
+        title: str,
+        message: str,
+        metric_key: str = "",
+        metric_value: Optional[float] = None,
+        threshold_value: Optional[float] = None,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Emits a structured event, warning, alert, issue, or threshold breach into the Fleet Observability Brain."""
+        try:
+            from fleet.core.observability_brain import observability_brain
+            feature_id = observability_brain.resolve_agent_feature_id(self.id)
+            observability_brain.record_fleet_event(
+                feature_id=feature_id,
+                agent_id=self.id,
+                event_type=event_type,
+                severity=severity,
+                title=title,
+                message=message,
+                metric_key=metric_key,
+                metric_value=metric_value,
+                threshold_value=threshold_value,
+                details=details,
+                db=self._raw_db,
+            )
+        except Exception:
+            pass
+
+    def safe_execute_task(self, task: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """
+        Universal fault-tolerant wrapper around execute_task():
+          - Catches & logs unhandled exceptions without crashing schedulers or orchestrators.
+          - Records Lead/Lag latency, error rate, and success rate into ObservabilityBrain.
+          - Emits structured CRITICAL/ALERT/WARNING events when tasks fail or breach latency SLOs.
+        """
+        import time as _time
+        t0 = _time.perf_counter()
+        try:
+            res = self.execute_task(task, payload=payload)
+            elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+            out = res if isinstance(res, dict) else {"status": "success", "result": res}
+            is_err = str(out.get("status") or "").strip().lower() in ("error", "failed", "exception")
+            try:
+                from fleet.core.observability_brain import observability_brain
+                observability_brain.record_agent_execution_outcome(
+                    agent_id=self.id,
+                    action=str(task or "execute_task"),
+                    duration_ms=elapsed_ms,
+                    success=not is_err,
+                    error_message=str(out.get("message") or out.get("error") or "") if is_err else "",
+                    db=self._raw_db,
+                )
+            except Exception:
+                pass
+            return out
+        except Exception as exc:
+            elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+            err_msg = f"Unhandled exception in agent '{self.id}' task '{task}': {type(exc).__name__}: {exc}"
+            try:
+                if self._raw_db is not None and hasattr(self._raw_db, "log_activity"):
+                    self._raw_db.log_activity(self.id, f"task_error_{task}", err_msg[:240])
+            except Exception:
+                pass
+            try:
+                from fleet.core.observability_brain import observability_brain
+                observability_brain.record_agent_execution_outcome(
+                    agent_id=self.id,
+                    action=str(task or "execute_task"),
+                    duration_ms=elapsed_ms,
+                    success=False,
+                    error_message=err_msg,
+                    db=self._raw_db,
+                )
+            except Exception:
+                pass
+            return {
+                "status": "error",
+                "agent": self.id,
+                "task": task,
+                "error_type": type(exc).__name__,
+                "message": str(exc),
+                "duration_ms": elapsed_ms,
+            }
+
     def get_agent_settings_schema(self) -> List[Dict[str, Any]]:
         """
         Returns a list of agent-specific configurable settings declarations.

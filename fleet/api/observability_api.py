@@ -186,3 +186,124 @@ def post_observability_config_endpoint(handler: Any, body: Dict[str, Any]):
         force=True,
     )
     handler._send_json({"status": "ok", "config": cfg})
+
+
+@router.get("/api/observability/events")
+def get_observability_events_endpoint(handler: Any, parsed_url: urllib.parse.ParseResult):
+    """Lists fleet events, errors, alerts, warnings, and threshold breaches with optional filters."""
+    qs = urllib.parse.parse_qs(parsed_url.query)
+    severity = str((qs.get("severity") or [""])[0]).strip()
+    feature_id = str((qs.get("feature_id") or [""])[0]).strip()
+    unresolved_only = str((qs.get("unresolved_only") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+    status_param = str((qs.get("status") or [""])[0]).strip()
+    if unresolved_only and not status_param:
+        status_param = "OPEN"
+    try:
+        limit = max(1, min(200, int((qs.get("limit") or ["80"])[0])))
+    except Exception:
+        limit = 80
+    db_inst = getattr(srv, "db", None)
+    events = observability_brain.list_fleet_events(
+        db=db_inst,
+        severity=severity or None,
+        feature_id=feature_id or None,
+        status=status_param or None,
+        limit=limit,
+    )
+    handler._send_json({
+        "status": "ok",
+        "events": events,
+        "summary": observability_brain.get_fleet_events_summary(db_inst),
+    })
+
+
+@router.post("/api/observability/events/resolve")
+def post_observability_events_resolve_endpoint(handler: Any, body: Dict[str, Any]):
+    """Acknowledges or resolves a fleet event / threshold alert."""
+    payload = body if isinstance(body, dict) else {}
+    event_id = str(payload.get("event_id") or "").strip()
+    action = str(payload.get("action") or "resolve").strip().lower()
+    if not event_id:
+        handler._send_json({"status": "error", "message": "Field 'event_id' is required."}, status=400)
+        return
+    new_status = "ACKNOWLEDGED" if action in ("ack", "acknowledged") else "RESOLVED"
+    res = observability_brain.resolve_fleet_event(
+        db=getattr(srv, "db", None),
+        event_id=event_id,
+        new_status=new_status,
+    )
+    status_code = 200 if res.get("status") == "ok" else 400
+    handler._send_json(res, status=status_code)
+
+
+@router.post("/api/observability/thresholds/evaluate")
+def post_observability_thresholds_evaluate_endpoint(handler: Any, body: Dict[str, Any]):
+    """Harvests live Lead/Lag telemetry across all agents and evaluates every warning/critical/SLO threshold."""
+    db_inst = getattr(srv, "db", None)
+    reg = getattr(srv, "agent_registry", None)
+    harvest_res = observability_brain.harvest_live_telemetry_snapshot(db=db_inst, agent_registry=reg)
+    eval_res = observability_brain.evaluate_thresholds_and_emit_alerts(db=db_inst, agent_registry=reg)
+    observability_brain.refresh_daily_observability_digest(db=db_inst, agent_registry=reg, force=True)
+    handler._send_json({
+        "status": "ok",
+        "harvested": harvest_res,
+        "evaluation": eval_res,
+        "events_summary": observability_brain.get_fleet_events_summary(db_inst),
+    })
+
+
+@router.post("/api/observability/hypothesis/test")
+def post_observability_hypothesis_test_endpoint(handler: Any, body: Dict[str, Any]):
+    """Runs an interactive 5-Gate Correlation-to-Causation proof test on any chosen Lead -> Lag metric pair."""
+    payload = body if isinstance(body, dict) else {}
+    feature_id = str(payload.get("feature_id") or "").strip()
+    lead_feature_id = str(payload.get("lead_feature_id") or feature_id).strip()
+    lead_metric = str(payload.get("lead_metric") or "").strip()
+    lag_metric = str(payload.get("lag_metric") or "").strip()
+    mechanism = str(payload.get("mechanism") or "").strip()
+    try:
+        expected_sign = int(payload.get("expected_sign", 1))
+    except Exception:
+        expected_sign = 1
+    if not feature_id or not lead_metric or not lag_metric:
+        handler._send_json(
+            {"status": "error", "message": "Fields 'feature_id', 'lead_metric', and 'lag_metric' are required."},
+            status=400,
+        )
+        return
+    res = observability_brain.test_custom_hypothesis(
+        db=getattr(srv, "db", None),
+        feature_id=feature_id,
+        lead_metric=lead_metric,
+        lag_metric=lag_metric,
+        expected_sign=expected_sign,
+        mechanism=mechanism,
+        lead_feature_id=lead_feature_id,
+        agent_registry=getattr(srv, "agent_registry", None),
+    )
+    status_code = 200 if res.get("status") == "ok" else 400
+    handler._send_json(res, status=status_code)
+
+
+@router.post("/api/observability/hypothesis/promote")
+def post_observability_hypothesis_promote_endpoint(handler: Any, body: Dict[str, Any]):
+    """Promotes a tested hypothesis or causal finding directly into the Feature Backlog as a planned improvement."""
+    payload = body if isinstance(body, dict) else {}
+    feature_id = str(payload.get("feature_id") or "fleet_reliability").strip()
+    title = str(payload.get("title") or "").strip()
+    description = str(payload.get("description") or "").strip()
+    criticality_level = str(payload.get("criticality_level") or "L2").strip()
+    remediation_id = str(payload.get("remediation_id") or "").strip()
+    if not title:
+        handler._send_json({"status": "error", "message": "Field 'title' is required."}, status=400)
+        return
+    res = observability_brain.promote_hypothesis_to_improvement(
+        db=getattr(srv, "db", None),
+        feature_id=feature_id,
+        title=title,
+        description=description,
+        criticality_level=criticality_level,
+        remediation_id=remediation_id,
+    )
+    status_code = 200 if res.get("status") == "ok" else 400
+    handler._send_json(res, status=status_code)

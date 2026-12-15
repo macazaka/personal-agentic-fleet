@@ -70,6 +70,33 @@
     <div id="gmailAgentPillGrid" class="email-pill-grid" style="margin-top: 12px; margin-bottom: 0;"></div>
   </div>
 
+  <!-- 3-Month Quota-Paced Multi-Day Backfill Card (Dec -> Nov -> Oct) -->
+  <div class="card" style="padding: 16px 20px; background: rgba(15, 23, 42, 0.72); border-radius: 12px; border: 1px solid rgba(56, 189, 248, 0.3);">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 16px;">📅</span>
+        <strong style="font-size: 13.5px; color: #f8fafc;">3-Month Quota-Paced Gmail Backfill (Dec • Nov • Oct)</strong>
+        <span id="gmailBackfillStatusBadge" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 10.5px;">Idle</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <label style="font-size: 11px; color: #94a3b8; display: inline-flex; align-items: center; gap: 4px;">
+          Daily API Cap:
+          <input id="gmailBackfillDailyBudget" type="number" min="20" max="5000" value="400" class="input" style="width: 68px; font-size: 11px; padding: 2px 6px;" />
+        </label>
+        <button id="btnGmailReconnect" title="Re-check or refresh Gmail OAuth token" class="btn" style="font-size: 11px; padding: 4px 9px; color: #fbbf24; border-color: rgba(251, 191, 36, 0.4);" onclick="reconnectGmailFromUI()">
+          🔐 Check OAuth
+        </button>
+        <button id="btnGmailBackfillRun" title="Run or resume a quota-safe backfill batch across Dec, Nov & Oct" class="btn btn-primary" style="font-size: 11px; padding: 4px 11px;" onclick="runGmailBackfillBatch(false)">
+          ▶ Run / Resume Batch
+        </button>
+        <button title="Pause active backfill preserving page cursor" class="btn" style="font-size: 11px; padding: 4px 9px;" onclick="pauseGmailBackfill()">
+          ⏸️ Pause
+        </button>
+      </div>
+    </div>
+    <div id="gmailBackfillBody" style="margin-top: 10px; font-size: 12px; color: #cbd5e1;"></div>
+  </div>
+
   <!-- Collapsible VIP/Custom Rules Manager & Noisy Sender Cleanup -->
   <div id="gmailAgentRulesDrawer" class="card" style="display: none; padding: 18px 22px; background: rgba(15, 23, 42, 0.8); border-radius: 12px; border: 1px solid rgba(168, 85, 247, 0.35);">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
@@ -147,6 +174,7 @@
       <button title="Filter to 3) FYI folder" class="filter-btn" onclick="filterEmails('FYI')">ℹ️ FYI</button>
       <button title="Filter to 4) Ignore folder" class="filter-btn" onclick="filterEmails('Ignore')">🚫 Ignore</button>
       <button title="Filter to emails with Gmail Reply Drafts ready" class="filter-btn" onclick="filterEmails('DRAFTS')">✍️ Drafts Ready</button>
+      <button id="btnFilterAcknowledgedAgent" title="View emails you already clicked OK / Mark Read on" class="filter-btn" onclick="filterEmails('OKD')">👍 OK'd (0)</button>
     </div>
     <div id="gmailAgentEmailList" style="display: flex; flex-direction: column; gap: 10px;"></div>
   </div>

@@ -1,6 +1,7 @@
 import re
 import threading
 import time
+import urllib.parse
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from fleet.config import TIMEZONE_NAME
@@ -40,7 +41,14 @@ def get_briefing_cache_stats() -> Dict[str, Any]:
         }
 
 
-def extract_meeting_agenda(subject: str, snippet: str = "", sender: str = "") -> Dict[str, Any]:
+def extract_meeting_agenda(
+    subject: str,
+    snippet: str = "",
+    sender: str = "",
+    message_id: str = "",
+    body: str = "",
+    extracted_intel: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     Parses an incoming meeting email/invite and generates an automated agenda preparation note.
     Tier 0: Pure deterministic heuristic (0 tokens).
@@ -50,14 +58,47 @@ def extract_meeting_agenda(subject: str, snippet: str = "", sender: str = "") ->
     time_match = re.search(r"@\s*([A-Za-z]+ \d{1,2}(?:, \d{4})?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)", subject, flags=re.I)
     meeting_time = time_match.group(1) if time_match else "Scheduled Today"
 
-    text_combined = f"{subject} {snippet}".lower()
-    if "google meet" in text_combined:
+    text_combined = f"{subject} {snippet} {body}".lower()
+    raw_combined = f"{subject} {snippet} {body}"
+
+    join_url = ""
+    detected_host = ""
+    allowed_hosts = ("meet.google.com", "zoom.us", "teams.microsoft.com", "webex.com", "calendly.com")
+
+    def _validate_meeting_url(candidate: str) -> str:
+        try:
+            parsed = urllib.parse.urlparse(candidate.rstrip(".,;:)"))
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme == "https" and any(host == h or host.endswith("." + h) for h in allowed_hosts):
+                return parsed.geturl()
+        except Exception:
+            pass
+        return ""
+
+    if isinstance(extracted_intel, dict):
+        for link in (extracted_intel.get("meeting_links") or []):
+            if isinstance(link, str):
+                valid = _validate_meeting_url(link)
+                if valid:
+                    join_url = valid
+                    detected_host = (urllib.parse.urlparse(valid).hostname or "").lower()
+                    break
+
+    if not join_url:
+        for cand in re.findall(r"https://[^\s<>'\"\)\]]+", raw_combined, flags=re.IGNORECASE):
+            valid = _validate_meeting_url(cand)
+            if valid:
+                join_url = valid
+                detected_host = (urllib.parse.urlparse(valid).hostname or "").lower()
+                break
+
+    if "google meet" in text_combined or detected_host == "meet.google.com":
         platform = "Google Meet"
-    elif "zoom" in text_combined:
+    elif "zoom" in text_combined or detected_host == "zoom.us" or detected_host.endswith(".zoom.us"):
         platform = "Zoom"
-    elif "microsoft teams" in text_combined or "teams meeting" in text_combined:
+    elif "microsoft teams" in text_combined or "teams meeting" in text_combined or detected_host == "teams.microsoft.com":
         platform = "Microsoft Teams"
-    elif "calendly" in text_combined:
+    elif "calendly" in text_combined or detected_host == "calendly.com":
         platform = "Calendly"
     else:
         platform = "Calendar Sync"
@@ -77,10 +118,15 @@ def extract_meeting_agenda(subject: str, snippet: str = "", sender: str = "") ->
         prep_items.append("Verify meeting link and agenda attachments.")
 
     return {
+        "id": str(message_id or ""),
+        "message_id": str(message_id or ""),
         "title": clean_title,
+        "subject": subject,
+        "snippet": snippet,
         "time": meeting_time,
         "platform": platform,
         "sender": sender,
+        "join_url": join_url,
         "prep_notes": prep_items,
         "agenda_summary": f"{clean_title} via {platform} ({meeting_time})"
     }
@@ -198,8 +244,31 @@ class BriefingEngine:
                 from fleet.integrations.gmail_client import gmail_manager
                 sample_emails = gmail_manager.sync_and_classify(dry_run=True).get("classified_sample", [])
                 for em in sample_emails:
+                    fu_status = str(em.get("followup_status") or "none").lower()
+                    if fu_status == "done":
+                        continue
+                    if fu_status == "snoozed":
+                        snz_until = str(em.get("snoozed_until") or "").strip()
+                        if snz_until:
+                            try:
+                                if datetime.fromisoformat(snz_until) > now:
+                                    continue
+                            except Exception:
+                                continue
+                        else:
+                            continue
                     if em.get("category_id") == 0 or em.get("has_calendar_part"):
-                        prep = extract_meeting_agenda(em.get("subject", ""), em.get("snippet", ""), em.get("from", ""))
+                        prep = extract_meeting_agenda(
+                            em.get("subject", ""),
+                            em.get("snippet", ""),
+                            em.get("from", ""),
+                            message_id=str(em.get("id") or em.get("message_id") or ""),
+                            body=str(em.get("body") or ""),
+                            extracted_intel=em.get("extracted_intel") if isinstance(em.get("extracted_intel"), dict) else None,
+                        )
+                        prep["followup_status"] = fu_status
+                        prep["has_draft"] = bool(em.get("draft_body"))
+                        prep["draft_synced_to_gmail"] = bool(em.get("draft_synced_to_gmail"))
                         meetings_prep.append(prep)
             except Exception:
                 meetings_prep = []

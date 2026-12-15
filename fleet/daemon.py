@@ -74,6 +74,9 @@ class FleetDaemon:
         # Local SSD -> External Mirror Drive WAL Sync (Every 5 minutes when DB_MIRROR_PATH is configured)
         self.last_db_mirror_sync_time = time.time()
         self.db_mirror_sync_interval_sec = 300  # 5 minutes
+        # Multi-Day Quota-Paced Gmail Backfill Pulse (Every 5 minutes when backfill job is active)
+        self.last_gmail_backfill_check = time.time()
+        self.gmail_backfill_check_interval_sec = 300  # 5 minutes
 
     def _get_db(self) -> FleetDatabase:
         """Returns the shared FleetDatabase instance without redundant constructor/migration overhead."""
@@ -388,6 +391,27 @@ class FleetDaemon:
             except Exception as e:
                 logger.debug("DB mirror sync daemon note: %s", e)
             self.last_db_mirror_sync_time = now_ts
+
+        # 12c. Multi-Day Quota-Paced Gmail Backfill Auto-Resume (Dec -> Nov -> Oct)
+        if (now_ts - getattr(self, "last_gmail_backfill_check", 0.0)) >= getattr(self, "gmail_backfill_check_interval_sec", 300):
+            try:
+                from fleet.core.db.base import is_test_environment
+                if not is_test_environment():
+                    from fleet.integrations.gmail_client import gmail_manager
+                    if gmail_manager.should_daemon_resume_backfill(now):
+                        bf_res = gmail_manager.run_backfill_batch()
+                        logger.info(
+                            "[FleetDaemon] Gmail backfill pulse [%s]: processed=%s moved=%s drafted=%s api_today=%s/%s",
+                            bf_res.get("status"),
+                            bf_res.get("batch_summary", {}).get("batch_processed", 0),
+                            bf_res.get("batch_summary", {}).get("batch_moved", 0),
+                            bf_res.get("batch_summary", {}).get("batch_drafted", 0),
+                            bf_res.get("api_calls_today", 0),
+                            bf_res.get("daily_api_budget", 400),
+                        )
+            except Exception as e:
+                logger.debug("Gmail backfill daemon note: %s", e)
+            self.last_gmail_backfill_check = now_ts
 
         # 13. Observability Brain: Low-Overhead Ring-Buffer Harvest & Batched DB Flush (Every 5 mins)
         if (now_ts - getattr(self, "last_obs_harvest_time", 0.0)) >= getattr(self, "obs_harvest_interval_sec", 300):

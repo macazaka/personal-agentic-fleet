@@ -2,7 +2,7 @@
 
 Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operations Wiki**!
 
-[![Release: v2.23.0](https://img.shields.io/badge/Release-v2.23.0-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
+[![Release: v2.24.0](https://img.shields.io/badge/Release-v2.24.0-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
 [![GitHub Wiki: 17 Deep-Dive Guides](https://img.shields.io/badge/GitHub%20Wiki-17%20Deep--Dive%20Guides-0284c7.svg?logo=github&logoColor=white)](Home)
 [![Python: 3.10 | 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-10b981.svg?logo=apache&logoColor=white)](https://opensource.org/licenses/Apache-2.0)
@@ -60,27 +60,27 @@ Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operat
 | **[[Release-Notes]]** | Complete semantic version history and categorized changelog notes (synchronized with `CHANGELOG.md` at `v2.8.6`). |
 
 <!-- AUTO-LATEST-RELEASE:START -->
-## 🆕 Latest Release Highlights (`v2.23.0`)
+## 🆕 Latest Release Highlights (`v2.24.0`)
 
-> **Live Codebase Inventory**: `12` Built-In Agents • `241` REST API Endpoints • `38` Core Microkernel Modules • `22` Automation Tools • `607` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
+> **Live Codebase Inventory**: `13` Built-In Agents • `250` REST API Endpoints • `39` Core Microkernel Modules • `22` Automation Tools • `618` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
 
 ### Added
-- **Email Intelligence Agent v2 — Top 10 Upgrades ($0.00 / 0 Tokens)**:
-  - **True Gmail Folder Moves (`Meetings`, `Respond`, `Note`, `FYI`, `Ignore`)**: Moves classified emails out of `INBOX` into their target Gmail label (`Fleet/0-Meetings…Fleet/4-Ignore` or top-level `Meetings…Ignore`) via `users.messages.batchModify` / `modify`, plus 1-click **Move All to Labels** (`POST /api/emails/move_all`) and per-email folder pickers (`POST /api/emails/move`).
-  - **Automatic Threaded Reply Drafts in Gmail Drafts for `Respond` Emails**: Generates tone-selectable (`professional`, `concise`, `friendly`) RFC 2822 MIME reply drafts (`Re:`, `In-Reply-To`, `References`, `threadId`) stored/updated directly in Gmail Drafts via `users.drafts.create` / `update`, with inline Gmail Draft Composer, `POST /api/emails/draft_reply`, and `POST /api/emails/draft_respond_batch`.
-  - **Urgency & SLA Scoring, VIP & Self-Learning Routing Rules, Extraction, Follow-Up & Bulk Cleanup**: Added `0–100` urgency/SLA scoring, persistent `email_rules` SQLite memory (`/api/emails/rules*`), deterministic extraction of deadlines/amounts/invoice IDs/meeting join links, follow-up & snooze states (`/api/emails/followup`), noisy-sender 1-click bulk cleanup (`/api/emails/bulk_action`), and Executive Inbox Health Digest (`/api/emails/analytics`).
-- **Observability Brain Agent & Manual Upgrade Trigger**:
-  - Added the standalone `observability` agent package (`fleet/agents/observability/`), `fleet/core/observability_brain.py`, `/api/observability/*` endpoints (`fleet/api/observability_api.py`), UI panel (`fleet/web/static/js/observability.js`), **Initiate Upgrade Now** control, and unit test suite ([`tests/test_observability_brain.py`](tests/test_observability_brain.py)).
-- **Recurring Monthly & Yearly Task Rollover, Per-Cycle Completion Ledger, Notes & 1-Click Skip**:
-  - Added `task_cycle_completions` table, `tasks.cycle_key`, `tasks.notes`, and automatic `rollover_recurring_tasks()` with smart month-end/fixed-day due-date advancement so completed Monthly/Yearly tasks archive cleanly per cycle and reopen as `pending` in the next cycle.
-  - Added personal task notes, 1-click **Skip for Current Cycle** (`skipped` status with automatic next-cycle reopen), unified single **Edit + Notes** inline button (`editAndNotesBtnHtml`), and optimistic checkbox toggling with error rollback in [`tasks.js`](fleet/web/static/js/tasks.js).
-- **Local SSD SQLite Hosting & Automatic External-Drive WAL Mirror Sync**:
-  - Added `resolve_db_paths()` in [`config.py`](fleet/config.py) (`FLEET_DB_PATH` / `FLEET_DB_MIRROR_PATH` / gitignored `fleet_db_location.json`) and `sync_database_to_mirror()` in [`backup.py`](fleet/core/db/backup.py), wired into periodic daemon ticks (every 5 min) and clean shutdown in [`lifecycle.py`](fleet/core/lifecycle.py).
+- **Unified Telegram & WhatsApp Messaging Hub (`remote_chat`, Dual-Mode, $0.00 / 0 Tokens)**:
+  - **Telegram Personal Account (Telethon MTProto) + Official Bot API (`@BotFather`)**: Added [`telegram_client.py`](fleet/integrations/telegram_client.py) supporting interactive OTP/2FA login directly from the AFCC Dashboard to read & reply to personal Telegram DMs/groups/channels, alongside zero-dependency Bot API polling (`/getMe`, `/getUpdates`, `/sendMessage`) and automatic zero-token slash-command execution.
+  - **WhatsApp Web QR Bridge (Local Node.js Baileys Sidecar) + Official Meta WhatsApp Cloud API**: Added [`whatsapp_client.py`](fleet/integrations/whatsapp_client.py) and localhost-only `X-Bridge-Token`-authenticated [`whatsapp_web_bridge.mjs`](fleet/integrations/whatsapp_web_bridge.mjs) rendering a live scannable QR code in the Dashboard for personal WhatsApp sync & replies, plus Meta Graph API v20.0 messaging, HMAC-SHA256 webhook verification, and `wa.me` click-to-chat fallback.
+  - **Split-Pane Unified Inbox & DPAPI Vault**: Added persistent SQLite `messaging_chats` & `messaging_messages` tables, encrypted at-rest credential vault (`fleet/data/user/remote_chat_vault.json`), 1-click **➕ Add to Tasks**, **👍 OK / Mark Read**, **🚫 Ignore**, **📋 Push Daily Briefing**, and rich UI ([`panel.html`](fleet/agents/remote_chat/ui/panel.html), [`remote_chat.js`](fleet/web/static/js/remote_chat.js)).
+- **Offline Wiki & Engineering Docs Reader with Ranked Full-Text Search + Standalone Laptop SSD Export (`wiki`)**:
+  - Added [`offline_wiki.py`](fleet/core/offline_wiki.py) and built-in [`OfflineWikiAgent`](fleet/agents/wiki/agent.py) indexing all `48` local pages (`wiki/`, `docs/`, `fleet/docs/`, and root guides) with multi-term ranked full-text search, scope filters, contextual snippets, section heading jumps, and TOC navigation ([`panel.html`](fleet/agents/wiki/ui/panel.html), [`wiki.js`](fleet/web/static/js/wiki.js)).
+  - Added 1-click standalone zero-CDN offline HTML bundle export (`AFCC_Offline_Wiki.html` saved to `%LOCALAPPDATA%/PersonalAgenticFleet/offline_wiki/` and downloadable via `/api/wiki/offline_bundle.html`) so the full searchable Wiki works even without Wi-Fi, AFCC server, or external USB storage.
+- **Fleet-Wide Error Handling, Events/Alerts/Thresholds, Lead & Lag Scorecard & 5-Gate Hypothesis Testing Lab**:
+  - Instrumented [`base_agent.py`](fleet/core/base_agent.py) (`safe_execute_task`), [`event_bus.py`](fleet/core/event_bus.py), and [`router.py`](fleet/api/router.py) to capture unhandled agent/API exceptions and slow latencies into `observability_fleet_events` and `fleet_reliability` Lead/Lag metrics.
+  - Added automated Lead (`warn`/`crit`) and Lag SLO threshold evaluation with auto-resolution (`evaluate_thresholds_and_emit_alerts`), Fleet-Wide Lead & Lag Scorecard across all 15 agents, interactive 5-Gate Custom Hypothesis Testing (`POST /api/observability/hypothesis/test`), and 1-click **Promote to Feature Backlog** (`POST /api/observability/hypothesis/promote`) in [`observability_brain.py`](fleet/core/observability_brain.py), [`observability_api.py`](fleet/api/observability_api.py), and [`observability.js`](fleet/web/static/js/observability.js).
+- **3-Month Quota-Paced Multi-Day Gmail Backfill, OK/Mark Read & Calendar Agenda Action Buttons**:
+  - Added quota-paced 3-month (`Dec → Nov → Oct`) resumable Gmail backfill with agent-wide error handling and encrypted token decryption fix in [`gmail_client.py`](fleet/integrations/gmail_client.py), [`email_api.py`](fleet/api/email_api.py), and [`daemon.py`](fleet/daemon.py).
+  - Added **👍 OK / Mark Read** button with Gmail `UNREAD` label sync in [`emails.js`](fleet/web/static/js/emails.js) and actionable **🚫 Ignore**, **✅ Done**, **⏰ Snooze 4h**, **➕ Add Prep Task**, **✉️ Draft RSVP**, and **🎥 Join Meeting** controls on **Calendar Agenda & Meeting Prep** in [`briefing.py`](fleet/core/briefing.py) and [`briefing.js`](fleet/web/static/js/briefing.js).
 
 ### Fixed
-- **Antigravity CLI Live Bridge & Mahadev Voice Cockpit**:
-  - Migrated `agy.exe` invocation to the `stream-json` NDJSON stdin/stdout protocol, added live connection health telemetry, prevented recursive `personal-fleet` MCP loops during voice handover, aligned timeouts (`110s`/`165s`/`175s`), silenced redundant handover voice chatter, and included the last 2 Mahadev cockpit messages as explicit context on handover.
-  - Fixed **Speak Now** (synchronous `rec.start()` inside user click gesture with non-blocking DSP timeout guard) and **Full Page** (DOM-grounded dock toggle) buttons in [`antigravity.js`](fleet/web/static/js/antigravity.js).
-- **SQLite Stale Pooled File-Handle Recovery**:
-  - Replaced in-memory `SELECT 1` pool health probe with `PRAGMA schema_version` in [`pool.py`](fleet/core/db/pool.py) and added transparent single-retry `disk I/O error` recovery in [`base.py`](fleet/core/db/base.py) and [`tasks_api.py`](fleet/api/tasks_api.py).
+- **Systemic Custom Agent State Fetch Resilience**: Added `studioFetchJsonWithRetry` with in-flight deduplication, session cache fallback, inline Retry banner, and backend SQLite I/O retry + structured JSON 404 handling in [`create_agent.js`](fleet/web/static/js/create_agent.js) and [`registry.py`](fleet/core/registry.py).
+- **Observability Baseline Seeding Ring-Buffer Flush**: Added periodic flushes inside `_ensure_baseline_samples_if_empty` so baseline buckets are never evicted from the bounded 512-slot ring buffer.
+- **Pyright Runtime Exclusion**: Excluded `fleet/data` and `node_modules` in [`pyproject.toml`](pyproject.toml) to keep static type checks fast and focused on first-party source.
 <!-- AUTO-LATEST-RELEASE:END -->

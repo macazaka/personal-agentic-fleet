@@ -1444,6 +1444,12 @@ const FleetNavigator = {
         if (agent.id === 'gmail' && typeof window.fetchEmails === 'function') {
           window.fetchEmails();
         }
+        if (agent.id === 'remote_chat' && typeof window.loadRemoteChatPanel === 'function') {
+          window.loadRemoteChatPanel();
+        }
+        if (agent.id === 'wiki' && typeof window.loadOfflineWikiPanel === 'function') {
+          window.loadOfflineWikiPanel();
+        }
       } else {
         panelContainer.innerHTML = `
           <div class="card" style="background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 24px;">

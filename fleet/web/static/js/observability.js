@@ -17,6 +17,9 @@
     activeFeatureId: 'mahadev_voice',
     featureData: null,
     loading: false,
+    eventsSeverityFilter: 'ALL',
+    eventsOpenOnly: false,
+    lastCustomHypResult: null,
   };
 
   function _esc(s) {
@@ -124,13 +127,18 @@
 
     const kpiGrid = document.getElementById('obsKpiSummaryGrid');
     if (kpiGrid) {
+      const openAlerts = Number(kpis.open_alerts_warnings ?? 0);
+      const openCrit = Number(kpis.open_critical_alerts ?? 0);
+      const hypCount = Number(kpis.hypotheses_tracked ?? (Array.isArray(ov.hypothesis_board) ? ov.hypothesis_board.length : 0));
+      const leadTotal = Number(kpis.lead_metrics_total ?? 0);
+      const lagTotal = Number(kpis.lag_metrics_total ?? 0);
       const cards = [
-        { lbl: 'Monitored Features & Agents', val: kpis.monitored_features ?? 0, sub: `${kpis.total_samples_stored ?? 0} bounded DB samples`, color: '#38bdf8' },
-        { lbl: 'Verified Causal Issues', val: kpis.verified_causal_issues ?? 0, sub: 'Passed all 5 causal proof gates', color: '#fbbf24' },
+        { lbl: 'Monitored Features & Agents', val: kpis.monitored_features ?? 0, sub: `${leadTotal} Lead · ${lagTotal} Lag · ${kpis.total_samples_stored ?? 0} samples`, color: '#38bdf8' },
+        { lbl: 'Open Alerts & Warnings', val: openAlerts, sub: openCrit > 0 ? `${openCrit} critical/alert threshold(s) active` : 'All fleet thresholds within SLA', color: openCrit > 0 ? '#fb7185' : (openAlerts > 0 ? '#fbbf24' : '#34d399') },
+        { lbl: 'Verified Causal Issues', val: kpis.verified_causal_issues ?? 0, sub: `${hypCount} fleet hypotheses tested (5-gate)`, color: '#fbbf24' },
         { lbl: 'Spurious Correlations Rejected', val: kpis.spurious_correlations_rejected ?? 0, sub: 'Blocked confounded / non-causal noise', color: '#a78bfa' },
         { lbl: 'Overnight Upgrades Delivered', val: kpis.overnight_upgrades_delivered ?? 0, sub: `Sleep window ${String(cfg.sleep_start_hour ?? 1).padStart(2, '0')}:00–${String(cfg.sleep_end_hour ?? 5).padStart(2, '0')}:00`, color: '#34d399' },
-        { lbl: 'L4 Decisions Awaiting You', val: kpis.l4_owner_decisions_pending ?? 0, sub: 'Only top-criticality items escalate', color: (kpis.l4_owner_decisions_pending || 0) > 0 ? '#fb7185' : '#34d399' },
-        { lbl: 'Ring Buffer Footprint', val: `${buf.estimated_ram_kb ?? 0} KB`, sub: `${buf.buffered_pending ?? 0}/${buf.buffer_max ?? 512} RAM slots (0 hot-path DB I/O)`, color: '#22d3ee' },
+        { lbl: 'L4 Decisions Awaiting You', val: kpis.l4_owner_decisions_pending ?? 0, sub: `Buffer ${buf.estimated_ram_kb ?? 0} KB (${buf.buffered_pending ?? 0}/${buf.buffer_max ?? 512})`, color: (kpis.l4_owner_decisions_pending || 0) > 0 ? '#fb7185' : '#22d3ee' },
       ];
       kpiGrid.innerHTML = cards.map(c => `
         <div class="ds-card" style="padding: 12px 14px; border-radius: 10px; background: rgba(15,23,42,0.7); border: 1px solid rgba(148,163,184,0.18);">
@@ -141,11 +149,408 @@
       `).join('');
     }
 
+    renderFleetEventsConsole();
+    renderLeadLagScorecard();
     renderFeatureSelectorPills();
     renderL4OwnerDecisionQueue();
     renderCausationProofBoard();
+    populateHypothesisSelectors();
+    renderHypothesisBoard();
     renderCriticalityRubricMatrix();
     renderOvernightUpgradeLedger();
+  }
+
+  function _severityStyle(sev) {
+    const s = String(sev || 'INFO').toUpperCase();
+    if (s === 'CRITICAL') return { bg: 'rgba(244,63,94,0.22)', fg: '#fb7185', icon: '🔴' };
+    if (s === 'ALERT') return { bg: 'rgba(249,115,22,0.2)', fg: '#fb923c', icon: '🟠' };
+    if (s === 'WARNING') return { bg: 'rgba(251,191,36,0.18)', fg: '#fbbf24', icon: '🟡' };
+    return { bg: 'rgba(56,189,248,0.14)', fg: '#38bdf8', icon: '🔵' };
+  }
+
+  function renderFleetEventsConsole() {
+    const el = document.getElementById('obsFleetEventsConsole');
+    const sumWrap = document.getElementById('obsFleetEventsSummaryBadges');
+    const ov = ObsState.overview;
+    if (!el || !ov) return;
+
+    const sum = ov.fleet_events_summary || {};
+    if (sumWrap) {
+      sumWrap.innerHTML = [
+        { lbl: `CRIT: ${sum.open_critical || 0}`, col: (sum.open_critical || 0) > 0 ? '#fb7185' : '#64748b' },
+        { lbl: `ALERT: ${sum.open_alert || 0}`, col: (sum.open_alert || 0) > 0 ? '#fb923c' : '#64748b' },
+        { lbl: `WARN: ${sum.open_warning || 0}`, col: (sum.open_warning || 0) > 0 ? '#fbbf24' : '#64748b' },
+        { lbl: `TOTAL: ${sum.total || 0}`, col: '#94a3b8' },
+      ].map(b => `<span class="badge" style="font-size:9.5px; padding:1px 6px; background:rgba(15,23,42,0.7); color:${b.col}; border:1px solid ${b.col}44;">${_esc(b.lbl)}</span>`).join('');
+    }
+
+    const filterBtns = document.querySelectorAll('#obsEventsFilterBar button[data-obs-sev]');
+    filterBtns.forEach(btn => {
+      const isAct = btn.getAttribute('data-obs-sev') === ObsState.eventsSeverityFilter;
+      btn.classList.toggle('btn-primary', isAct);
+    });
+
+    const rawEvents = Array.isArray(ov.fleet_events) ? ov.fleet_events : [];
+    const filtered = rawEvents.filter(ev => {
+      const evStatus = String(ev.status || 'OPEN').toUpperCase();
+      if (ObsState.eventsOpenOnly && evStatus === 'RESOLVED') return false;
+      if (ObsState.eventsSeverityFilter !== 'ALL' && String(ev.severity || '').toUpperCase() !== ObsState.eventsSeverityFilter) {
+        return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      el.innerHTML = `<div style="padding:12px; border-radius:8px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.25); color:#34d399; font-size:12px;">✅ No matching fleet events or threshold breaches in this view. Click <strong>"🔍 Evaluate Thresholds Now"</strong> to run a fresh fleet-wide threshold check.</div>`;
+      return;
+    }
+
+    el.innerHTML = filtered.map(ev => {
+      const st = _severityStyle(ev.severity);
+      const evStatus = String(ev.status || 'OPEN').toUpperCase();
+      const isResolved = evStatus === 'RESOLVED';
+      const isAcked = evStatus === 'ACKNOWLEDGED';
+      const tsStr = String(ev.last_seen_at || ev.first_seen_at || '').slice(0, 19).replace('T', ' ');
+      const occ = Number(ev.occurrence_count || 1);
+      const occTag = occ > 1 ? `<span class="badge" style="font-size:9px; background:rgba(148,163,184,0.16); color:#e2e8f0;">×${occ}</span>` : '';
+      const stateTag = isResolved
+        ? `<span class="badge" style="font-size:9.5px; background:rgba(16,185,129,0.14); color:#34d399;">✅ Resolved</span>`
+        : (isAcked
+          ? `<span class="badge" style="font-size:9.5px; background:rgba(56,189,248,0.14); color:#7dd3fc;">✓ Acked</span>`
+          : `<span class="badge" style="font-size:9.5px; background:rgba(244,63,94,0.16); color:#fda4af;">● Open</span>`);
+      const threshNote = (ev.metric_key && ev.threshold_value != null)
+        ? `<span style="font-family:monospace; font-size:10px; color:#cbd5e1; margin-left:6px;">${_esc(ev.metric_key)}=${_esc(ev.metric_value)} (thresh ${_esc(ev.threshold_value)})</span>`
+        : '';
+      const actions = isResolved ? '' : `
+        <div style="display:flex; gap:4px; flex-shrink:0;">
+          ${!isAcked ? `<button type="button" class="btn" style="font-size:10px; padding:2px 7px;" onclick="window.ObservabilityUI.resolveEvent('${_esc(ev.event_id)}','ack')">✓ Ack</button>` : ''}
+          <button type="button" class="btn" style="font-size:10px; padding:2px 7px; border-color:rgba(16,185,129,0.4); color:#34d399;" onclick="window.ObservabilityUI.resolveEvent('${_esc(ev.event_id)}','resolve')">✅ Resolve</button>
+        </div>
+      `;
+      return `
+        <div style="padding:8px 11px; border-radius:8px; background:rgba(2,6,23,0.48); border:1px solid ${isResolved ? 'rgba(148,163,184,0.14)' : st.fg + '44'}; margin-bottom:6px; opacity:${isResolved ? '0.68' : '1'};">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+            <div style="flex:1; min-width:220px;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:3px;">
+                <span class="badge" style="background:${st.bg}; color:${st.fg}; font-size:9.5px; font-weight:800;">${st.icon} ${_esc(ev.severity)}</span>
+                <span class="badge" style="background:rgba(148,163,184,0.12); color:#cbd5e1; font-size:9.5px;">${_esc(ev.feature_id)}</span>
+                <span style="font-size:10px; color:var(--text-muted); font-family:monospace;">${_esc(ev.agent_id || ev.feature_id)}/${_esc(ev.event_type || 'event')}</span>
+                ${stateTag}
+                ${occTag}
+                ${threshNote}
+              </div>
+              <div style="font-size:12px; font-weight:700; color:#f8fafc;">${_esc(ev.title)}</div>
+              <div style="font-size:11px; color:#cbd5e1; margin-top:2px;">${_esc(ev.message)}</div>
+              <div style="font-size:9.5px; color:#64748b; margin-top:2px; font-family:monospace;">${_esc(tsStr)}</div>
+            </div>
+            ${actions}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderLeadLagScorecard() {
+    const el = document.getElementById('obsLeadLagScorecardContainer');
+    const ov = ObsState.overview;
+    if (!el || !ov) return;
+    const rows = Array.isArray(ov.lead_lag_scorecard) ? ov.lead_lag_scorecard : [];
+    if (rows.length === 0) {
+      el.innerHTML = `<div style="color:var(--text-muted); font-size:12px; padding:10px;">Click <strong>"🔄 Refresh Daily Digest"</strong> to populate the Fleet-Wide Lead &amp; Lag Scorecard.</div>`;
+      return;
+    }
+
+    const badgeForLead = (m) => {
+      const col = m.status === 'CRIT' ? '#fb7185' : (m.status === 'WARN' ? '#fbbf24' : (m.status === 'OK' ? '#34d399' : '#64748b'));
+      const valTxt = m.latest == null ? '—' : `${m.latest}${m.unit || ''}`;
+      return `<span class="badge" title="${_esc(m.label)} · Warn ${m.warn}${_esc(m.unit || '')} · Crit ${m.crit}${_esc(m.unit || '')}" style="background:${col}18; color:${col}; border:1px solid ${col}44; font-size:9.5px; margin:2px 3px 2px 0; display:inline-block;">${_esc(m.label)}: <strong>${_esc(valTxt)}</strong></span>`;
+    };
+
+    const badgeForLag = (m) => {
+      const col = m.status === 'BREACH' ? '#fb7185' : (m.status === 'OK' ? '#38bdf8' : '#64748b');
+      const valTxt = m.latest == null ? '—' : `${m.latest}${m.unit || ''}`;
+      const sloCmp = m.higher_is_better ? `≥${m.slo}` : `≤${m.slo}`;
+      return `<span class="badge" title="${_esc(m.label)} · SLO ${sloCmp}${_esc(m.unit || '')}" style="background:${col}18; color:${col}; border:1px solid ${col}44; font-size:9.5px; margin:2px 3px 2px 0; display:inline-block;">${_esc(m.label)}: <strong>${_esc(valTxt)}</strong> <span style="opacity:0.75;">(${_esc(sloCmp)})</span></span>`;
+    };
+
+    el.innerHTML = `
+      <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
+        <thead>
+          <tr style="border-bottom:1px solid rgba(148,163,184,0.22); text-align:left; color:var(--text-muted); font-size:10.5px;">
+            <th style="padding:7px 8px;">Agent / Feature</th>
+            <th style="padding:7px 8px;">Health</th>
+            <th style="padding:7px 8px;">Lead Indicators (Early Warning X)</th>
+            <th style="padding:7px 8px;">Lag Outcomes (User SLO Y)</th>
+            <th style="padding:7px 8px;">Open Alerts</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(r => {
+            const hCol = r.overall_status === 'CRITICAL' ? '#fb7185' : (r.overall_status === 'DEGRADED' ? '#fbbf24' : '#34d399');
+            const openCnt = (r.open_events?.critical || 0) + (r.open_events?.alert || 0) + (r.open_events?.warning || 0);
+            return `
+              <tr onclick="window.ObservabilityUI.selectFeature('${_esc(r.feature_id)}')" style="cursor:pointer; border-bottom:1px solid rgba(148,163,184,0.1); transition:background 0.15s;" onmouseover="this.style.background='rgba(56,189,248,0.08)'" onmouseout="this.style.background='transparent'">
+                <td style="padding:8px; white-space:nowrap;">
+                  <strong style="color:#f8fafc;">${_esc(r.icon)} ${_esc(r.name)}</strong>
+                  <div style="font-size:9.5px; color:var(--text-muted);">${_esc(r.category)}</div>
+                </td>
+                <td style="padding:8px; white-space:nowrap;">
+                  <span class="badge" style="background:${hCol}20; color:${hCol}; border:1px solid ${hCol}55; font-weight:800; font-size:10.5px;">${r.health_score}/100 · ${_esc(r.overall_status)}</span>
+                </td>
+                <td style="padding:8px;">${(r.lead_metrics || []).map(badgeForLead).join('') || '<span style="color:var(--text-muted);">—</span>'}</td>
+                <td style="padding:8px;">${(r.lag_metrics || []).map(badgeForLag).join('') || '<span style="color:var(--text-muted);">—</span>'}</td>
+                <td style="padding:8px; text-align:center; font-family:monospace; color:${openCnt > 0 ? '#fb7185' : '#34d399'}; font-weight:700;">${openCnt}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
+  function populateHypothesisSelectors() {
+    const featSel = document.getElementById('obsHypFeatureSelect');
+    const ov = ObsState.overview;
+    if (!featSel || !ov || !Array.isArray(ov.features)) return;
+    const prevVal = featSel.value;
+    featSel.innerHTML = ov.features.map(f => `<option value="${_esc(f.feature_id)}">${_esc(f.icon || '🔭')} ${_esc(f.name)}</option>`).join('');
+    if (prevVal && ov.features.some(f => f.feature_id === prevVal)) {
+      featSel.value = prevVal;
+    } else if (ObsState.activeFeatureId && ov.features.some(f => f.feature_id === ObsState.activeFeatureId)) {
+      featSel.value = ObsState.activeFeatureId;
+    }
+    syncHypothesisMetricSelectors();
+  }
+
+  function syncHypothesisMetricSelectors() {
+    const featSel = document.getElementById('obsHypFeatureSelect');
+    const leadSel = document.getElementById('obsHypLeadSelect');
+    const lagSel = document.getElementById('obsHypLagSelect');
+    const ov = ObsState.overview;
+    if (!featSel || !leadSel || !lagSel || !ov) return;
+    const fid = featSel.value;
+    const scRow = (ov.lead_lag_scorecard || []).find(r => r.feature_id === fid);
+    const featRow = (ov.features || []).find(f => f.feature_id === fid);
+    const leads = (scRow && Array.isArray(scRow.lead_metrics) && scRow.lead_metrics.length)
+      ? scRow.lead_metrics
+      : ((featRow && Array.isArray(featRow.lead_metrics)) ? featRow.lead_metrics : []);
+    const lags = (scRow && Array.isArray(scRow.lag_metrics) && scRow.lag_metrics.length)
+      ? scRow.lag_metrics
+      : ((featRow && Array.isArray(featRow.lag_metrics)) ? featRow.lag_metrics : []);
+    leadSel.innerHTML = leads.map(m => `<option value="${_esc(m.key)}">${_esc(m.label || m.key)}</option>`).join('') || '<option value="">No lead metrics</option>';
+    lagSel.innerHTML = lags.map(m => `<option value="${_esc(m.key)}">${_esc(m.label || m.key)}</option>`).join('') || '<option value="">No lag metrics</option>';
+  }
+
+  function _gatePillsHtml(gates) {
+    const g = gates || {};
+    const list = [
+      { k: 'gate1_statistical_association', lbl: 'G1: r & p<0.05' },
+      { k: 'gate2_temporal_precedence', lbl: 'G2: Lead→Lag Δt' },
+      { k: 'gate3_confounder_control', lbl: 'G3: Partial r|CPU' },
+      { k: 'gate4_structural_mechanism', lbl: 'G4: DAG Edge' },
+      { k: 'gate5_dose_response', lbl: "G5: Cohen's d" },
+    ];
+    return list.map(item => {
+      const ok = Boolean(g[item.k]);
+      return `<span class="badge" style="font-size:9.5px; padding:1px 6px; margin-right:4px; background:${ok ? 'rgba(16,185,129,0.16)' : 'rgba(244,63,94,0.14)'}; color:${ok ? '#34d399' : '#fda4af'}; border:1px solid ${ok ? 'rgba(16,185,129,0.35)' : 'rgba(244,63,94,0.3)'};">${ok ? '✓' : '✕'} ${item.lbl}</span>`;
+    }).join('');
+  }
+
+  function renderHypothesisBoard() {
+    const el = document.getElementById('obsHypothesisBoardContainer');
+    const ov = ObsState.overview;
+    if (!el || !ov) return;
+    const board = Array.isArray(ov.hypothesis_board) ? ov.hypothesis_board : [];
+    if (board.length === 0) {
+      el.innerHTML = `<div style="color:var(--text-muted); font-size:12px; padding:10px;">No hypotheses tracked yet.</div>`;
+      return;
+    }
+
+    el.innerHTML = `
+      <table style="width:100%; border-collapse:collapse; font-size:11px;">
+        <thead>
+          <tr style="border-bottom:1px solid rgba(148,163,184,0.22); text-align:left; color:var(--text-muted); font-size:10px;">
+            <th style="padding:7px 8px;">Agent &amp; Hypothesis (Lead → Lag)</th>
+            <th style="padding:7px 8px;">Correlation &amp; Causal Stats</th>
+            <th style="padding:7px 8px;">5-Gate Proof</th>
+            <th style="padding:7px 8px;">Verdict</th>
+            <th style="padding:7px 8px;">Improvement Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${board.map((h, idx) => {
+            const vCol = h.verdict === 'VERIFIED_CAUSAL' ? '#34d399' : (h.verdict === 'COLLECTING_SAMPLES' ? '#38bdf8' : '#94a3b8');
+            return `
+              <tr style="border-bottom:1px solid rgba(148,163,184,0.1);">
+                <td style="padding:8px; max-width:290px;">
+                  <div style="font-weight:700; color:#f8fafc;">${_esc(h.feature_icon)} ${_esc(h.feature_name)}</div>
+                  <div style="color:#e2e8f0; margin-top:2px;">${_esc(h.hypothesis_statement)}</div>
+                  <div style="font-size:9.5px; color:var(--text-muted); font-family:monospace; margin-top:2px;">${_esc(h.lead_metric)} → ${_esc(h.lag_metric)} (n=${h.sample_count})</div>
+                </td>
+                <td style="padding:8px; font-family:monospace; font-size:10px; color:#cbd5e1; white-space:nowrap;">
+                  <div>r=${h.pearson_r} · r_fwd=${h.r_forward_lag1} · r_rev=${h.r_reverse_lag1}</div>
+                  <div>partial r|CPU=${h.partial_r_controlled} · d=${h.cohens_d} · p=${h.p_value}</div>
+                </td>
+                <td style="padding:8px;">${_gatePillsHtml(h.gates)}</td>
+                <td style="padding:8px; white-space:nowrap;">
+                  <span class="badge" style="background:${vCol}20; color:${vCol}; border:1px solid ${vCol}44; font-weight:800; font-size:9.5px;">${_esc(h.verdict)}</span>
+                  <div style="font-size:9.5px; color:var(--text-muted); margin-top:2px;">Conf ${h.causal_confidence_pct}% · ${_esc(h.criticality_level)}</div>
+                </td>
+                <td style="padding:8px; white-space:nowrap;">
+                  <button type="button" class="btn" style="font-size:10px; padding:3px 8px; border-color:rgba(168,85,247,0.45); color:#d8b4fe;" onclick="window.ObservabilityUI.promoteBoardHypothesis(${idx})">📌 Promote to Backlog</button>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
+  async function runCustomHypothesisTest() {
+    const fid = document.getElementById('obsHypFeatureSelect')?.value || '';
+    const leadK = document.getElementById('obsHypLeadSelect')?.value || '';
+    const lagK = document.getElementById('obsHypLagSelect')?.value || '';
+    const signVal = parseInt(document.getElementById('obsHypDirectionSelect')?.value || '1', 10);
+    const outEl = document.getElementById('obsCustomHypothesisResult');
+    if (!fid || !leadK || !lagK) {
+      if (outEl) outEl.innerHTML = `<div style="color:#fbbf24; font-size:11.5px;">Select a feature, lead metric, and lag metric first.</div>`;
+      return;
+    }
+    if (outEl) outEl.innerHTML = `<div style="color:#7dd3fc; font-size:11.5px;">⏳ Running 5-Gate Causal Proof for ${_esc(leadK)} → ${_esc(lagK)}...</div>`;
+    try {
+      const res = await fetch('/api/observability/hypothesis/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ feature_id: fid, lead_metric: leadK, lag_metric: lagK, expected_sign: signVal }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${res.status}`);
+      ObsState.lastCustomHypResult = data;
+      const p = data.proof || {};
+      const vCol = p.is_causal ? '#34d399' : (p.verdict === 'INSUFFICIENT_DATA' ? '#38bdf8' : '#fbbf24');
+      if (outEl) {
+        outEl.innerHTML = `
+          <div style="padding:10px 12px; border-radius:8px; background:rgba(2,6,23,0.65); border:1px solid ${vCol}55;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+              <div>
+                <span class="badge" style="background:${vCol}22; color:${vCol}; font-weight:800; font-size:10.5px;">${_esc(p.verdict)} · Conf ${p.causal_confidence_pct ?? 0}%</span>
+                <strong style="color:#f8fafc; font-size:12px; margin-left:6px;">${_esc(data.hypothesis_statement)}</strong>
+              </div>
+              <button type="button" class="btn btn-primary" style="font-size:10.5px; padding:3px 10px;" onclick="window.ObservabilityUI.promoteCustomHypothesis()">📌 Promote to Backlog Improvement</button>
+            </div>
+            <div style="margin-bottom:6px;">${_gatePillsHtml(p.gates)}</div>
+            <div style="font-family:monospace; font-size:10.5px; color:#cbd5e1; margin-bottom:5px;">
+              n=${p.sample_count ?? 0} · r=${p.pearson_r ?? 0} · r_fwd=${p.r_forward_lag1 ?? 0} · r_rev=${p.r_reverse_lag1 ?? 0} · Partial r|CPU=${p.partial_r_controlled ?? 0} · Cohen's d=${p.cohens_d ?? 0} · p=${p.p_value ?? 1}
+            </div>
+            ${p.failed_gate ? `<div style="font-size:11px; color:#fda4af;">Gate Note: ${_esc(p.failed_gate)}</div>` : `<div style="font-size:11px; color:#6ee7b7;">✅ Passed all 5 causal gates! Suggested improvement: ${_esc(data.suggested_improvement_title)}</div>`}
+          </div>
+        `;
+      }
+      // Refresh fleet events list quietly to reflect logged hypothesis test
+      await fetchObservabilityDashboard(false, true);
+    } catch (e) {
+      if (outEl) outEl.innerHTML = `<div style="color:#fb7185; font-size:11.5px;">⚠️ Hypothesis test failed: ${_esc(e.message)}</div>`;
+    }
+  }
+
+  async function _promoteImprovementPayload(payload) {
+    const st = document.getElementById('obsActionStatusText');
+    if (st) st.textContent = '📌 Promoting hypothesis improvement to Feature Backlog...';
+    try {
+      const res = await fetch('/api/observability/hypothesis/promote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${res.status}`);
+      if (st) {
+        st.textContent = data.already_existed
+          ? `ℹ️ Improvement already tracked in Feature Backlog (#${data.backlog_item_id}).`
+          : `✅ Promoted to Feature Backlog (#${data.backlog_item_id}, ${data.priority}): ${data.title}`;
+      }
+      await fetchObservabilityDashboard(false, true);
+    } catch (e) {
+      if (st) st.textContent = `⚠️ Promote error: ${e.message}`;
+    }
+  }
+
+  async function promoteBoardHypothesis(idx) {
+    const board = (ObsState.overview && Array.isArray(ObsState.overview.hypothesis_board)) ? ObsState.overview.hypothesis_board : [];
+    const h = board[idx];
+    if (!h) return;
+    await _promoteImprovementPayload({
+      feature_id: h.feature_id,
+      title: `Observability: ${h.suggested_improvement_title || (h.feature_name + ' — ' + h.lead_metric)}`,
+      description: `${h.hypothesis_statement} Verdict: ${h.verdict} (${h.causal_confidence_pct}% conf, r=${h.pearson_r}, r_fwd=${h.r_forward_lag1}, partial_r=${h.partial_r_controlled}, d=${h.cohens_d}). Solution: ${h.suggested_improvement_solution || h.mechanism}`,
+      criticality_level: h.criticality_level || 'L2',
+      remediation_id: h.remediation_id || '',
+    });
+  }
+
+  async function promoteCustomHypothesis() {
+    const d = ObsState.lastCustomHypResult;
+    if (!d) return;
+    await _promoteImprovementPayload({
+      feature_id: d.feature_id,
+      title: d.suggested_improvement_title,
+      description: d.suggested_improvement_description,
+      criticality_level: (d.proof && d.proof.is_causal) ? 'L2' : 'L1',
+      remediation_id: '',
+    });
+  }
+
+  function filterEvents(sev) {
+    ObsState.eventsSeverityFilter = String(sev || 'ALL').toUpperCase();
+    renderFleetEventsConsole();
+  }
+
+  function toggleOpenEventsOnly(checked) {
+    ObsState.eventsOpenOnly = Boolean(checked);
+    renderFleetEventsConsole();
+  }
+
+  async function resolveFleetEvent(eventId, action = 'resolve') {
+    const st = document.getElementById('obsActionStatusText');
+    try {
+      const res = await fetch('/api/observability/events/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event_id: eventId, action }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${res.status}`);
+      if (st) st.textContent = action === 'ack' ? '✓ Event acknowledged.' : '✅ Fleet event resolved.';
+      await fetchObservabilityDashboard(false, true);
+    } catch (e) {
+      if (st) st.textContent = `⚠️ Event update error: ${e.message}`;
+    }
+  }
+
+  async function evaluateThresholdsNow() {
+    const st = document.getElementById('obsActionStatusText');
+    const btn = document.getElementById('btnObsEvalThresholds');
+    if (btn) btn.disabled = true;
+    if (st) st.textContent = '🔍 Harvesting live Lead/Lag telemetry & evaluating all fleet thresholds...';
+    try {
+      const res = await fetch('/api/observability/thresholds/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${res.status}`);
+      const ev = data.evaluation || {};
+      if (st) {
+        st.textContent = `✅ Threshold evaluation complete: ${ev.evaluated ?? 0} metrics checked, ${ev.breaches_active ?? 0} active breach(es), ${ev.auto_resolved ?? 0} auto-resolved.`;
+      }
+      await fetchObservabilityDashboard(true, true);
+    } catch (e) {
+      if (st) st.textContent = `⚠️ Threshold check error: ${e.message}`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   function renderFeatureSelectorPills() {
@@ -610,5 +1015,13 @@
     initiateUpgradeNow,
     decideL4,
     saveConfig: saveObservabilityConfig,
+    filterEvents,
+    toggleOpenEventsOnly,
+    resolveEvent: resolveFleetEvent,
+    evaluateThresholdsNow,
+    syncHypothesisMetricSelectors,
+    runCustomHypothesisTest,
+    promoteBoardHypothesis,
+    promoteCustomHypothesis,
   };
 })();

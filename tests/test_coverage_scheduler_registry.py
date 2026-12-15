@@ -271,17 +271,17 @@ def test_registry_routes_exhaustive(tmp_path):
     # Test prefix_get: invalid path length (< 4 parts)
     fake_h = MagicMock()
     prefix_get_handler(fake_h, "/api/fleet", urllib.parse.urlparse("/api/fleet"))
-    fake_h.send_error.assert_called_with(400, "Invalid agent path")
+    fake_h._send_json.assert_called_with({"status": "error", "message": "Invalid agent path"}, 400)
 
     # Test prefix_get: invalid agent identifier
     fake_h = MagicMock()
     prefix_get_handler(fake_h, "/api/fleet/agents/invalid!id/config", urllib.parse.urlparse("/api/fleet/agents/invalid!id/config"))
-    fake_h.send_error.assert_called_with(400, "Invalid agent identifier")
+    fake_h._send_json.assert_called_with({"status": "error", "message": "Invalid agent identifier"}, 400)
 
     # Test prefix_get: agent not found
     fake_h = MagicMock()
     prefix_get_handler(fake_h, "/api/fleet/agents/notfound/config", urllib.parse.urlparse("/api/fleet/agents/notfound/config"))
-    fake_h.send_error.assert_called_with(404, "Agent 'notfound' not found")
+    fake_h._send_json.assert_called_with({"status": "error", "message": "Agent 'notfound' not found"}, 404)
 
     # Test prefix_get with loaded dummy agent
     dummy_agent = MagicMock()
