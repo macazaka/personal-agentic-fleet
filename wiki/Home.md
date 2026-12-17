@@ -50,6 +50,7 @@ Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operat
 | :--- | :--- |
 | **[[Installation-and-Quick-Start]]** | Step-by-step setup across Windows 10/11, macOS, and Linux, `bootstrap.ps1`, DPAPI vault initialization, and background daemon installation. |
 | **[[Security-Model]]** | **12-Layer Automated Security & Privacy Scanner**, hardware-bound Windows DPAPI (`crypt32.dll`) + HMAC-SHA256 encryption, NTFS `icacls` hardening, and CycloneDX v1.5 SBOM provenance. |
+| **[[Licenses-and-Third-Party-Attributions]]** | **Apache-2.0 Project License**, verified OSI-permissive SPDX matrix for all optional reused libraries (`cryptography`, `Telethon`, `Baileys`, `sherpa-onnx`, etc.), clean-room Voice Pipeline v3 references, scientific DSP credits, and excluded restrictive licenses. |
 | **[[Robustness-and-Self-Healing]]** | **7-Pillar Native Robustness Architecture**: Erlang-style thread supervisors, Windows Job Objects / POSIX `rlimit`, circuit breakers, `AutoHealer` log remediation, and forensic crash dumps. |
 | **[[API-Reference]]** | Complete REST API endpoint catalog, Server-Sent Events (`/api/events`), FastMCP tool schemas, and HTTP 206 video streaming headers. |
 | **[[CLI-and-Automation-Tools]]** | All 24+ `fleet.tools.*` automation modules, VS Code HTML/CSS/Pyright pre-commit auto-fixer, `release_manager.py`, `doc_wiki_enhancer.py`, and `sync_wiki.py`. |

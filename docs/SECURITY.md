@@ -104,3 +104,12 @@ Security is verified continuously across three automated tiers:
 3. **Tier 3: GitHub Actions CI Matrix (`security.yml`)**:
    - Runs on every push and PR across Python 3.10, 3.11, and 3.12 on `ubuntu-latest`.
    - Runs on a daily cron schedule at `00:00 UTC` to audit repository integrity.
+
+---
+
+## 6. Open-Source License Compliance & Permissive Supply-Chain Firewall
+
+Personal Agentic Fleet enforces a strict **OSI-Permissive-Only Supply-Chain Policy** under its root **[Apache License 2.0](../LICENSE)**:
+- **Allowed Licenses Only**: `Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `PSF-2.0`, and `SIL OFL-1.1`.
+- **Zero Copyleft / Non-Commercial / Non-Compete Policy**: Packages or pre-trained model weights carrying `GPL`, `LGPL`, `AGPL`, `SSPL`, `BUSL`, `CC-BY-NC`, or additional non-compete terms (such as `TEN-framework/TEN-Agent` and `dscripka/openWakeWord` default weights) are explicitly excluded.
+- **Full Attribution Ledger**: All direct, optional (`cryptography`, `keyring`, `PyYAML`, `google-api-python-client`, `pypdf`, `mcp`, `Telethon`, `@whiskeysockets/baileys`, `qrcode`, `pino`, optional `sherpa-onnx`), and dev/CI dependencies plus clean-room Voice Pipeline v3 references are tracked in [`../NOTICE`](../NOTICE), [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), and [`VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md).

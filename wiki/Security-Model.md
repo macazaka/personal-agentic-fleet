@@ -85,3 +85,11 @@ To guarantee software provenance and supply-chain integrity, Personal Agentic Fl
 1. Maintains automated weekly dependency audits via `.github/dependabot.yml`.
 2. Generates an automated **CycloneDX 1.5 Software Bill of Materials (SBOM)** at `fleet/data/sbom.cdx.json` on every build and release.
 3. Generates cryptographic SHA-256 checksums (`checksums.sha256`) for all distribution wheels and source distributions.
+
+---
+
+## 5. Open-Source License Compliance & Reused Libraries
+
+Personal Agentic Fleet is distributed under the **Apache License 2.0** and enforces a strict **100% OSI-Approved Permissive License Policy** across all optional runtime integrations (`cryptography`, `keyring`, `PyYAML`, `google-api-python-client`, `pypdf`, `mcp`, optional `Telethon`, `@whiskeysockets/baileys`, `qrcode`, `pino`, optional `sherpa-onnx`) and clean-room architectural references (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `PSF-2.0`, `SIL OFL-1.1`). Zero `GPL`, `AGPL`, `CC-BY-NC`, or non-compete dependencies are allowed.
+
+👉 See [[Licenses-and-Third-Party-Attributions|Licenses & Third-Party Attributions]] for the full verified SPDX matrix.

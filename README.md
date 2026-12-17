@@ -318,11 +318,16 @@ python -m fleet.tools.preflight_gate
 
 ---
 
-## 📜 License & Open-Source Attributions
+## 📜 License, Reused Libraries & Open-Source Attributions
 
-Distributed under the **Apache License 2.0** (permissive commercial and open-source use with patent protection).
+Distributed under the **Apache License 2.0** (permissive commercial and open-source use with patent protection). The core AFCC microkernel runs with **zero mandatory third-party dependencies** (`dependencies = []` in `pyproject.toml`), and **100%** of optional/dev libraries and clean-room architectural references use strictly OSI-approved permissive licenses (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `PSF-2.0`, `SIL OFL-1.1` — zero `GPL`/`AGPL`/`CC-BY-NC`/non-compete terms).
+
 - **Project License**: [`LICENSE`](LICENSE)
 - **Apache-2.0 Attribution Notice**: [`NOTICE`](NOTICE)
-- **Third-Party Open-Source SBOM & Scientific Credits**: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+- **Complete Third-Party Libraries, Licenses & Scientific Credits**: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+- **Voice Pipeline v3 (20 Best Practices) & SPDX Legal Audit**: [`docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md)
+- **GitHub Wiki**: **[Licenses & Third-Party Attributions](https://github.com/macazaka/personal-agentic-fleet/wiki/Licenses-and-Third-Party-Attributions)**
+
+**Optional Reused Libraries (Lazy / User Opt-In Only):** `cryptography` (`Apache-2.0 OR BSD-3-Clause`), `keyring` (`MIT`), `PyYAML` (`MIT`), `google-api-python-client` / `google-auth-*` (`Apache-2.0`), `pypdf` (`BSD-3-Clause`), `mcp` (`MIT`), `Telethon` (`MIT`), `@whiskeysockets/baileys` (`MIT`), `qrcode` (`MIT`), `pino` (`MIT`), optional `sherpa-onnx` (`Apache-2.0` framework code), and `Inter` typeface (`SIL OFL-1.1`). **Dev/CI Tools:** `pytest` (`MIT`), `coverage` (`Apache-2.0`), `pyright` (`MIT`), `ruff` (`MIT`), `setuptools` (`MIT`).
 
 Created and maintained by [**macazaka**](https://github.com/macazaka).

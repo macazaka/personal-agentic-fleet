@@ -98,3 +98,11 @@ fleet/
 
 1. **Computational & Token Cost**: Strict Lowest Cost First (Deterministic code Tier 0 -> Single-hop MCP Tier 1 -> Context pruning Tier 2 -> Flash models Tier 3).
 2. **Personal Life Decisions**: **User-Choice First**. For personal purchases, travel, tools, or lifestyle recommendations, the fleet presents balanced options across tiers and never forces the cheapest option.
+
+---
+
+## ⚖️ License & Reused Open-Source Libraries
+
+Personal Agentic Fleet is licensed under the **[Apache License 2.0](../LICENSE)**. The core microkernel uses only the Python Standard Library (`PSF-2.0`) and W3C Web Audio / Web Speech standards. All optional integrations (`cryptography`, `keyring`, `PyYAML`, `google-api-python-client`, `google-auth-*`, `pypdf`, `mcp`, `Telethon`, `@whiskeysockets/baileys`, `qrcode`, `pino`, optional `sherpa-onnx`) and clean-room Voice Pipeline v3 references (`pipecat-ai/pipecat`, `pipecat-ai/smart-turn`, `livekit/agents`, `k2-fsa/sherpa-onnx`, `KoljaB/RealtimeSTT`, `KoljaB/RealtimeTTS`, `ufal/whisper_streaming`, `vocodedev/vocode-core`, `bolna-ai/bolna`, `gradio-app/fastrtc`, `rhasspy/piper`, `ricky0123/vad`) are audited to **100% OSI-approved permissive licenses** (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`).
+
+See [`../NOTICE`](../NOTICE), [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), and [`../docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](../docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md) for full details.

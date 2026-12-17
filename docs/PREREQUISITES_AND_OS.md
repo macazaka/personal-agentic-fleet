@@ -119,3 +119,24 @@ For complete, step-by-step deployment manuals and operational scenarios across a
 - **Operational Scenarios**: Zero-token offline mode, multi-hyperscaler cloud gateway, AI developer tools bridge, athletic strength training splits, automated YAML scheduling, FastMCP tools, and secure Tailscale VPN access.
 
 👉 See **[docs/DEPLOYMENT_AND_SCENARIOS.md](DEPLOYMENT_AND_SCENARIOS.md)** for the complete multi-OS deployment and scenario runbook.
+
+---
+
+## 7. Optional Reused Open-Source Libraries & Verified SPDX Licenses
+
+The Personal Agentic Fleet core microkernel requires **zero third-party pip or npm packages** (100% Python Standard Library, `PSF-2.0`). Optional integrations use only OSI-approved permissive commercial-safe packages:
+
+| Optional Library | Ecosystem | Verified SPDX License | Purpose |
+| :--- | :--- | :--- | :--- |
+| `cryptography` | Python | `Apache-2.0 OR BSD-3-Clause` | AES-256-GCM vault encryption & local X.509 TLS |
+| `keyring` | Python | `MIT` | Native OS credential locker / keychain |
+| `PyYAML` | Python | `MIT` | YAML schedule & fleet configuration parsing |
+| `google-api-python-client`, `google-auth-*` | Python | `Apache-2.0` | Optional Gmail & YouTube OAuth2 integration |
+| `pypdf` | Python | `BSD-3-Clause` | Optional PDF document text extraction |
+| `mcp` | Python | `MIT` | Optional FastMCP SDK transport |
+| `Telethon` | Python (opt-in outside repo) | `MIT` | Optional personal Telegram MTProto messaging bridge |
+| `@whiskeysockets/baileys`, `qrcode`, `pino` | Node.js (gitignored runtime) | `MIT` | Optional local WhatsApp Web QR bridge |
+| `sherpa-onnx` | Python (opt-in, zero-import probe) | `Apache-2.0` *(framework code)* | Optional offline CPU ASR/TTS runtime |
+| `pytest`, `pyright`, `ruff`, `setuptools` / `coverage` | Python (dev/CI) | `MIT` / `Apache-2.0` | Automated testing, linting, static type checks & builds |
+
+Full attributions, scientific DSP citations, clean-room Voice Pipeline v3 references, and excluded restrictive licenses are maintained in [`../NOTICE`](../NOTICE), [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), and [`VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md).

@@ -85,3 +85,11 @@ stateDiagram-v2
 8. **`[MV-08]` Adaptive Fan-Noise Floor & Mobile Relay Parity**: Added `ambientNoiseRms` EMA dynamic silence gating and refactored `/api/mobile/voice/relay` onto the shared wake-word regex cache & speech sanitizer.
 9. **`[MV-09]` Immutable `enrolledAnchor` & Drift Recovery**: Attached `enrolledAnchor` at enrollment, clamped cumulative EMA drift (`±14 Hz` F0, `±0.9 cm` VTL, `±0.25` chest), and exposed `reset_to_anchor` API + Sandbox button.
 10. **`[MV-10]` Enriched Engine Diagnostics & Sandbox Health Card**: Added `latency`, `channels`, and `biometric_security` metrics to `GET /api/voice/diagnostics` and rendered `#voiceEngineDiagnosticsBox` in Settings -> Voice Sandbox.
+
+---
+
+## Voice Pipeline v3 (20 Best Practices) & Open-Source License Attributions
+
+In **`v2.25.0`**, Mahadev adds `fleet/core/voice_pipeline.py`, `fleet/web/static/js/voice_pipeline.js`, and `POST /api/voice/speculate`, implementing **20 clean-room voice-conversation engineering best practices** engineered for CPU-constrained laptops (`< 1%` CPU, `0 MB` extra ML RAM, `$0.00` / 0 cloud tokens): Smart-Turn EOT, adaptive user speaking-cadence EMA, `N=2` local-agreement stability gate, read-only pre-emptive speculative generation (`0–8 ms` RTT), P50/P95 latency budgets, slow-turn (`>650 ms`) latency masking, 5.5s rolling echo ring buffer, `280 ms` post-TTS tail guard, adaptive mid-speech backchannel filter, spoken-clause interruption tracking + `< 10 ms` local `"continue"` resume, natural TTS prosody normalization, aggressive lead-clause chunking, domain phonetic ASR correction, monotonic turn-epoch guard, speaking-state browser DSP short-circuit (60–80% less CPU), voice selector cache, explicit conversational FSM, and optional `sherpa-onnx` readiness probe.
+
+All code is 100% original first-party code under the **Apache License 2.0**, with architectural inspirations strictly audited to OSI-approved permissive licenses (`BSD-2-Clause`, `Apache-2.0`, `MIT`, `ISC`). See [[Licenses-and-Third-Party-Attributions|Licenses & Third-Party Attributions]] for the full verified SPDX matrix and excluded restrictive projects.

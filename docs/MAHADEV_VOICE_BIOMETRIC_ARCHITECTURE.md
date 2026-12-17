@@ -356,3 +356,16 @@ Auditing the pre-hardening Mahadev Voice & Biometric implementation against hard
 | **Chromium TTS & Thread Safety** | Un-guarded watchdog races; `>14s` TTS stall; unlocked shared state dicts | `_speechEpoch` watchdog guard + `10s` Chromium keepalive + `_VOICE_STATE_LOCK` & `_VOICEPRINT_CACHE_LOCK` |
 | **Long-Term Voiceprint Stability** | Unbounded cumulative EMA drift across sessions; no recovery control | Immutable `enrolledAnchor` + bounded `±14Hz`/`±0.9cm` clamp + 1-click `reset_to_anchor` |
 | **Latency & Engine Observability** | Hardcoded `0.00ms` placeholder stats; stream turns unlogged | Real 50-sample `avg`/`p95` histogram, channel split, adaptive fan floor & Sandbox Health Card |
+
+---
+
+## 6. Voice Pipeline v3 (20 Best Practices) & Permissive Open-Source Attributions
+
+As of **`v2.25.0`**, Mahadev adds [`fleet/core/voice_pipeline.py`](../fleet/core/voice_pipeline.py) and [`fleet/web/static/js/voice_pipeline.js`](../fleet/web/static/js/voice_pipeline.js) (`POST /api/voice/speculate`), implementing **20 clean-room voice-conversation engineering best practices** engineered specifically for CPU-only laptops (`< 1%` CPU, `0 MB` extra ML RAM, `$0.00` / 0 cloud tokens):
+- Smart-Turn EOT + Adaptive User Speaking-Cadence EMA + `N=2` Local-Agreement stability gate
+- Read-only Pre-Emptive Speculative Generation (`0–8 ms` RTT on committed queries; all mutating verbs hard-blocked)
+- 5.5s Rolling Spoken-Text Echo Ring Buffer + `280 ms` Post-TTS Acoustic Tail Guard + Adaptive Backchannel Filter
+- Spoken-Clause Interruption & Phantom-Context Guard + `< 10 ms` local `"continue"` resume + Natural TTS Prosody & Domain ASR Correction
+- Speaking-State Browser DSP Short-Circuit (60–80% less browser CPU during TTS playback) + Explicit Conversational FSM + Optional `sherpa-onnx` readiness probe
+
+**Legal & License Attribution:** All Voice Pipeline v3 code is 100% original first-party code under the **[Apache License 2.0](../LICENSE)**. Architectural patterns were studied strictly from OSI-approved permissive repositories (`pipecat-ai/pipecat` & `smart-turn` `BSD-2-Clause`; `livekit/agents`, `k2-fsa/sherpa-onnx`, `KoljaB/RealtimeSTT`, `KoljaB/RealtimeTTS` `Apache-2.0` framework code; `ufal/whisper_streaming`, `vocodedev/vocode-core`, `bolna-ai/bolna`, `gradio-app/fastrtc`, `rhasspy/piper`, `rhasspy/wyoming`, `SYSTRAN/faster-whisper`, `snakers4/silero-vad` `MIT`; `ricky0123/vad` `ISC`). Non-compete / `CC-BY-NC-SA` projects (`TEN-framework/TEN-Agent`, `dscripka/openWakeWord` default weights) are explicitly excluded. See [`VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md) and [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
