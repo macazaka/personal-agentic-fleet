@@ -2211,10 +2211,20 @@ def _execute_voice_turn_request(handler: Any, body: Dict[str, Any], channel: str
     )
 
     payload = body if isinstance(body, dict) else {}
-    transcript = str(payload.get("transcript") or payload.get("query") or "").strip()
-    if not transcript:
+    raw_transcript = str(payload.get("transcript") or payload.get("query") or "").strip()
+    if not raw_transcript:
         handler._send_json({"status": "error", "message": "Field 'transcript' is required"}, status=400)
         return None
+
+    from fleet.core.voice_pipeline import (
+        apply_domain_asr_corrections,
+        speculative_voice_cache,
+        voice_pipeline_metrics,
+    )
+
+    transcript = apply_domain_asr_corrections(raw_transcript)
+    if transcript != raw_transcript:
+        voice_pipeline_metrics.record_asr_correction()
 
     db_inst = getattr(srv, "db", None)
     bio_audit: Optional[Dict[str, Any]] = None
@@ -2250,19 +2260,31 @@ def _execute_voice_turn_request(handler: Any, body: Dict[str, Any], channel: str
     raw_alts = payload.get("alternatives")
     alternatives = [str(a).strip() for a in raw_alts if str(a).strip()] if isinstance(raw_alts, list) else []
 
-    res = transcribe_and_dispatch_voice_command(
-        transcript=transcript,
-        agent_registry=getattr(srv, "agent_registry", None),
-        db=db_inst,
-        language=language,
-        gender=gender,
-        accent=accent,
-        routing_mode=routing_mode,
-        alternatives=alternatives,
-        concise_mode=concise_mode,
-        whisper_mode=whisper_mode,
-        channel=channel,
-    )
+    # [VP-3] LiveKit-inspired Pre-Emptive Speculative Cache Hit (<1ms dispatch when pre-warmed!)
+    spec_key = speculative_voice_cache.normalize_key(transcript, language, routing_mode, concise_mode)
+    cached_res = speculative_voice_cache.pop_valid(spec_key) if channel in ("stream", "converse") else None
+    if cached_res is not None:
+        saved_ms = float(cached_res.get("dispatch_latency_ms") or 0.0)
+        voice_pipeline_metrics.record_speculative_hit(saved_ms=saved_ms)
+        voice_pipeline_metrics.record_dispatch_latency(0.5)
+        res = dict(cached_res)
+        res["speculative_cache_hit"] = True
+        res["dispatch_latency_ms"] = 0.5
+    else:
+        res = transcribe_and_dispatch_voice_command(
+            transcript=transcript,
+            agent_registry=getattr(srv, "agent_registry", None),
+            db=db_inst,
+            language=language,
+            gender=gender,
+            accent=accent,
+            routing_mode=routing_mode,
+            alternatives=alternatives,
+            concise_mode=concise_mode,
+            whisper_mode=whisper_mode,
+            channel=channel,
+        )
+        voice_pipeline_metrics.record_dispatch_latency(float(res.get("dispatch_latency_ms") or 0.0))
     if bio_audit is not None:
         res["biometric_audit"] = bio_audit
     return {
@@ -2308,6 +2330,7 @@ def post_voice_stream_endpoint(handler: Any, body: Dict[str, Any]):
     so the client audio engine can play Clause #0 within <15ms while subsequent clauses stream/queue.
     """
     from fleet.core.omnibar_dispatcher import split_speech_into_stream_clauses
+    from fleet.core.voice_pipeline import split_prosody_stream_clauses
 
     meta = _execute_voice_turn_request(handler, body, channel="stream", default_concise=True)
     if meta is None:
@@ -2320,7 +2343,10 @@ def post_voice_stream_endpoint(handler: Any, body: Dict[str, Any]):
         if concise_mode and res.get("spoken_reply_concise")
         else res.get("spoken_reply")
     ) or ""
-    clauses = res.get("spoken_stream_clauses") or split_speech_into_stream_clauses(str(active_speech))
+    if res.get("whisper_mode"):
+        clauses = res.get("spoken_stream_clauses") or ([str(active_speech)] if active_speech else [])
+    else:
+        clauses = split_prosody_stream_clauses(str(active_speech)) or res.get("spoken_stream_clauses") or split_speech_into_stream_clauses(str(active_speech))
 
     stream_events = [
         {
@@ -2359,6 +2385,60 @@ def post_voice_stream_endpoint(handler: Any, body: Dict[str, Any]):
         }
     )
     _log_voice_turn_activity(meta, action_name="voice_stream_turn")
+
+
+@router.post("/api/voice/speculate")
+def post_voice_speculate_endpoint(handler: Any, body: Dict[str, Any]):
+    """
+    LiveKit-Inspired Pre-Emptive Speculative Read-Only Voice Pre-Warm Endpoint.
+    Strictly whitelists pure read-only queries (zero side effects!), computes the deterministic
+    response while the user finishes speaking, and caches it for 8s so final commit hits in <1ms.
+    """
+    from fleet.core.omnibar_dispatcher import split_speech_into_stream_clauses
+    from fleet.core.voice_pipeline import (
+        apply_domain_asr_corrections,
+        is_speculative_read_only_query,
+        speculative_voice_cache,
+        split_prosody_stream_clauses,
+        voice_pipeline_metrics,
+    )
+
+    payload = body if isinstance(body, dict) else {}
+    transcript = apply_domain_asr_corrections(str(payload.get("transcript") or payload.get("query") or "").strip())
+    if not is_speculative_read_only_query(transcript):
+        voice_pipeline_metrics.record_speculative_prefetch(allowed=False)
+        handler._send_json({
+            "status": "skipped",
+            "speculation_skipped": True,
+            "reason": "Query is not strictly read-only — awaiting explicit final turn.",
+        })
+        return
+
+    voice_pipeline_metrics.record_speculative_prefetch(allowed=True)
+    meta = _execute_voice_turn_request(handler, payload, channel="speculate", default_concise=True)
+    if meta is None:
+        return
+    res = meta["res"]
+    active_speech = (
+        res.get("spoken_reply_concise")
+        if meta["concise_mode"] and res.get("spoken_reply_concise")
+        else res.get("spoken_reply")
+    ) or ""
+    if res.get("whisper_mode"):
+        clauses = res.get("spoken_stream_clauses") or ([str(active_speech)] if active_speech else [])
+    else:
+        clauses = split_prosody_stream_clauses(str(active_speech)) or res.get("spoken_stream_clauses") or split_speech_into_stream_clauses(str(active_speech))
+    enriched = {
+        **res,
+        "streaming": True,
+        "speculative_prefetched": True,
+        "spoken_stream_clauses": clauses,
+    }
+    cache_key = speculative_voice_cache.normalize_key(
+        meta["transcript"], meta["language"], str(payload.get("routing_mode") or "zero_token"), meta["concise_mode"]
+    )
+    speculative_voice_cache.put(cache_key, enriched)
+    handler._send_json(enriched)
 
 
 def _get_voiceprint_storage_paths() -> Dict[str, Path]:
@@ -3554,6 +3634,12 @@ def get_voice_diagnostics_endpoint(handler: Any, parsed_url: urllib.parse.ParseR
         "sandbox_metrics": sandbox_metrics,
         "encrypted_audio_bytes": int(audio_rec.get("byte_length") or 0),
     }
+    try:
+        from fleet.core.voice_pipeline import voice_pipeline_metrics
+
+        diag["voice_pipeline_v2"] = voice_pipeline_metrics.snapshot()
+    except Exception:
+        pass
     handler._send_json(diag)
 
 

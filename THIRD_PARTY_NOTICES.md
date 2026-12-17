@@ -10,8 +10,8 @@ This document provides full attribution, copyright notices, and license terms fo
 
 Every open-source library, runtime, and font used in **Personal Agentic Fleet** has been audited to ensure **zero negative commercial, legal, or financial impact** on the project author (`macazaka`) or any individual/enterprise end user:
 
-- **100% Permissive OSI-Approved Licenses Only**: All direct, optional, and development dependencies use strictly permissive licenses (**`Apache-2.0`**, **`MIT`**, **`BSD-3-Clause`**, **`PSF-2.0`**, and **`SIL OFL-1.1`**).
-- **Zero Copyleft or Non-Commercial Restrictions**: The project contains **zero** `GPL`, `LGPL`, `AGPL`, `SSPL`, `BUSL`, or `CC-BY-NC` packages in [`pyproject.toml`](pyproject.toml).
+- **100% Permissive OSI-Approved Licenses Only**: All direct, optional, and development dependencies use strictly permissive licenses (**`Apache-2.0`**, **`MIT`**, **`BSD-2-Clause`**, **`BSD-3-Clause`**, **`ISC`**, **`PSF-2.0`**, and **`SIL OFL-1.1`**).
+- **Zero Copyleft, Non-Compete, or Non-Commercial Restrictions**: The project contains **zero** `GPL`, `LGPL`, `AGPL`, `SSPL`, `BUSL`, `CC-BY-NC`, or non-compete packages in [`pyproject.toml`](pyproject.toml).
 - **Full Commercial & Private Freedom**: Both you and end users can run, modify, embed, bundle, sell, or deploy **Personal Agentic Fleet** commercially or privately (in source or closed binary form) with **zero royalties, zero licensing fees, and zero obligation to open-source proprietary modifications or user data**.
 
 ---
@@ -42,6 +42,11 @@ When optional features (AES-256-GCM hardware vault, OS keychain integration, YAM
 | **[`google-auth-oauthlib`](https://github.com/googleapis/google-auth-library-python-oauthlib)** | `>=1.1.0` | `Apache-2.0` | Copyright © Google LLC | [`fleet/integrations/gmail_client.py`](fleet/integrations/gmail_client.py) & [`fleet/api/health_api.py`](fleet/api/health_api.py) (OAuth 2.0 installed-app flow) |
 | **[`pypdf`](https://github.com/py-pdf/pypdf)** | Optional | `BSD-3-Clause` | Copyright © 2006–2008 Mathieu Fenniak; Copyright © 2022–2026 Martin Thoma & contributors | [`fleet/core/document_extractor.py`](fleet/core/document_extractor.py) (optional PDF text extraction fallback) |
 | **[`mcp`](https://github.com/modelcontextprotocol/python-sdk)** | Optional | `MIT` | Copyright © Anthropic, PBC | [`fleet/mcp_server.py`](fleet/mcp_server.py) (optional FastMCP SDK transport alongside built-in stdlib JSON-RPC 2.0 server) |
+| **[`Telethon`](https://github.com/LonamiWebs/Telethon)** | Optional (user-installed outside repo) | `MIT` | Copyright © LonamiWebs & contributors | [`fleet/integrations/telegram_client.py`](fleet/integrations/telegram_client.py) (optional personal Telegram MTProto bridge installed under `%LOCALAPPDATA%`) |
+| **[`@whiskeysockets/baileys`](https://github.com/WhiskeySockets/Baileys)** | Optional (gitignored local runtime) | `MIT` | Copyright © WhiskeySockets & contributors | [`fleet/integrations/whatsapp_web_bridge.mjs`](fleet/integrations/whatsapp_web_bridge.mjs) (optional local WhatsApp QR WebSocket bridge) |
+| **[`qrcode`](https://github.com/soldair/node-qrcode)** | Optional (gitignored local runtime) | `MIT` | Copyright © Ryan Day (`soldair`) & contributors | [`fleet/integrations/whatsapp_web_bridge.mjs`](fleet/integrations/whatsapp_web_bridge.mjs) (local QR data-URI rendering) |
+| **[`pino`](https://github.com/pinojs/pino)** | Optional (gitignored local runtime) | `MIT` | Copyright © Matteo Collina & Pino contributors | [`fleet/integrations/whatsapp_web_bridge.mjs`](fleet/integrations/whatsapp_web_bridge.mjs) (structured silent logging for local bridge) |
+| **[`sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx)** | Optional (not pre-installed; zero-cost probe) | `Apache-2.0` *(framework code)* | Copyright © Next-gen Kaldi (`k2-fsa`) | [`fleet/core/voice_pipeline.py`](fleet/core/voice_pipeline.py) (optional air-gapped offline CPU ASR/TTS runtime detection; user-downloaded model weights carry individual model licenses) |
 
 ---
 
@@ -83,6 +88,31 @@ The 12-Dimensional Speaker Biometric Engine, Child/Impostor Rejection Guard, and
 4. **Bark Critical-Band Psychoacoustic Scale**:
    - *Citation*: Eberhard Zwicker (1961), *"Subdivision of the Audible Frequency Range into Critical Bands (Frequenzgruppen)"*, Journal of the Acoustical Society of America (JASA), 33(2), p. 248.
    - *Application*: 8-band L2-normalized Bark sub-band energy vector (`80–200 Hz`, `200–350 Hz`, `350–570 Hz`, `570–840 Hz`, `840–1370 Hz`, `1370–2150 Hz`, `2150–3400 Hz`, `3400–6400 Hz`) for cosine-similarity speaker timbre matching.
+
+---
+
+## 🎙️ 5b. Voice Pipeline v3 Clean-Room Architectural References & License Audit
+
+All source code in [`fleet/core/voice_pipeline.py`](fleet/core/voice_pipeline.py) and [`fleet/web/static/js/voice_pipeline.js`](fleet/web/static/js/voice_pipeline.js) is **100% original first-party code** written from scratch for CPU-constrained Windows laptops. No third-party source code or model weights were copied or vendored. The 20 architectural patterns implemented were studied exclusively from OSI-approved permissively licensed open-source repositories:
+
+| Open-Source Reference | Verified SPDX License | OSI Reference URL | Clean-Room Pattern Studied |
+| :--- | :--- | :--- | :--- |
+| **[`pipecat-ai/pipecat`](https://github.com/pipecat-ai/pipecat)** & **[`pipecat-ai/smart-turn`](https://github.com/pipecat-ai/smart-turn)** | `BSD-2-Clause` | https://spdx.org/licenses/BSD-2-Clause.html | Semantic End-of-Turn (Smart-Turn) rules, spoken-clause interruption tracking, epoch flush |
+| **[`livekit/agents`](https://github.com/livekit/agents)** | `Apache-2.0` *(framework code)* | https://spdx.org/licenses/Apache-2.0.html | Pre-emptive speculative generation, adaptive backchannel filtering, explicit conversational FSM |
+| **[`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx)** | `Apache-2.0` *(framework code)* | https://spdx.org/licenses/Apache-2.0.html | Optional offline CPU speech runtime architecture |
+| **[`KoljaB/RealtimeSTT`](https://github.com/KoljaB/RealtimeSTT)** & **[`KoljaB/RealtimeTTS`](https://github.com/KoljaB/RealtimeTTS)** | `Apache-2.0` *(framework code)* | https://spdx.org/licenses/Apache-2.0.html | Adaptive cadence calibration, aggressive lead-clause TTS chunking, phonetic ASR correction, voice cache |
+| **[`ufal/whisper_streaming`](https://github.com/ufal/whisper_streaming)** | `MIT` | https://spdx.org/licenses/MIT.html | Local-agreement (`N=2`) interim transcript stability gating |
+| **[`vocodedev/vocode-core`](https://github.com/vocodedev/vocode-core)** & **[`bolna-ai/bolna`](https://github.com/bolna-ai/bolna)** | `MIT` | https://spdx.org/licenses/MIT.html | Stage latency budgets (P50/P95), slow-turn (`>650 ms`) non-intrusive latency masking |
+| **[`gradio-app/fastrtc`](https://github.com/gradio-app/fastrtc)** | `MIT` | https://spdx.org/licenses/MIT.html | Monotonic turn-epoch response guards, lightweight audio streaming loop |
+| **[`rhasspy/piper`](https://github.com/rhasspy/piper)**, **[`rhasspy/wyoming`](https://github.com/rhasspy/wyoming)**, **[`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper)**, **[`snakers4/silero-vad`](https://github.com/snakers4/silero-vad)** | `MIT` | https://spdx.org/licenses/MIT.html | TTS prosody unit/symbol normalization, zero-cloud CPU-first design |
+| **[`ricky0123/vad`](https://github.com/ricky0123/vad)** | `ISC` | https://spdx.org/licenses/ISC.html | Post-TTS acoustic tail reverb guard (`280 ms`), speaking-state DSP CPU short-circuit |
+
+### 🚫 Explicitly Excluded Repositories (Legal Compliance Firewall)
+During the open-source license audit, the following projects were **intentionally excluded** to preserve our strict commercial-safe Apache-2.0 guarantee:
+- **`TEN-framework/TEN-Agent`**: Excluded due to additional non-compete / hosting conditions layered onto Apache-2.0.
+- **`dscripka/openWakeWord` pre-trained model weights**: While its framework code is `Apache-2.0`, its default pre-trained weights are licensed under **`CC-BY-NC-SA-4.0`** (Non-Commercial + ShareAlike) and are **never** bundled, downloaded, or referenced for execution.
+
+See [`docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md) for the complete 20-practice engineering specification and compliance matrix.
 
 ---
 

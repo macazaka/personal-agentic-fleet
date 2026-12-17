@@ -1,6 +1,6 @@
 # 🏛️ System Architecture & Microkernel Internals
 
-> **Release Version**: `v2.24.0` | **Core Modules**: `fleet/server.py`, `fleet/api/router.py`, `fleet/core/database.py`, `fleet/core/registry.py`, `fleet/core/plugin_sandbox.py`, `fleet/core/event_bus.py`
+> **Release Version**: `v2.25.0` | **Core Modules**: `fleet/server.py`, `fleet/api/router.py`, `fleet/core/database.py`, `fleet/core/registry.py`, `fleet/core/plugin_sandbox.py`, `fleet/core/event_bus.py`
 
 The **Personal Agentic Fleet** is engineered as a local-first, zero-dependency Python microkernel operating system. It combines a multi-threaded HTTP/1.1 + RFC 7233 byte-range server (`fleet/server.py`), a modular REST & SSE router (`fleet/api/router.py`), a capability-enforced plugin sandbox (`fleet/core/plugin_sandbox.py`), a thread-pooled SQLite 3 WAL storage engine (`fleet/core/database.py`), and the **4-Layer Cognitive Fleet Mind** (`fleet/core/mind/`).
 
@@ -116,7 +116,7 @@ Every agent in `fleet/agents/<agent_id>/` declares its required permissions in `
 | **`auto_improvements`** | `id INTEGER PRIMARY KEY AUTOINCREMENT` | `timestamp TEXT`, `category TEXT`, `issue_detected TEXT`, `action_taken TEXT`, `status TEXT`, `impact_score INTEGER DEFAULT 5` | Autonomous self-healing actions recorded by `AutoHealer` and `FleetSoul`. |
 
 <!-- AUTO-CORE-MODULES:START -->
-## 🧩 Live Microkernel Core Modules Inventory (`39` Modules — `v2.24.0`)
+## 🧩 Live Microkernel Core Modules Inventory (`44` Modules — `v2.25.0`)
 
 Automatically introspected from `fleet/core/*.py` on every release:
 
@@ -150,15 +150,20 @@ Automatically introspected from `fleet/core/*.py` on every release:
 | `fleet.core.playbook_engine` | [`fleet/core/playbook_engine.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/playbook_engine.py) | UX-03: Visual Multi-Agent Playbook & Event-Chain Composer (fleet.core.playbook_engine). |
 | `fleet.core.plugin_sandbox` | [`fleet/core/plugin_sandbox.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/plugin_sandbox.py) | Plugin Capability Sandboxing, Dry-Run Savepoint Simulation & Undo Journal (UX-08) |
 | `fleet.core.power` | [`fleet/core/power.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/power.py) | System Sleep, Wake & Resume Lifecycle Handler for Personal Agentic Fleet. |
+| `fleet.core.power_monitor` | [`fleet/core/power_monitor.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/power_monitor.py) | Power Input, Charger Adequacy & Firmware CPU Throttling Monitor for Personal Agentic Fleet (AFCC). |
 | `fleet.core.process_miner` | [`fleet/core/process_miner.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/process_miner.py) | UX-02 & Phase 3: Autonomous Process Discovery & Agent Recommendation Engine (fleet.core.process_miner). |
+| `fleet.core.process_optimizer` | [`fleet/core/process_optimizer.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/process_optimizer.py) | 4-Tier Risk-Gated CPU & Memory Process Optimizer for Personal Agentic Fleet (AFCC). |
 | `fleet.core.rate_limiter` | [`fleet/core/rate_limiter.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/rate_limiter.py) | Localhost Token-Bucket Rate Limiter & DoS Shield for Personal Agentic Fleet. |
 | `fleet.core.registry` | [`fleet/core/registry.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/registry.py) | Fleet Agent Registry & Dynamic Plugin Loader. |
 | `fleet.core.sandbox_quota` | [`fleet/core/sandbox_quota.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/sandbox_quota.py) | OS Job Objects, POSIX Resource Quota & Socket Egress Sandbox for Personal Agentic Fleet. |
 | `fleet.core.scheduler` | [`fleet/core/scheduler.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/scheduler.py) | Deterministic Agent Scheduling Engine for Personal Agentic Fleet. |
+| `fleet.core.service_optimizer` | [`fleet/core/service_optimizer.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/service_optimizer.py) | Windows Services Monitor & Human-in-the-Loop (HITL) Optimizer for Personal Agentic Fleet (AFCC). |
 | `fleet.core.session_auth` | [`fleet/core/session_auth.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/session_auth.py) | Localhost Session Cookie, CSRF & DNS-Rebinding Guard for Personal Agentic Fleet. |
+| `fleet.core.startup_optimizer` | [`fleet/core/startup_optimizer.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/startup_optimizer.py) | Human-in-the-Loop (HITL) Windows Startup Optimizer for Personal Agentic Fleet (AFCC). |
 | `fleet.core.studio_phase6` | [`fleet/core/studio_phase6.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/studio_phase6.py) | Phase 6: Autonomous Multi-Source Auto-Ingestion, Grounded Agent Chat, |
 | `fleet.core.supervisor` | [`fleet/core/supervisor.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/supervisor.py) | Thread & Task Supervision Watchdog for Personal Agentic Fleet. |
 | `fleet.core.token_optimizer` | [`fleet/core/token_optimizer.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/token_optimizer.py) | Advanced Zero-Token & Cost Optimization Engine for Personal Agentic Fleet. |
 | `fleet.core.updater` | [`fleet/core/updater.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/updater.py) | GitHub Version Checking, Native Notifications & 1-Click Update Engine |
+| `fleet.core.voice_pipeline` | [`fleet/core/voice_pipeline.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/voice_pipeline.py) | Next-Gen Mahadev Voice Pipeline v3 Core for Personal Agentic Fleet (AFCC). |
 | `fleet.core.yaml_helper` | [`fleet/core/yaml_helper.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/yaml_helper.py) | Pure-Python zero-dependency YAML parser and serializer for Personal Agentic Fleet. |
 <!-- AUTO-CORE-MODULES:END -->

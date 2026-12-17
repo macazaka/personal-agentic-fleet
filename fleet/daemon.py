@@ -457,6 +457,48 @@ class FleetDaemon:
         except Exception as e:
             logger.debug("Observability overnight/daily pulse note: %s", e)
 
+        # 16. Windows Startup HITL Drift & Threshold Monitor (Read-Only every 30 mins when idle; never auto-modifies)
+        if (now_ts - getattr(self, "last_startup_audit_time", 0.0)) >= 1800:
+            if not self._should_defer_heavy_pulse("startup_drift_audit"):
+                try:
+                    from fleet.core.startup_optimizer import startup_optimizer
+                    audit = startup_optimizer.evaluate_startup_audit(emit_observability=True)
+                    self.last_startup_audit_time = now_ts
+                    if audit.get("triggers_fired") and audit.get("policy", {}).get("notify_via_mobile"):
+                        tr0 = audit["triggers_fired"][0]
+                        from fleet.agents.remote_chat.agent import RemoteChatAgent
+                        RemoteChatAgent(db=self._get_db()).send_outbound_message(
+                            channel="telegram",
+                            recipient="",
+                            message=f"🚀 Windows Startup Alert: {tr0['title']}\n{tr0['detail']}\nOpen AFCC → PC Optimizer to review & approve.",
+                        )
+                except Exception as e:
+                    logger.debug("Startup HITL drift monitor note: %s", e)
+
+        # 17. CPU & Memory Risk-Gated Monitor (Every 10 mins: Auto-optimizes LOW risk ONLY when threshold breached; Medium/High queued for HITL)
+        if (now_ts - getattr(self, "last_proc_opt_time", 0.0)) >= 600:
+            try:
+                from fleet.core.process_optimizer import process_optimizer
+                pol = process_optimizer.get_policy()
+                vitals = process_optimizer._collect_system_vitals()
+                under_pressure = (
+                    vitals.get("ram_pct", 0.0) >= float(pol.get("ram_warn_pct", 75.0))
+                    or vitals.get("cpu_pct", 0.0) >= float(pol.get("cpu_warn_pct", 70.0))
+                )
+                if under_pressure:
+                    process_optimizer.evaluate_resource_audit(
+                        vitals_override=vitals,
+                        run_auto_low_risk=bool(pol.get("auto_optimize_low_risk", True)),
+                        emit_observability=True,
+                    )
+                from fleet.core.power_monitor import power_monitor
+                power_monitor.get_power_diagnostics(force_refresh=True, emit_observability=True)
+                from fleet.core.service_optimizer import service_optimizer
+                service_optimizer.evaluate_services_audit(force_refresh=True, emit_observability=True)
+                self.last_proc_opt_time = now_ts
+            except Exception as e:
+                logger.debug("CPU/RAM risk-gated monitor note: %s", e)
+
     def run_scheduled_log_scan_and_heal(self, now: Optional[datetime] = None):
         """Proactively scans logs, ring buffer and crash dumps, executing autonomous improvements."""
         if now is None:

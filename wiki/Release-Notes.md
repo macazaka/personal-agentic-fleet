@@ -1,4 +1,4 @@
-# Release Notes & Version History (Current: `v2.24.0`)
+# Release Notes & Version History (Current: `v2.25.0`)
 
 This page is **automatically synchronized** from [`CHANGELOG.md`](https://github.com/macazaka/personal-agentic-fleet/blob/main/CHANGELOG.md) by `fleet.tools.doc_wiki_enhancer` whenever release versions or release notes are updated.
 
@@ -8,6 +8,30 @@ All notable changes to the **Personal Agentic Fleet** project will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.25.0] - 2026-12-18
+
+### Added
+- **Human-in-the-Loop (HITL) Windows Startup Optimizer ($0.00 / 0 Tokens)**:
+  - Added [`startup_optimizer.py`](fleet/core/startup_optimizer.py) scanning HKCU/HKLM `Run` registry keys + `StartupApproved`, Startup folders, and `AtLogon` scheduled tasks, correlated with Windows Boot Performance Event Log (Event ID `100` & `101+`) and live RAM usage.
+  - Supports configurable boot-time thresholds, startup drift detection, audit cadence (`on_boot`/`daily`/`weekly`/`monthly`), encrypted 1-click rollback snapshots, and explicit HITL **Disable / Delay +60s / Enable / Trust / Snooze** controls in **PC Optimizer** (`/api/optimizer/startup/*`).
+- **4-Tier Risk-Gated CPU & Memory Process Optimizer**:
+  - Added [`process_optimizer.py`](fleet/core/process_optimizer.py) using pure Win32 `ctypes` (`CreateToolhelp32Snapshot`, `GetProcessMemoryInfo`, `GetProcessTimes`, `EmptyWorkingSet`, `SetPriorityClass`, `NtSuspendProcess/NtResumeProcess`) completing scans in `~130 ms`.
+  - Enforces strict 4-tier governance: **Low Risk** autonomous non-destructive RAM trim & `BelowNormal` throttling; **Medium / High Risk** strictly held for explicit HITL approval (**Trim RAM / Lower Priority / Pause / Resume / Kill / Trust**); **Very High Risk** core OS, Defender & AFCC PIDs hard-shielded.
+- **Power Input, Charger Adequacy & Firmware CPU Throttling Monitor**:
+  - Added [`power_monitor.py`](fleet/core/power_monitor.py) combining Win32 `GetSystemPowerStatus`, WMI battery/voltage/charge-rate & CPU clock (`CurrentClockSpeed` vs `MaxClockSpeed`), Windows `Kernel-Processor-Power` Event ID `37` firmware throttling detection, and HITL power-plan switching (`/api/optimizer/power/*`).
+  - Wired into background daemon monitoring and Observability Lead/Lag causal metrics (`power_throttling_events_24h` → `cpu_effective_clock_pct`).
+- **Windows Services Monitor & HITL Optimizer with Child-Process Tree Attribution & Single-Prompt Batch UAC**:
+  - Added [`service_optimizer.py`](fleet/core/service_optimizer.py) using native `advapi32.dll` (`EnumServicesStatusExW`), `winreg`, and `ntdll.NtQuerySystemInformation` (`~200–300 ms`) to attribute true RAM & CPU across dedicated service child-process trees (e.g. OEM sub-agents) while splitting shared `svchost.exe` RAM accurately and building a live reverse dependency graph.
+  - Supports 4-tier risk classification (64+ core OS/security services hard-shielded), batch selection with **one** native Windows UAC confirmation prompt, dry-run command previews, encrypted **1-Click Rollback Snapshots**, and Observability Lead/Lag tracking (`bloat_services_running_count` → `service_bloat_ram_mb`).
+- **PC Optimizer Sticky Quick-Jump Shortcuts Bar, Plain-English Descriptions & Prioritized Master Action Plan**:
+  - Added sticky `#optQuickJumpBar` with live status pills and 1-click quick actions at the top of **PC Optimizer**, plain-English **What it does** descriptions + **Recommended action** badges on every service, process, and startup item, plus **Fleet's Recommended Optimization Plan** in [`dashboard.html`](fleet/web/templates/dashboard.html) and [`optimizer.js`](fleet/web/static/js/optimizer.js).
+- **Mahadev Voice Pipeline v3 — 20 Permissively-Licensed Open-Source Best Practices (i3-4005U Ultra-Light)**:
+  - Added [`voice_pipeline.py`](fleet/core/voice_pipeline.py), [`voice_pipeline.js`](fleet/web/static/js/voice_pipeline.js), and `POST /api/voice/speculate` in [`settings_api.py`](fleet/api/settings_api.py) & [`antigravity.js`](fleet/web/static/js/antigravity.js), implementing 20 clean-room best practices (< 1% CPU, 0 MB extra ML RAM): Smart-Turn EOT, adaptive user speaking-cadence EMA, `N=2` local-agreement stability gate, read-only pre-emptive speculative generation (`0–8 ms` RTT), P50/P95 latency budgets, `> 650 ms` slow-turn latency masking, 5.5s rolling echo ring buffer, 280 ms post-TTS reverb tail guard, adaptive mid-speech backchannel filter, spoken-clause interruption tracking + `< 10 ms` local `"continue"` resume, natural TTS prosody normalization, aggressive lead-clause chunking, domain phonetic ASR correction, monotonic turn-epoch guard, speaking-state browser DSP CPU short-circuit (60–80% less CPU), voice selector cache, explicit conversational FSM, and optional `sherpa-onnx` readiness probe.
+- **Open-Source Legal & SPDX Compliance Audit**:
+  - Updated [`NOTICE`](NOTICE), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), and added [`docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md) documenting verified permissive SPDX licenses (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`) for all optional bridges (`Telethon`, `Baileys`, `qrcode`, `pino`, optional `sherpa-onnx`) and clean-room voice references while explicitly excluding non-compete / `CC-BY-NC-SA` projects.
 
 ---
 

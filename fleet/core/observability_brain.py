@@ -391,10 +391,17 @@ BUILTIN_FEATURE_SPECS: List[Dict[str, Any]] = [
         "lead_metrics": [
             {"key": "sqlite_active_connections", "label": "Active Pooled SQLite Conns", "unit": "conns", "warn": 12.0, "crit": 20.0},
             {"key": "static_cache_miss_pct", "label": "Static Asset Cache Miss", "unit": "%", "warn": 20.0, "crit": 50.0},
+            {"key": "startup_enabled_apps_count", "label": "Windows Startup Enabled Apps", "unit": "apps", "warn": 10.0, "crit": 18.0},
+            {"key": "startup_ram_footprint_mb", "label": "Startup Apps RAM Footprint", "unit": "MB", "warn": 800.0, "crit": 1800.0},
+            {"key": "power_throttling_events_24h", "label": "Firmware Power Throttle Events (24h)", "unit": "events", "warn": 1.0, "crit": 3.0},
+            {"key": "bloat_services_running_count", "label": "Unnecessary Running Windows Services", "unit": "services", "warn": 5.0, "crit": 12.0},
         ],
         "lag_metrics": [
             {"key": "http_p95_ms", "label": "Local AFCC HTTP P95", "unit": "ms", "slo": 50.0},
             {"key": "process_rss_mb", "label": "AFCC Server Process RSS", "unit": "MB", "slo": 180.0},
+            {"key": "windows_boot_time_sec", "label": "Windows Boot Duration", "unit": "s", "slo": 45.0},
+            {"key": "cpu_effective_clock_pct", "label": "CPU Effective Clock Ratio", "unit": "%", "slo": 85.0, "higher_is_better": True},
+            {"key": "service_bloat_ram_mb", "label": "Reclaimable Windows Service Bloat RAM", "unit": "MB", "slo": 200.0},
         ],
         "causal_edges": [
             {
@@ -404,6 +411,30 @@ BUILTIN_FEATURE_SPECS: List[Dict[str, Any]] = [
                 "mechanism": "Unpruned dead-thread SQLite connections retain page caches in process working set.",
                 "remediation_id": "optimizer_prune_sqlite_and_trim_ws",
                 "criticality_inputs": {"blast_radius": 4, "security_privacy_data_impact": 0, "reversibility_risk": 2, "user_behavior_contract_change": 0, "verification_uncertainty": 2},
+            },
+            {
+                "lead_key": "startup_enabled_apps_count",
+                "lag_key": "windows_boot_time_sec",
+                "expected_sign": 1,
+                "mechanism": "Excess enabled Windows auto-start apps contend for disk I/O and CPU during logon, extending Windows boot duration.",
+                "remediation_id": "startup_hitl_disable_or_delay",
+                "criticality_inputs": {"blast_radius": 6, "security_privacy_data_impact": 0, "reversibility_risk": 2, "user_behavior_contract_change": 6, "verification_uncertainty": 4},
+            },
+            {
+                "lead_key": "power_throttling_events_24h",
+                "lag_key": "cpu_effective_clock_pct",
+                "expected_sign": -1,
+                "mechanism": "Insufficient AC power input or dead battery buffer triggers BIOS Event ID 37 firmware power limits, capping effective CPU clock speed.",
+                "remediation_id": "power_check_charger_and_plan",
+                "criticality_inputs": {"blast_radius": 10, "security_privacy_data_impact": 0, "reversibility_risk": 2, "user_behavior_contract_change": 4, "verification_uncertainty": 4},
+            },
+            {
+                "lead_key": "bloat_services_running_count",
+                "lag_key": "service_bloat_ram_mb",
+                "expected_sign": 1,
+                "mechanism": "OEM telemetry & background Windows services (and their child subagent trees) continuously occupy gigabytes of working-set RAM and CPU cycles.",
+                "remediation_id": "services_hitl_set_manual",
+                "criticality_inputs": {"blast_radius": 8, "security_privacy_data_impact": 0, "reversibility_risk": 2, "user_behavior_contract_change": 6, "verification_uncertainty": 4},
             },
         ],
     },

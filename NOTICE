@@ -42,6 +42,15 @@ THIRD-PARTY OPEN-SOURCE SOFTWARE & SCIENTIFIC ATTRIBUTIONS
      Copyright (c) Anthropic, PBC.
      Licensed under the MIT License.
 
+   - Optional Personal Messaging Bridges (installed only on user opt-in outside repo):
+     * Telethon (https://github.com/LonamiWebs/Telethon) — MIT License
+     * @whiskeysockets/baileys (https://github.com/WhiskeySockets/Baileys) — MIT License
+     * qrcode (https://github.com/soldair/node-qrcode) — MIT License
+     * pino (https://github.com/pinojs/pino) — MIT License
+
+   - Optional Offline CPU Voice Runtime (zero-cost probe; installed only on user opt-in):
+     * sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx) — Apache License 2.0 (framework code)
+
 3. Development, Testing & Static Analysis Libraries
    - pytest (https://github.com/pytest-dev/pytest)
      Copyright (c) 2004-2026 Holger Krekel and others.
@@ -66,8 +75,8 @@ THIRD-PARTY OPEN-SOURCE SOFTWARE & SCIENTIFIC ATTRIBUTIONS
 COMMERCIAL & END-USER LICENSE GUARANTEE:
 100% of the libraries, fonts, and web standards used in Personal Agentic Fleet
 are governed by OSI-approved permissive commercial-safe licenses (Apache-2.0,
-MIT, BSD-3-Clause, PSF-2.0, SIL OFL-1.1). Zero viral/copyleft or non-commercial
-dependencies are included.
+MIT, BSD-2-Clause, BSD-3-Clause, ISC, PSF-2.0, SIL OFL-1.1). Zero viral/copyleft,
+non-compete, or non-commercial dependencies are included.
 
 4. Typography & Web Standards
    - Inter Font Family (https://rsms.me/inter/)
@@ -84,4 +93,20 @@ dependencies are included.
    - Bark Critical-Band Scale: Eberhard Zwicker (1961),
      "Subdivision of the Audible Frequency Range into Critical Bands (Frequenzgruppen)", JASA 33(2).
 
-See THIRD_PARTY_NOTICES.md for full license texts and detailed usage scope.
+6. Clean-Room Architectural References (Voice Pipeline v3 — Zero Copied Code)
+   All code in fleet/core/voice_pipeline.py and fleet/web/static/js/voice_pipeline.js
+   is 100% original first-party code. Architectural patterns were informed strictly
+   by OSI-approved permissively licensed open-source projects:
+   - pipecat-ai/pipecat & pipecat-ai/smart-turn (BSD-2-Clause)
+   - livekit/agents (Apache-2.0 framework code)
+   - k2-fsa/sherpa-onnx (Apache-2.0 framework code)
+   - KoljaB/RealtimeSTT & KoljaB/RealtimeTTS (Apache-2.0 framework code)
+   - ufal/whisper_streaming, vocodedev/vocode-core, bolna-ai/bolna,
+     gradio-app/fastrtc, rhasspy/piper, rhasspy/wyoming, SYSTRAN/faster-whisper,
+     snakers4/silero-vad (MIT)
+   - ricky0123/vad (ISC)
+
+   Explicitly excluded from adoption: TEN-framework/TEN-Agent (non-compete/hosting
+   restrictions) and dscripka/openWakeWord pre-trained weights (CC-BY-NC-SA-4.0).
+
+See THIRD_PARTY_NOTICES.md and docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md for details.

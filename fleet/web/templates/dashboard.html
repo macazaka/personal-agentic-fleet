@@ -33,7 +33,7 @@
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
               <h1 style="margin: 0; white-space: nowrap;">Personal Agentic Fleet</h1>
               <span class="badge" style="background: rgba(0, 242, 254, 0.15); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.35); font-size: 11px; font-weight: 700; cursor: pointer; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;" onclick="openReleaseNotesModal()" title="View Release Notes & Versions">
-                <span id="fleetHeaderVerBadge">v2.24.0</span>
+                <span id="fleetHeaderVerBadge">v2.25.0</span>
                 <span style="font-size: 9px; opacity: 0.8;">📜</span>
               </span>
             </div>
@@ -1869,6 +1869,46 @@
     </div>
     <div id="coreSelfImproveBanner_optimizer" style="display: none;"></div>
 
+    <!-- Sticky Quick-Jump & One-Click Shortcuts Bar -->
+    <div id="optQuickJumpBar" style="position: sticky; top: 8px; z-index: 30; display: flex; flex-direction: column; gap: 8px; padding: 11px 14px; border-radius: var(--radius); background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56, 189, 248, 0.34); backdrop-filter: blur(14px); box-shadow: 0 8px 24px rgba(2, 6, 23, 0.45);">
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 4px;">Jump To:</span>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optServicesHitlCard')" style="font-size: 11px; padding: 4px 10px; border-color: rgba(56, 189, 248, 0.48); color: #7dd3fc; background: rgba(56, 189, 248, 0.1); display: inline-flex; align-items: center; gap: 6px;" title="Jump to Windows Services Monitor &amp; HITL Optimizer">
+          <span>⚙️ Windows Services</span>
+          <span id="optShortcutSvcPill" class="badge" style="font-size: 9.5px; padding: 1px 6px; background: rgba(244, 63, 94, 0.2); color: #fda4af;">...</span>
+        </button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optPowerHealthCard')" style="font-size: 11px; padding: 4px 10px; border-color: rgba(251, 191, 36, 0.45); color: #fde047; background: rgba(251, 191, 36, 0.09); display: inline-flex; align-items: center; gap: 6px;" title="Jump to Power Input, Charger Adequacy &amp; CPU Throttling Diagnostics">
+          <span>🔌 Power &amp; Throttling</span>
+          <span id="optShortcutPowerPill" class="badge" style="font-size: 9.5px; padding: 1px 6px; background: rgba(251, 191, 36, 0.2); color: #fde047;">...</span>
+        </button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optCpuMemHitlCard')" style="font-size: 11px; padding: 4px 10px; border-color: rgba(16, 185, 129, 0.45); color: #34d399; background: rgba(16, 185, 129, 0.09); display: inline-flex; align-items: center; gap: 6px;" title="Jump to 4-Tier Risk-Gated CPU &amp; Memory Process Optimizer">
+          <span>🧠 CPU &amp; RAM Processes</span>
+          <span id="optShortcutProcPill" class="badge" style="font-size: 9.5px; padding: 1px 6px; background: rgba(16, 185, 129, 0.2); color: #34d399;">...</span>
+        </button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optStartupHitlCard')" style="font-size: 11px; padding: 4px 10px; border-color: rgba(192, 132, 252, 0.45); color: #d8b4fe; background: rgba(192, 132, 252, 0.09); display: inline-flex; align-items: center; gap: 6px;" title="Jump to Windows Startup HITL Optimizer">
+          <span>🚦 Startup Apps</span>
+          <span id="optShortcutStartupPill" class="badge" style="font-size: 9.5px; padding: 1px 6px; background: rgba(192, 132, 252, 0.2); color: #d8b4fe;">...</span>
+        </button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optUpgradeManagerCard')" style="font-size: 11px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 6px;" title="Jump to Autonomous OS &amp; Software Upgrade Manager">
+          <span>⬆️ OS Upgrades</span>
+          <span id="optShortcutUpgPill" class="badge" style="font-size: 9.5px; padding: 1px 6px; background: rgba(148, 163, 184, 0.2); color: #cbd5e1;">...</span>
+        </button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optRecommendationsCard')" style="font-size: 11px; padding: 4px 9px;" title="Jump to Targeted Optimization Recommendations">💡 Recommendations</button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optQuickActionsCard')" style="font-size: 11px; padding: 4px 9px;" title="Jump to One-Click Cleaning &amp; Tuning Tools">🛠️ Clean &amp; Tools</button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optTopProcessesCard')" style="font-size: 11px; padding: 4px 9px;" title="Jump to Top Memory-Consuming Processes">📊 Top Processes</button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 7px; border-top: 1px solid rgba(148, 163, 184, 0.14);">
+        <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 4px;">Quick Actions:</span>
+        <button type="button" class="btn" onclick="openLowRiskServicesShortcut()" style="font-size: 10.5px; padding: 3px 10px; border-color: rgba(16, 185, 129, 0.5); color: #34d399; background: rgba(16, 185, 129, 0.12); font-weight: 600;" title="Jump to Windows Services, filter Low-Risk safe bloatware, and pre-select for your 1-click approval">☑️ Review Low-Risk Services</button>
+        <button type="button" class="btn" onclick="runLowRiskAutoSweepNow()" style="font-size: 10.5px; padding: 3px 9px; border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc;" title="Auto-trim Low-Risk background helper RAM now">⚡ Auto-Trim Low-Risk RAM</button>
+        <button type="button" class="btn" onclick="runCleanTemp()" style="font-size: 10.5px; padding: 3px 9px;" title="Clean Windows temporary cache files">🧹 Clean Temp</button>
+        <button type="button" class="btn" onclick="runFlushDns()" style="font-size: 10.5px; padding: 3px 9px;" title="Flush DNS resolver cache">🌐 Flush DNS</button>
+        <button type="button" class="btn" onclick="runPurgeDevCaches()" style="font-size: 10.5px; padding: 3px 9px;" title="Purge Python __pycache__ and pytest caches">🐍 Purge PyCache</button>
+        <button type="button" class="btn" onclick="runOptimizeRam()" style="font-size: 10.5px; padding: 3px 9px;" title="Optimize RAM working sets">💾 Trim RAM</button>
+        <button type="button" class="btn" onclick="jumpToOptimizerSection('optPowerHealthCard'); fetchPowerDiagnostics(true);" style="font-size: 10.5px; padding: 3px 9px; border-color: rgba(251, 191, 36, 0.42); color: #fde047;" title="Re-check AC charger input, battery buffer, and CPU firmware throttling">🔍 Check Power</button>
+      </div>
+    </div>
+
     <!-- Optimization Status Toast / Banner -->
     <div id="optimizerActionBanner" style="display: none; padding: 12px 16px; border-radius: 10px; font-size: 13px; font-weight: 500; align-items: center; justify-content: space-between;">
       <span id="optimizerActionBannerText"></span>
@@ -1953,14 +1993,15 @@
     </div>
 
     <!-- Optimization Recommendations Section -->
-    <div class="card">
+    <div class="card" id="optRecommendationsCard">
       <div class="card-title">
         <div>
           <span>💡 Targeted PC Optimization Recommendations</span>
-          <span style="font-size: 12px; color: var(--text-muted); margin-left: 8px;">(Actionable Steps to Maximize Speed)</span>
+          <span style="font-size: 12px; color: var(--text-muted); margin-left: 8px;">(Prioritized Action Plan to Maximize Speed)</span>
         </div>
         <span style="font-size: 12px; color: var(--accent-cyan);" id="optRecomCount">-- Actions Available</span>
       </div>
+      <div id="optFleetMasterPlanContainer" style="margin-bottom: 12px;"></div>
       <div id="optRecommendationsList" style="display: flex; flex-direction: column; gap: 12px;">
         <!-- Rendered via JS -->
       </div>
@@ -2016,7 +2057,7 @@
     <!-- Bottom Row: Quick Action Toolbar & Top Memory Processes -->
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
       <!-- Quick Action Toolbar -->
-      <div class="card">
+      <div class="card" id="optQuickActionsCard">
         <div class="card-title">
           <span>🛠️ One-Click PC Optimization Actions</span>
         </div>
@@ -2064,7 +2105,7 @@
       </div>
 
       <!-- Top Active Memory-Consuming Processes -->
-      <div class="card">
+      <div class="card" id="optTopProcessesCard">
         <div class="card-title">
           <span>📊 Top Memory-Consuming Processes</span>
           <span style="font-size: 11px; color: var(--text-muted);" id="optProcessCount">Active Apps</span>
@@ -2072,6 +2113,228 @@
         <div id="optProcessList" style="display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;">
           <!-- Rendered via JS -->
         </div>
+      </div>
+    </div>
+
+    <!-- Human-in-the-Loop Windows Startup Optimizer Workbench -->
+    <div class="card" id="optStartupHitlCard" style="border: 1px solid rgba(192, 132, 252, 0.35); background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 27, 75, 0.65));">
+      <div class="card-title" style="flex-wrap: wrap; gap: 10px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>🚦 Windows Startup Human-in-the-Loop (HITL) Optimizer</span>
+          <span id="optStartupBootBadge" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 10.5px;">⏱ Boot: --s</span>
+          <span id="optStartupDriftBadge" class="badge" style="background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 10.5px;">0 Drift</span>
+          <span id="optStartupRamBadge" class="badge" style="background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); font-size: 10.5px;">RAM: -- MB</span>
+        </div>
+        <div style="display: flex; gap: 7px; flex-wrap: wrap;">
+          <button type="button" class="btn" id="btnStartupAuditNow" onclick="fetchStartupHitlAudit(true)" style="font-size: 11.5px; padding: 5px 11px; border-color: rgba(192, 132, 252, 0.45); color: #d8b4fe;" title="🔍 Audit Startup &amp; Boot Now">🔍 Audit Startup &amp; Boot Now</button>
+          <button type="button" class="btn" onclick="runOpenStartupSettings()" style="font-size: 11.5px; padding: 5px 10px;" title="⚙️ Windows Startup Settings">⚙️ Windows Startup Settings</button>
+        </div>
+      </div>
+
+      <!-- Configurable Triggers, Thresholds & Audit Frequency Bar -->
+      <div style="padding: 11px 13px; border-radius: 9px; background: rgba(2, 6, 23, 0.52); border: 1px solid rgba(148, 163, 184, 0.18); margin-bottom: 14px;">
+        <div style="font-size: 11px; font-weight: 700; color: #e2e8f0; margin-bottom: 8px;">⚡ Trigger Rules, Thresholds &amp; Audit Frequency (Fleet monitors automatically — never modifies without your click)</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11.5px;">
+          <label style="color: var(--text-muted);">Boot Warn (s):
+            <input type="number" id="optPolBootWarn" value="45" min="10" max="300" style="width: 54px; padding: 3px 6px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">
+          </label>
+          <label style="color: var(--text-muted);">Boot Alert (s):
+            <input type="number" id="optPolBootAlert" value="60" min="15" max="600" style="width: 54px; padding: 3px 6px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">
+          </label>
+          <label style="color: var(--text-muted);">Max Apps:
+            <input type="number" id="optPolMaxApps" value="10" min="1" max="50" style="width: 50px; padding: 3px 6px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">
+          </label>
+          <label style="color: var(--text-muted);">App RAM (MB):
+            <input type="number" id="optPolAppRam" value="200" min="50" max="4096" style="width: 62px; padding: 3px 6px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">
+          </label>
+          <label style="color: var(--text-muted);">Frequency:
+            <select id="optPolFrequency" style="padding: 3px 7px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3); font-size: 11.5px;">
+              <option value="on_boot">On Every Boot</option>
+              <option value="daily">Daily</option>
+              <option value="weekly" selected>Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 4px; color: #cbd5e1; cursor: pointer;">
+            <input type="checkbox" id="optPolDetectDrift" checked> Detect New Startup Drift
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 4px; color: #cbd5e1; cursor: pointer;">
+            <input type="checkbox" id="optPolNotifyMobile"> Alert via Telegram
+          </label>
+          <button type="button" class="btn btn-primary" onclick="saveStartupHitlPolicy()" style="font-size: 11px; padding: 4px 10px; margin-left: auto;" title="💾 Save Triggers">💾 Save Triggers</button>
+        </div>
+      </div>
+
+      <!-- Fired Triggers & Windows Boot Event Culprits -->
+      <div id="optStartupTriggersContainer" style="margin-bottom: 14px;"></div>
+
+      <!-- HITL Optimization Proposals Queue -->
+      <div style="margin-bottom: 14px;">
+        <div style="font-size: 12px; font-weight: 700; color: #f8fafc; margin-bottom: 8px;">🤝 Human-in-the-Loop Startup Proposals (Approve Disable, Delay +60s, Trust, or Snooze)</div>
+        <div id="optStartupProposalsContainer"></div>
+      </div>
+
+      <!-- Complete Multi-Surface Startup Inventory -->
+      <div style="margin-bottom: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <span style="font-size: 12px; font-weight: 700; color: #f8fafc;">📋 Full Windows Startup Inventory (Registry Run • Startup Folders • Logon Tasks)</span>
+          <div id="optStartupFilterBar" style="display: inline-flex; gap: 4px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" data-st-filter="all" onclick="filterStartupInventory('all')" style="font-size: 10px; padding: 2px 8px;" title="All">All</button>
+            <button type="button" class="btn" data-st-filter="enabled" onclick="filterStartupInventory('enabled')" style="font-size: 10px; padding: 2px 8px;" title="Enabled">Enabled</button>
+            <button type="button" class="btn" data-st-filter="disabled" onclick="filterStartupInventory('disabled')" style="font-size: 10px; padding: 2px 8px;" title="Disabled">Disabled</button>
+            <button type="button" class="btn" data-st-filter="protected" onclick="filterStartupInventory('protected')" style="font-size: 10px; padding: 2px 8px;" title="Protected">Protected</button>
+          </div>
+        </div>
+        <div id="optStartupInventoryContainer" style="overflow-x: auto; max-height: 320px; overflow-y: auto;"></div>
+      </div>
+
+      <!-- 1-Click Reversible Change Snapshots -->
+      <div>
+        <div style="font-size: 12px; font-weight: 700; color: #7dd3fc; margin-bottom: 6px;">↩️ Reversible Startup Change Snapshots (1-Click Rollback)</div>
+        <div id="optStartupSnapshotsContainer"></div>
+      </div>
+    </div>
+
+    <!-- 4-Tier Risk-Gated CPU & Memory Process Optimizer (Auto Low-Risk • HITL Medium/High/Very High) -->
+    <div class="card" id="optCpuMemHitlCard" style="border: 1px solid rgba(56, 189, 248, 0.38); background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(14, 42, 68, 0.72));">
+      <div class="card-title" style="flex-wrap: wrap; gap: 10px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>🧠 CPU &amp; Memory Risk-Gated Optimizer (Auto Low-Risk • HITL Medium / High / Very High)</span>
+          <span id="optResCpuBadge" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 10.5px;">CPU: --%</span>
+          <span id="optResRamBadge" class="badge" style="background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 10.5px;">RAM: --%</span>
+          <span id="optResHitlCountBadge" class="badge" style="background: rgba(251, 191, 36, 0.16); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.35); font-size: 10.5px;">0 HITL</span>
+          <span id="optResPausedBadge" class="badge" style="display: none; background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.38); font-size: 10.5px;">0 Paused</span>
+        </div>
+        <div style="display: flex; gap: 7px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary" id="btnOptAutoLowRisk" onclick="runLowRiskAutoSweepNow()" style="font-size: 11.5px; padding: 5px 12px; background: linear-gradient(135deg, #10b981, #06b6d4); border: none; font-weight: 700;" title="Autonomously trim RAM &amp; throttle ONLY Low-Risk background helpers (Medium/High/Very High are never touched)">⚡ Auto-Optimize Low-Risk Now</button>
+          <button type="button" class="btn" id="btnOptResAuditNow" onclick="fetchResourceHitlAudit()" style="font-size: 11.5px; padding: 5px 10px;" title="🔍 Rescan Processes">🔍 Rescan Processes</button>
+        </div>
+      </div>
+
+      <!-- Policy & Risk Governance Bar -->
+      <div style="padding: 10px 13px; border-radius: 9px; background: rgba(2, 6, 23, 0.52); border: 1px solid rgba(148, 163, 184, 0.18); margin-bottom: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+          <span style="font-size: 11px; font-weight: 700; color: #e2e8f0;">⚖️ 4-Tier Risk Policy</span>
+          <span class="badge" style="background: rgba(244, 63, 94, 0.14); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.32); font-size: 10px;">🔒 Medium, High &amp; Very High ALWAYS Require Your Approval</span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11.5px;">
+          <label style="color: var(--text-muted);">RAM Warn (%):
+            <input type="number" id="optResPolRamWarn" value="75" min="45" max="95" style="width: 52px; padding: 3px 6px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">
+          </label>
+          <label style="color: var(--text-muted);">CPU Warn (%):
+            <input type="number" id="optResPolCpuWarn" value="70" min="35" max="95" style="width: 52px; padding: 3px 6px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">
+          </label>
+          <label style="color: var(--text-muted);">App RAM Alert (MB):
+            <input type="number" id="optResPolAppRam" value="300" min="80" max="8192" style="width: 64px; padding: 3px 6px; border-radius: 5px; background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 5px; color: #34d399; cursor: pointer;">
+            <input type="checkbox" id="optResPolAutoLow" checked> Auto-Optimize Low-Risk Helpers (Safe RAM Trim / Throttle)
+          </label>
+          <button type="button" class="btn btn-primary" onclick="saveResourceHitlPolicy()" style="font-size: 11px; padding: 4px 10px; margin-left: auto;" title="💾 Save Policy">💾 Save Policy</button>
+        </div>
+      </div>
+
+      <!-- Active Triggers + Paused / Throttled Processes Recovery Strip -->
+      <div id="optResTriggersContainer" style="margin-bottom: 10px;"></div>
+      <div id="optResPausedContainer" style="margin-bottom: 12px;"></div>
+
+      <!-- Medium & High Risk HITL Approval Queue -->
+      <div style="margin-bottom: 12px;">
+        <div style="font-size: 12px; font-weight: 700; color: #f8fafc; margin-bottom: 8px;">🤝 Human-in-the-Loop Process Approval Queue (Medium &amp; High Risk — Choose Trim RAM, Lower Priority, Pause, or Kill)</div>
+        <div id="optResHitlQueueContainer"></div>
+      </div>
+
+      <!-- Collapsible Low-Risk Autonomous Candidates + Very-High Shielded + Action Ledger -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px;">
+        <div style="padding: 10px 12px; border-radius: 9px; background: rgba(2, 6, 23, 0.45); border: 1px solid rgba(16, 185, 129, 0.25);">
+          <div style="font-size: 11.5px; font-weight: 700; color: #34d399; margin-bottom: 6px;">🟢 Low-Risk Autonomous Candidates (Safe RAM Trim / Throttle)</div>
+          <div id="optResLowCandidatesContainer" style="max-height: 210px; overflow-y: auto;"></div>
+        </div>
+        <div style="padding: 10px 12px; border-radius: 9px; background: rgba(2, 6, 23, 0.45); border: 1px solid rgba(244, 63, 94, 0.25);">
+          <div style="font-size: 11.5px; font-weight: 700; color: #fda4af; margin-bottom: 6px;">🛡️ Very High Risk — Hard-Shielded OS &amp; AFCC Core (Cannot Kill/Pause)</div>
+          <div id="optResVeryHighContainer" style="max-height: 210px; overflow-y: auto;"></div>
+        </div>
+      </div>
+
+      <div style="margin-top: 12px;">
+        <div style="font-size: 11.5px; font-weight: 700; color: #7dd3fc; margin-bottom: 6px;">📜 Recent Autonomous Low-Risk &amp; Human-Approved Process Actions</div>
+        <div id="optResHistoryContainer" style="max-height: 180px; overflow-y: auto;"></div>
+      </div>
+    </div>
+
+    <!-- Power Input, Charger Adequacy & Firmware CPU Throttling Monitor -->
+    <div class="card" id="optPowerHealthCard" style="border: 1px solid rgba(251, 191, 36, 0.38); background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(66, 32, 6, 0.45));">
+      <div class="card-title" style="flex-wrap: wrap; gap: 10px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>🔌 Power Input, Charger Adequacy &amp; CPU Throttling Diagnostics</span>
+          <span id="optPowerVerdictBadge" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 10.5px;">Checking Power...</span>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="btn" id="btnOptPowerRefresh" onclick="fetchPowerDiagnostics(true)" style="font-size: 11px; padding: 4px 10px; border-color: rgba(251, 191, 36, 0.45); color: #fde047;" title="🔍 Check Power &amp; Clocks">🔍 Check Power &amp; Clocks</button>
+          <button type="button" class="btn" onclick="switchWindowsPowerPlan('balanced')" style="font-size: 10.5px; padding: 4px 9px;" title="Switch Windows Power Plan to Balanced">⚖️ Balanced</button>
+          <button type="button" class="btn" onclick="switchWindowsPowerPlan('high_performance')" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(16, 185, 129, 0.45); color: #34d399;" title="Switch Windows Power Plan to High Performance (when on AC)">⚡ High Perf</button>
+        </div>
+      </div>
+
+      <div id="optPowerVerdictBanner" style="padding: 10px 13px; border-radius: 9px; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.22); margin-bottom: 12px; font-size: 12px; color: #e2e8f0;">
+        Checking AC adapter wattage, battery buffer, CPU clock ratio, and Windows Event ID 37 firmware throttling...
+      </div>
+
+      <div id="optPowerMetricsGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px;"></div>
+      <div id="optPowerFindingsContainer"></div>
+    </div>
+
+    <!-- Windows Services Monitor & Human-in-the-Loop (HITL) Optimizer -->
+    <div class="card" id="optServicesHitlCard" style="border: 1px solid rgba(56, 189, 248, 0.38); background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(12, 42, 66, 0.52));">
+      <div class="card-title" style="flex-wrap: wrap; gap: 10px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>⚙️ Windows Services Monitor &amp; HITL Optimizer</span>
+          <span id="optSvcSummaryBadge" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 10.5px;">Scanning Services...</span>
+          <span id="optSvcUacBadge" class="badge" style="background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 10px;">🔒 HITL Only • 1-Click Rollback</span>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="btn" id="btnOptSvcRefresh" onclick="fetchServicesHitlAudit(true)" style="font-size: 11px; padding: 4px 10px; border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc;" title="Scan all Windows services and child process RAM/CPU trees">🔄 Scan Services</button>
+          <button type="button" class="btn" onclick="selectAllLowRiskServices()" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(16, 185, 129, 0.45); color: #34d399;" title="Check all Low-Risk safe bloatware &amp; telemetry services">☑️ Select Low-Risk</button>
+          <button type="button" class="btn" onclick="clearSelectedServices()" style="font-size: 10.5px; padding: 4px 8px;" title="Clear checked services">Clear</button>
+        </div>
+      </div>
+
+      <div id="optSvcUacBanner" style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px;">
+        100% read-only monitoring. Services are NEVER disabled automatically — every change requires your explicit approval and saves an encrypted 1-Click Rollback snapshot.
+      </div>
+
+      <div id="optSvcKpiGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px;"></div>
+      <div id="optSvcTriggersContainer" style="margin-bottom: 12px;"></div>
+
+      <!-- Batch Approval Action Bar -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 12px; border-radius: 9px; background: rgba(2, 6, 23, 0.52); border: 1px solid rgba(56, 189, 248, 0.25); margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span id="optSvcSelectedCountBadge" class="badge" style="background: rgba(56, 189, 248, 0.16); color: #7dd3fc; font-size: 11px;">0 selected (~0 MB)</span>
+          <button type="button" class="btn btn-primary" id="btnOptSvcBatchManual" onclick="runBatchServiceHitlAction('set_manual', false)" style="font-size: 11px; padding: 4px 11px; background: linear-gradient(135deg, #10b981, #0ea5e9); border: none; font-weight: 700;" title="Stop selected services and set Startup Type to Manual (safest reversible option — triggers 1 UAC prompt)">🛠️ Approve → Set Manual</button>
+          <button type="button" class="btn" id="btnOptSvcBatchDisable" onclick="runBatchServiceHitlAction('disable', false)" style="font-size: 11px; padding: 4px 10px; border-color: rgba(244, 63, 94, 0.45); color: #fda4af;" title="Stop selected services and set Startup Type to Disabled (triggers 1 UAC prompt)">🚫 Approve → Disable</button>
+          <button type="button" class="btn" onclick="runBatchServiceHitlAction('set_manual', true)" style="font-size: 10.5px; padding: 4px 9px;" title="Preview exact sc.exe commands without making any changes">👁️ Dry-Run Preview</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <div id="optSvcFilterPills" style="display: inline-flex; gap: 4px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" data-svc-filter="candidates" onclick="setServicesFilter('candidates')" style="font-size: 10px; padding: 3px 8px;" title="Candidates">Candidates</button>
+            <button type="button" class="btn" data-svc-filter="low" onclick="setServicesFilter('low')" style="font-size: 10px; padding: 3px 8px; color: #34d399;" title="Low Risk">Low Risk</button>
+            <button type="button" class="btn" data-svc-filter="medium" onclick="setServicesFilter('medium')" style="font-size: 10px; padding: 3px 8px; color: #fbbf24;" title="Medium">Medium</button>
+            <button type="button" class="btn" data-svc-filter="high" onclick="setServicesFilter('high')" style="font-size: 10px; padding: 3px 8px; color: #fb923c;" title="High">High</button>
+            <button type="button" class="btn" data-svc-filter="very_high" onclick="setServicesFilter('very_high')" style="font-size: 10px; padding: 3px 8px; color: #fda4af;" title="🛡️ Protected">🛡️ Protected</button>
+            <button type="button" class="btn" data-svc-filter="running" onclick="setServicesFilter('running')" style="font-size: 10px; padding: 3px 8px;" title="All Running">All Running</button>
+          </div>
+          <input type="text" id="optSvcSearchInput" placeholder="Filter services..." oninput="renderServicesHitlList()" style="width: 155px; padding: 4px 8px; border-radius: 6px; background: rgba(2, 6, 23, 0.72); border: 1px solid rgba(148, 163, 184, 0.28); color: #f8fafc; font-size: 11px;">
+        </div>
+      </div>
+
+      <div id="optSvcDryRunBox" style="display: none; padding: 10px 12px; border-radius: 8px; background: rgba(2, 6, 23, 0.78); border: 1px solid rgba(56, 189, 248, 0.35); margin-bottom: 12px; font-size: 11px;"></div>
+
+      <div id="optSvcListContainer" style="max-height: 430px; overflow-y: auto; padding-right: 4px;"></div>
+
+      <!-- 1-Click Rollback Snapshots -->
+      <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.16);">
+        <div style="font-size: 11.5px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px;">↩️ Service Rollback Snapshots (1-Click Restore to Original Startup Type)</div>
+        <div id="optSvcSnapshotsContainer" style="max-height: 170px; overflow-y: auto;"></div>
       </div>
     </div>
   </div>
@@ -2905,7 +3168,7 @@
           <span style="font-size: 22px;">📜</span>
           <div>
             <strong style="font-size: 16px; color: var(--text);">Fleet Release Notes & Version History</strong>
-            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.24.0</div>
+            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.25.0</div>
           </div>
         </div>
         <button title="Close Release Notes modal" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="closeReleaseNotesModal()">✕</button>
@@ -4832,6 +5095,7 @@
   <script src="/static/js/routines.js"></script>
   <script src="/static/js/schedules.js"></script>
   <script src="/static/js/emails.js"></script>
+  <script src="/static/js/voice_pipeline.js"></script>
   <script src="/static/js/antigravity.js"></script>
   <script src="/static/js/tests.js"></script>
   <script src="/static/js/backlog.js"></script>

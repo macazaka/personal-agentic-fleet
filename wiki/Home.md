@@ -2,7 +2,7 @@
 
 Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operations Wiki**!
 
-[![Release: v2.24.0](https://img.shields.io/badge/Release-v2.24.0-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
+[![Release: v2.25.0](https://img.shields.io/badge/Release-v2.25.0-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
 [![GitHub Wiki: 17 Deep-Dive Guides](https://img.shields.io/badge/GitHub%20Wiki-17%20Deep--Dive%20Guides-0284c7.svg?logo=github&logoColor=white)](Home)
 [![Python: 3.10 | 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-10b981.svg?logo=apache&logoColor=white)](https://opensource.org/licenses/Apache-2.0)
@@ -60,27 +60,27 @@ Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operat
 | **[[Release-Notes]]** | Complete semantic version history and categorized changelog notes (synchronized with `CHANGELOG.md` at `v2.8.6`). |
 
 <!-- AUTO-LATEST-RELEASE:START -->
-## 🆕 Latest Release Highlights (`v2.24.0`)
+## 🆕 Latest Release Highlights (`v2.25.0`)
 
-> **Live Codebase Inventory**: `13` Built-In Agents • `250` REST API Endpoints • `39` Core Microkernel Modules • `22` Automation Tools • `618` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
+> **Live Codebase Inventory**: `13` Built-In Agents • `265` REST API Endpoints • `44` Core Microkernel Modules • `22` Automation Tools • `634` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
 
 ### Added
-- **Unified Telegram & WhatsApp Messaging Hub (`remote_chat`, Dual-Mode, $0.00 / 0 Tokens)**:
-  - **Telegram Personal Account (Telethon MTProto) + Official Bot API (`@BotFather`)**: Added [`telegram_client.py`](fleet/integrations/telegram_client.py) supporting interactive OTP/2FA login directly from the AFCC Dashboard to read & reply to personal Telegram DMs/groups/channels, alongside zero-dependency Bot API polling (`/getMe`, `/getUpdates`, `/sendMessage`) and automatic zero-token slash-command execution.
-  - **WhatsApp Web QR Bridge (Local Node.js Baileys Sidecar) + Official Meta WhatsApp Cloud API**: Added [`whatsapp_client.py`](fleet/integrations/whatsapp_client.py) and localhost-only `X-Bridge-Token`-authenticated [`whatsapp_web_bridge.mjs`](fleet/integrations/whatsapp_web_bridge.mjs) rendering a live scannable QR code in the Dashboard for personal WhatsApp sync & replies, plus Meta Graph API v20.0 messaging, HMAC-SHA256 webhook verification, and `wa.me` click-to-chat fallback.
-  - **Split-Pane Unified Inbox & DPAPI Vault**: Added persistent SQLite `messaging_chats` & `messaging_messages` tables, encrypted at-rest credential vault (`fleet/data/user/remote_chat_vault.json`), 1-click **➕ Add to Tasks**, **👍 OK / Mark Read**, **🚫 Ignore**, **📋 Push Daily Briefing**, and rich UI ([`panel.html`](fleet/agents/remote_chat/ui/panel.html), [`remote_chat.js`](fleet/web/static/js/remote_chat.js)).
-- **Offline Wiki & Engineering Docs Reader with Ranked Full-Text Search + Standalone Laptop SSD Export (`wiki`)**:
-  - Added [`offline_wiki.py`](fleet/core/offline_wiki.py) and built-in [`OfflineWikiAgent`](fleet/agents/wiki/agent.py) indexing all `48` local pages (`wiki/`, `docs/`, `fleet/docs/`, and root guides) with multi-term ranked full-text search, scope filters, contextual snippets, section heading jumps, and TOC navigation ([`panel.html`](fleet/agents/wiki/ui/panel.html), [`wiki.js`](fleet/web/static/js/wiki.js)).
-  - Added 1-click standalone zero-CDN offline HTML bundle export (`AFCC_Offline_Wiki.html` saved to `%LOCALAPPDATA%/PersonalAgenticFleet/offline_wiki/` and downloadable via `/api/wiki/offline_bundle.html`) so the full searchable Wiki works even without Wi-Fi, AFCC server, or external USB storage.
-- **Fleet-Wide Error Handling, Events/Alerts/Thresholds, Lead & Lag Scorecard & 5-Gate Hypothesis Testing Lab**:
-  - Instrumented [`base_agent.py`](fleet/core/base_agent.py) (`safe_execute_task`), [`event_bus.py`](fleet/core/event_bus.py), and [`router.py`](fleet/api/router.py) to capture unhandled agent/API exceptions and slow latencies into `observability_fleet_events` and `fleet_reliability` Lead/Lag metrics.
-  - Added automated Lead (`warn`/`crit`) and Lag SLO threshold evaluation with auto-resolution (`evaluate_thresholds_and_emit_alerts`), Fleet-Wide Lead & Lag Scorecard across all 15 agents, interactive 5-Gate Custom Hypothesis Testing (`POST /api/observability/hypothesis/test`), and 1-click **Promote to Feature Backlog** (`POST /api/observability/hypothesis/promote`) in [`observability_brain.py`](fleet/core/observability_brain.py), [`observability_api.py`](fleet/api/observability_api.py), and [`observability.js`](fleet/web/static/js/observability.js).
-- **3-Month Quota-Paced Multi-Day Gmail Backfill, OK/Mark Read & Calendar Agenda Action Buttons**:
-  - Added quota-paced 3-month (`Dec → Nov → Oct`) resumable Gmail backfill with agent-wide error handling and encrypted token decryption fix in [`gmail_client.py`](fleet/integrations/gmail_client.py), [`email_api.py`](fleet/api/email_api.py), and [`daemon.py`](fleet/daemon.py).
-  - Added **👍 OK / Mark Read** button with Gmail `UNREAD` label sync in [`emails.js`](fleet/web/static/js/emails.js) and actionable **🚫 Ignore**, **✅ Done**, **⏰ Snooze 4h**, **➕ Add Prep Task**, **✉️ Draft RSVP**, and **🎥 Join Meeting** controls on **Calendar Agenda & Meeting Prep** in [`briefing.py`](fleet/core/briefing.py) and [`briefing.js`](fleet/web/static/js/briefing.js).
-
-### Fixed
-- **Systemic Custom Agent State Fetch Resilience**: Added `studioFetchJsonWithRetry` with in-flight deduplication, session cache fallback, inline Retry banner, and backend SQLite I/O retry + structured JSON 404 handling in [`create_agent.js`](fleet/web/static/js/create_agent.js) and [`registry.py`](fleet/core/registry.py).
-- **Observability Baseline Seeding Ring-Buffer Flush**: Added periodic flushes inside `_ensure_baseline_samples_if_empty` so baseline buckets are never evicted from the bounded 512-slot ring buffer.
-- **Pyright Runtime Exclusion**: Excluded `fleet/data` and `node_modules` in [`pyproject.toml`](pyproject.toml) to keep static type checks fast and focused on first-party source.
+- **Human-in-the-Loop (HITL) Windows Startup Optimizer ($0.00 / 0 Tokens)**:
+  - Added [`startup_optimizer.py`](fleet/core/startup_optimizer.py) scanning HKCU/HKLM `Run` registry keys + `StartupApproved`, Startup folders, and `AtLogon` scheduled tasks, correlated with Windows Boot Performance Event Log (Event ID `100` & `101+`) and live RAM usage.
+  - Supports configurable boot-time thresholds, startup drift detection, audit cadence (`on_boot`/`daily`/`weekly`/`monthly`), encrypted 1-click rollback snapshots, and explicit HITL **Disable / Delay +60s / Enable / Trust / Snooze** controls in **PC Optimizer** (`/api/optimizer/startup/*`).
+- **4-Tier Risk-Gated CPU & Memory Process Optimizer**:
+  - Added [`process_optimizer.py`](fleet/core/process_optimizer.py) using pure Win32 `ctypes` (`CreateToolhelp32Snapshot`, `GetProcessMemoryInfo`, `GetProcessTimes`, `EmptyWorkingSet`, `SetPriorityClass`, `NtSuspendProcess/NtResumeProcess`) completing scans in `~130 ms`.
+  - Enforces strict 4-tier governance: **Low Risk** autonomous non-destructive RAM trim & `BelowNormal` throttling; **Medium / High Risk** strictly held for explicit HITL approval (**Trim RAM / Lower Priority / Pause / Resume / Kill / Trust**); **Very High Risk** core OS, Defender & AFCC PIDs hard-shielded.
+- **Power Input, Charger Adequacy & Firmware CPU Throttling Monitor**:
+  - Added [`power_monitor.py`](fleet/core/power_monitor.py) combining Win32 `GetSystemPowerStatus`, WMI battery/voltage/charge-rate & CPU clock (`CurrentClockSpeed` vs `MaxClockSpeed`), Windows `Kernel-Processor-Power` Event ID `37` firmware throttling detection, and HITL power-plan switching (`/api/optimizer/power/*`).
+  - Wired into background daemon monitoring and Observability Lead/Lag causal metrics (`power_throttling_events_24h` → `cpu_effective_clock_pct`).
+- **Windows Services Monitor & HITL Optimizer with Child-Process Tree Attribution & Single-Prompt Batch UAC**:
+  - Added [`service_optimizer.py`](fleet/core/service_optimizer.py) using native `advapi32.dll` (`EnumServicesStatusExW`), `winreg`, and `ntdll.NtQuerySystemInformation` (`~200–300 ms`) to attribute true RAM & CPU across dedicated service child-process trees (e.g. OEM sub-agents) while splitting shared `svchost.exe` RAM accurately and building a live reverse dependency graph.
+  - Supports 4-tier risk classification (64+ core OS/security services hard-shielded), batch selection with **one** native Windows UAC confirmation prompt, dry-run command previews, encrypted **1-Click Rollback Snapshots**, and Observability Lead/Lag tracking (`bloat_services_running_count` → `service_bloat_ram_mb`).
+- **PC Optimizer Sticky Quick-Jump Shortcuts Bar, Plain-English Descriptions & Prioritized Master Action Plan**:
+  - Added sticky `#optQuickJumpBar` with live status pills and 1-click quick actions at the top of **PC Optimizer**, plain-English **What it does** descriptions + **Recommended action** badges on every service, process, and startup item, plus **Fleet's Recommended Optimization Plan** in [`dashboard.html`](fleet/web/templates/dashboard.html) and [`optimizer.js`](fleet/web/static/js/optimizer.js).
+- **Mahadev Voice Pipeline v3 — 20 Permissively-Licensed Open-Source Best Practices (i3-4005U Ultra-Light)**:
+  - Added [`voice_pipeline.py`](fleet/core/voice_pipeline.py), [`voice_pipeline.js`](fleet/web/static/js/voice_pipeline.js), and `POST /api/voice/speculate` in [`settings_api.py`](fleet/api/settings_api.py) & [`antigravity.js`](fleet/web/static/js/antigravity.js), implementing 20 clean-room best practices (< 1% CPU, 0 MB extra ML RAM): Smart-Turn EOT, adaptive user speaking-cadence EMA, `N=2` local-agreement stability gate, read-only pre-emptive speculative generation (`0–8 ms` RTT), P50/P95 latency budgets, `> 650 ms` slow-turn latency masking, 5.5s rolling echo ring buffer, 280 ms post-TTS reverb tail guard, adaptive mid-speech backchannel filter, spoken-clause interruption tracking + `< 10 ms` local `"continue"` resume, natural TTS prosody normalization, aggressive lead-clause chunking, domain phonetic ASR correction, monotonic turn-epoch guard, speaking-state browser DSP CPU short-circuit (60–80% less CPU), voice selector cache, explicit conversational FSM, and optional `sherpa-onnx` readiness probe.
+- **Open-Source Legal & SPDX Compliance Audit**:
+  - Updated [`NOTICE`](NOTICE), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), and added [`docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md) documenting verified permissive SPDX licenses (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`) for all optional bridges (`Telethon`, `Baileys`, `qrcode`, `pino`, optional `sherpa-onnx`) and clean-room voice references while explicitly excluding non-compete / `CC-BY-NC-SA` projects.
 <!-- AUTO-LATEST-RELEASE:END -->

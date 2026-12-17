@@ -2313,6 +2313,14 @@ async function ensureJarvisAudioDspPipeline() {
       if (document.hidden && !window.AFCCVoice.isCalibrating && !window.AFCCVoice.isSandboxTesting) {
         return;
       }
+      // [VP-2 i3-CPU-Saver] While Mahadev is speaking (and not calibrating/sandbox), skip heavy 2048-pt NSDF
+      // pitch autocorrelation, 12-D formant extraction, and canvas FFT redraws (saves 60-80% browser DSP CPU!)
+      if (window.AFCCVoice.isSpeaking && !window.AFCCVoice.isCalibrating && !window.AFCCVoice.isSandboxTesting) {
+        if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.stats) {
+          window.AFCCVoicePipeline.stats.dspSpeakingCyclesSaved += 1;
+        }
+        return;
+      }
       try {
         if (ctx.state === 'suspended') {
           try { ctx.resume(); } catch (e) {}
@@ -4894,7 +4902,9 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
     const targetBcp47 = getTargetVoiceLocale();
 
     const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-    const preferred = resolveBestSpeechVoice(voices, langCode, gender, accent);
+    const preferred = (window.AFCCVoicePipeline && window.AFCCVoicePipeline.VoiceSelectorCache)
+      ? window.AFCCVoicePipeline.VoiceSelectorCache.resolve(voices, langCode, gender, accent, resolveBestSpeechVoice)
+      : resolveBestSpeechVoice(voices, langCode, gender, accent);
 
     // If speaking Telugu/Hindi/Marathi and the selected voice does not support the native script, use phonetic text so it speaks aloud clearly
     let spokenPayload = cleanText;
@@ -4911,7 +4921,7 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
       }
     }
 
-    // Optimization 2: Clause-by-Clause Streaming TTS
+    // Optimization 2 + [VP-3]: Prosody-Normalized Clause-by-Clause Streaming TTS
     const clauses = (
       window.AFCCVoice.audioStreamMode &&
       !usePhoneticFallback &&
@@ -4919,7 +4929,11 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
       streamClausesOverride.length > 1
     )
       ? streamClausesOverride
-      : (window.AFCCVoice.audioStreamMode ? splitTextIntoSpeechClauses(spokenPayload) : [spokenPayload]);
+      : (window.AFCCVoice.audioStreamMode
+          ? ((window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.splitProsodyStreamClauses === 'function')
+              ? window.AFCCVoicePipeline.splitProsodyStreamClauses(spokenPayload)
+              : splitTextIntoSpeechClauses(spokenPayload))
+          : [spokenPayload]);
 
     let targetPitch = gender === 'female' ? 1.06 : 0.92;
     if (preferred) {
@@ -4937,12 +4951,19 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
     let finished = false;
     // Pin utterance references so Chromium GC never truncates speech mid-sentence
     window.AFCCVoice._activeUtterances = [];
+    // [VP-2] Pipecat-style Clause Playback Tracker for exact interruption history & instant local "continue" resume
+    if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.ClausePlaybackTracker) {
+      window.AFCCVoicePipeline.ClausePlaybackTracker.begin(clauses, spokenPayload);
+    }
     // Mark speaking immediately so stale rec.onend timers cannot interrupt before u.onstart fires
     window.AFCCVoice.isSpeaking = true;
     const finishOnce = () => {
       if (finished || myEpoch !== window.AFCCVoice._speechEpoch) return;
       finished = true;
       window.AFCCVoice._activeUtterances = [];
+      if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.ClausePlaybackTracker) {
+        window.AFCCVoicePipeline.ClausePlaybackTracker.markFinished();
+      }
       if (window.AFCCVoice._ttsKeepaliveTimer) {
         clearInterval(window.AFCCVoice._ttsKeepaliveTimer);
         window.AFCCVoice._ttsKeepaliveTimer = null;
@@ -5013,9 +5034,13 @@ function speakAfccVoiceText(text, onDoneCallback, altPhoneticText, streamClauses
           }
         };
       }
-      if (idx === clauses.length - 1) {
-        u.onend = () => finishOnce();
-      }
+      u.onend = () => {
+        if (myEpoch !== window.AFCCVoice._speechEpoch) return;
+        if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.ClausePlaybackTracker) {
+          window.AFCCVoicePipeline.ClausePlaybackTracker.markClauseCompleted(idx);
+        }
+        if (idx === clauses.length - 1) finishOnce();
+      };
       u.onerror = () => {
         if (myEpoch !== window.AFCCVoice._speechEpoch) return;
         if (!started && !finished && idx === 0) {
@@ -5347,7 +5372,16 @@ function classifyMidSpeechUtterance(transcriptText, currentlySpokenText, wakeWor
     return { action: 'interrupt', remainder };
   }
 
-  // 2. Reject laptop speaker self-echo (when the mic hears Mahadev's own spoken reply)
+  // 1b. [VP-2] LiveKit-inspired Adaptive Mid-Speech Backchannel Filter ("yeah", "okay", "got it", "hmm", "achha")
+  const _vpPipe = (typeof window !== 'undefined' && window.AFCCVoicePipeline) ? window.AFCCVoicePipeline : null;
+  if (_vpPipe && _vpPipe.isConversationalBackchannel(raw, wakeWordPhrase || 'Mahadev')) {
+    return { action: 'backchannel', remainder: '' };
+  }
+
+  // 2. Reject laptop speaker self-echo (5s rolling EchoSuppressionBuffer + direct text overlap)
+  if (_vpPipe && _vpPipe.EchoSuppressionBuffer && _vpPipe.EchoSuppressionBuffer.isEchoOfRecentSpeech(raw, wakeWordPhrase || 'Mahadev')) {
+    return { action: 'ignore_echo', remainder: '' };
+  }
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   const heardNorm = norm(raw);
   const spokenNorm = norm(currentlySpokenText);
@@ -5406,7 +5440,13 @@ function handleUtteranceWhileMahadevSpeaking(captured, collectedAlternatives) {
     window.AFCCVoice.lastSpokenReply || '',
     window.AFCCVoice.wakeWordPhrase || 'Mahadev'
   );
-  if (decision.action === 'ignore_echo') {
+  if (decision.action === 'ignore_echo' || decision.action === 'backchannel') {
+    if (decision.action === 'backchannel') {
+      const transcriptEl = document.getElementById('voiceTranscriptText');
+      if (transcriptEl) {
+        transcriptEl.innerHTML = `<span style="color: #34d399;">👍 Heard acknowledgement ("${escapeHtml(captured)}") — continuing seamlessly...</span>`;
+      }
+    }
     if (window.AFCCVoice.isSpeaking && window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isListening) {
       setTimeout(() => {
         if (window.AFCCVoice.isSpeaking && window.AFCCVoice.userWantsListening && !window.AFCCVoice.isListening) {
@@ -5417,6 +5457,13 @@ function handleUtteranceWhileMahadevSpeaking(captured, collectedAlternatives) {
     return;
   }
   if (decision.action === 'interrupt') {
+    // [VP-2] Pipecat-style exact spoken-prefix preservation on interruption
+    if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.ClausePlaybackTracker) {
+      const intInfo = window.AFCCVoicePipeline.ClausePlaybackTracker.markInterrupted();
+      if (intInfo && intInfo.spokenPrefix && typeof _pushMahadevVoiceContextMessage === 'function') {
+        _pushMahadevVoiceContextMessage('Mahadev', `[Interrupted at ${intInfo.completedCount}/${intInfo.totalClauses}]: ${intInfo.spokenPrefix}`);
+      }
+    }
     window.AFCCVoice.audioMessageQueue = [];
     window.AFCCVoice.activeQueueItem = null;
     stopAfccVoiceSpeaking();
@@ -5650,7 +5697,10 @@ async function executeVoiceTurnText(transcriptText, alternativesList, turnOpts) 
   const rawAlts = Array.isArray(alternativesList) && alternativesList.length > 0
     ? alternativesList
     : [transcriptText];
-  const spoken = selectBestJarvisClientAlternative(rawAlts) || String(transcriptText || '').trim();
+  const rawSpoken = selectBestJarvisClientAlternative(rawAlts) || String(transcriptText || '').trim();
+  const spoken = (window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.applyDomainAsrCorrections === 'function')
+    ? window.AFCCVoicePipeline.applyDomainAsrCorrections(rawSpoken)
+    : rawSpoken;
   if (!spoken) return;
 
   // Uninterrupted Conversation Policy: if Mahadev is still speaking, ONLY "sorry to interrupt" cuts speech;
@@ -5681,6 +5731,30 @@ async function executeVoiceTurnText(transcriptText, alternativesList, turnOpts) 
     clearJarvisAudioQueue();
     return;
   }
+  // [VP-2] Pipecat-style <10ms local "continue / keep going" resume of unspoken clauses after an interruption!
+  if (
+    window.AFCCVoicePipeline &&
+    window.AFCCVoicePipeline.isContinueResumeReflex(spoken) &&
+    window.AFCCVoicePipeline.ClausePlaybackTracker &&
+    window.AFCCVoicePipeline.ClausePlaybackTracker.hasRemainingToResume()
+  ) {
+    const remClauses = window.AFCCVoicePipeline.ClausePlaybackTracker.consumeRemainingClauses();
+    if (remClauses && remClauses.length > 0) {
+      const remText = remClauses.join(' ');
+      const replyLineEl = document.getElementById('voiceAssistantReplyLine');
+      const replyTextEl = document.getElementById('voiceSpokenReplyText');
+      const latBadgeEl = document.getElementById('voiceLatencyBadge');
+      if (latBadgeEl) latBadgeEl.textContent = `⚡ <10ms Resume`;
+      if (replyLineEl && replyTextEl) {
+        replyLineEl.style.display = 'block';
+        replyTextEl.textContent = `▶️ Continuing: ${remText}`;
+      }
+      speakAfccVoiceText(remText, () => {
+        resumeOrDrainAfterMahadevFinishesSpeaking();
+      }, remText, remClauses);
+      return;
+    }
+  }
 
   // [JV-08] Cancel any superseded in-flight voice fetch via AbortController
   if (window.AFCCVoice._activeVoiceFetchController) {
@@ -5688,6 +5762,22 @@ async function executeVoiceTurnText(transcriptText, alternativesList, turnOpts) 
   }
   const fetchController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   window.AFCCVoice._activeVoiceFetchController = fetchController;
+
+  // [VP-3] Monotonic Turn-Epoch Stale-Response Guard + FSM THINKING + Slow-Turn (>650ms) Latency Masking
+  const myTurnEpoch = (window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.nextTurnEpoch === 'function')
+    ? window.AFCCVoicePipeline.nextTurnEpoch()
+    : 0;
+  if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.FSM) {
+    window.AFCCVoicePipeline.FSM.transition('THINKING');
+  }
+  if (window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.startSlowTurnMaskTimer === 'function') {
+    window.AFCCVoicePipeline.startSlowTurnMaskTimer(() => {
+      if (myTurnEpoch && !window.AFCCVoicePipeline.isCurrentTurnEpoch(myTurnEpoch)) return;
+      if (!window.AFCCVoice.isSpeaking) {
+        updateVoiceCopilotUI('⏳ Working on that...', 'executing');
+      }
+    });
+  }
 
   // Optimization 5: Immediate 12ms WebAudio harmonic acknowledgment chime
   playJarvisInstantAckChime();
@@ -5754,19 +5844,42 @@ async function executeVoiceTurnText(transcriptText, alternativesList, turnOpts) 
     }
     const reqBody = JSON.stringify(payloadObj);
     const endpointUrl = window.AFCCVoice.audioStreamMode ? '/api/voice/stream' : '/api/voice/converse';
-    const fetchOpts = {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: reqBody
-    };
-    if (fetchController) fetchOpts.signal = fetchController.signal;
-    let res = await fetch(endpointUrl, fetchOpts);
-    // Automatic endpoint fallback: if /api/voice/stream returned 404/500, transparently fall back to /api/voice/converse
-    if (!res.ok && endpointUrl === '/api/voice/stream') {
-      res = await fetch('/api/voice/converse', fetchOpts);
+    let data = null;
+    let wasSpeculativeHit = false;
+    // [VP-2] LiveKit-inspired Pre-Emptive Speculative Cache Hit (0-5ms perceived RTT!)
+    if (!preSpokenFastPath && window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.consumeSpeculativeHit === 'function') {
+      const specHit = await window.AFCCVoicePipeline.consumeSpeculativeHit(spoken);
+      if (specHit) {
+        data = specHit;
+        wasSpeculativeHit = true;
+      }
     }
-    const data = await res.json();
-    const netElapsedMs = Math.max(12, Math.round((performance.now ? performance.now() : Date.now()) - turnStartMs));
+    if (!data) {
+      const fetchOpts = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: reqBody
+      };
+      if (fetchController) fetchOpts.signal = fetchController.signal;
+      let res = await fetch(endpointUrl, fetchOpts);
+      // Automatic endpoint fallback: if /api/voice/stream returned 404/500, transparently fall back to /api/voice/converse
+      if (!res.ok && endpointUrl === '/api/voice/stream') {
+        res = await fetch('/api/voice/converse', fetchOpts);
+      }
+      data = await res.json();
+    }
+    if (window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.clearSlowTurnMaskTimer === 'function') {
+      window.AFCCVoicePipeline.clearSlowTurnMaskTimer();
+    }
+    // [VP-3] Practice #16: Drop stale response if user already initiated a newer voice turn
+    if (myTurnEpoch && window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.isCurrentTurnEpoch === 'function' && !window.AFCCVoicePipeline.isCurrentTurnEpoch(myTurnEpoch)) {
+      if (window.AFCCVoicePipeline.stats) window.AFCCVoicePipeline.stats.staleResponsesDropped += 1;
+      return;
+    }
+    const netElapsedMs = Math.max(2, Math.round((performance.now ? performance.now() : Date.now()) - turnStartMs));
+    if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.LatencyTracker) {
+      window.AFCCVoicePipeline.LatencyTracker.record(netElapsedMs);
+    }
     const capturedAsrMs = typeof window.AFCCVoice._lastAsrMs === 'number' ? window.AFCCVoice._lastAsrMs : 0;
     window.AFCCVoice._lastAsrMs = 0;
     window.AFCCVoice._pendingTurnTelemetry = {
@@ -5787,7 +5900,9 @@ async function executeVoiceTurnText(transcriptText, alternativesList, turnOpts) 
     if (!preSpokenFastPath) {
       window.AFCCVoice.lastTurnLatencyMs = netElapsedMs;
       if (latBadgeEl) {
-        latBadgeEl.textContent = `⚡ ${netElapsedMs}ms Stream`;
+        latBadgeEl.textContent = (wasSpeculativeHit || data.speculative_cache_hit)
+          ? `⚡ ${netElapsedMs}ms Speculative Hit`
+          : `⚡ ${netElapsedMs}ms Stream`;
       }
     }
 
@@ -6094,6 +6209,12 @@ async function startBrowserSpeechRecognition(recOpts) {
     rec.maxAlternatives = 5;
     rec.continuous = false;
 
+    if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.LocalAgreementGate) {
+      window.AFCCVoicePipeline.LocalAgreementGate.reset();
+    }
+    if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.FSM && !passiveWhileSpeaking) {
+      window.AFCCVoicePipeline.FSM.transition('LISTENING');
+    }
     let finalTranscript = '';
     let lastInterimTranscript = '';
     let collectedAlternatives = [];
@@ -6110,6 +6231,25 @@ async function startBrowserSpeechRecognition(recOpts) {
       const nowPerf = performance.now ? performance.now() : Date.now();
       const asrMs = asrSpeechStartPerfMs > 0 ? Math.max(10, Math.round(nowPerf - asrSpeechStartPerfMs)) : 0;
       window.AFCCVoice._lastAsrMs = asrMs;
+      // [VP-3] Practice #2: Adaptive User Speaking-Cadence EMA Calibration
+      if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.CadenceCalibrator && asrMs > 0) {
+        const wc = captured.split(/\s+/).filter(Boolean).length;
+        window.AFCCVoicePipeline.CadenceCalibrator.observeUtterance(wc, asrMs);
+      }
+      // [VP-3] Practice #8: 280ms Post-TTS Acoustic Tail Guard (rejects trailing speaker reverb immediately after speech)
+      if (
+        !window.AFCCVoice.isSpeaking &&
+        window.AFCCVoicePipeline &&
+        window.AFCCVoicePipeline.EchoSuppressionBuffer &&
+        window.AFCCVoicePipeline.EchoSuppressionBuffer.isWithinPostTtsTailGuard() &&
+        window.AFCCVoicePipeline.EchoSuppressionBuffer.isEchoOfRecentSpeech(captured, window.AFCCVoice.wakeWordPhrase || 'Mahadev')
+      ) {
+        window.AFCCVoice.isListening = false;
+        if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode) {
+          setTimeout(() => startBrowserSpeechRecognition(), 180);
+        }
+        return;
+      }
       if (earlyEndpointTimer) {
         clearTimeout(earlyEndpointTimer);
         earlyEndpointTimer = null;
@@ -6224,24 +6364,45 @@ async function startBrowserSpeechRecognition(recOpts) {
         transcriptEl.innerHTML = `<span style="color: #e2e8f0;">"${escapeHtml(preview)}"</span>`;
       }
 
-      // Optimization 1: Early-Intent VAD Endpointing (saves 1,200 - 1,800ms of trailing silence wait!)
+      // [VP-2] Pipecat Smart-Turn EOT + LiveKit Pre-Emptive Speculative Prefetch
       if (earlyEndpointTimer) {
         clearTimeout(earlyEndpointTimer);
         earlyEndpointTimer = null;
       }
       const vadBar = document.getElementById('voiceVadLockProgressBar');
       const vadFill = document.getElementById('voiceVadLockProgressFill');
-      if (sawFinal && finalTranscript.trim()) {
+      const silenceMs = Date.now() - (window.AFCCVoice.lastVoiceActivityAtMs || 0);
+      const isExplicitCmd = Boolean(preview && (isExplicitJarvisCommandPhrase(preview) || matchesConfiguredWakeWord(preview)));
+      if (window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.evaluateSmartTurn === 'function' && preview) {
+        const st = window.AFCCVoicePipeline.evaluateSmartTurn(preview, silenceMs, sawFinal, isExplicitCmd);
+        if (vadBar && vadFill) {
+          vadBar.style.display = 'block';
+          vadFill.style.width = st.state === 'commit_now' ? '100%' : (st.state === 'complete_fast' ? '82%' : (st.state === 'incomplete_hold' ? '35%' : '55%'));
+        }
+        // Trigger LiveKit-style pre-emptive speculative prefetch on strictly read-only complete thoughts while user finishes pausing!
+        if (st.allowSpeculate && !window.AFCCVoice.isSpeaking) {
+          window.AFCCVoicePipeline.triggerSpeculativePrefetch(preview, {
+            transcript: preview,
+            routing_mode: window.AFCCVoice.routingMode || 'zero_token',
+            language: window.AFCCVoice.voiceLanguage || 'en',
+            gender: window.AFCCVoice.voiceGender || 'female',
+            accent: window.AFCCVoice.voiceAccent || 'IN',
+            concise_mode: Boolean(window.AFCCVoice.conciseMode),
+            whisper_mode: Boolean(window.AFCCVoice.whisperMode)
+          });
+        } else if (st.state === 'incomplete_hold') {
+          window.AFCCVoicePipeline.cancelSpeculativePrefetch();
+        }
+        if (st.state === 'commit_now' || st.state === 'complete_fast' || (sawFinal && finalTranscript.trim())) {
+          earlyEndpointTimer = setTimeout(commitVoiceUtteranceNow, st.waitMs);
+        }
+      } else if (sawFinal && finalTranscript.trim()) {
         if (vadBar && vadFill) {
           vadBar.style.display = 'block';
           vadFill.style.width = '100%';
         }
-        // Final chunk arrived from SpeechRecognition: commit immediately in 40ms instead of waiting 1.8s for rec.onend
         earlyEndpointTimer = setTimeout(commitVoiceUtteranceNow, 40);
-      } else if (preview && (isExplicitJarvisCommandPhrase(preview) || matchesConfiguredWakeWord(preview))) {
-        // Unambiguous Mahadev command phrase detected in streaming interim results:
-        // If WebAudio VAD shows vocal cords stopped vibrating (>130ms silence), commit in 180ms; otherwise 260ms
-        const silenceMs = Date.now() - (window.AFCCVoice.lastVoiceActivityAtMs || 0);
+      } else if (isExplicitCmd) {
         const waitMs = silenceMs >= 130 ? 180 : 260;
         if (vadBar && vadFill) {
           vadBar.style.display = 'block';

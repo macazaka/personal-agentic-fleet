@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 # Fleet Version & Minimum Runtime Requirement
-VERSION = "2.24.0"
+VERSION = "2.25.0"
 MIN_PYTHON_VERSION = (3, 10)
 SUPPORTED_PYTHON_VERSIONS = ("3.10", "3.11", "3.12", "3.13", "3.14")
 PORT = 7890
