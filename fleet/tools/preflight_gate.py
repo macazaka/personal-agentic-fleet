@@ -194,6 +194,21 @@ def verify_documentation_integrity(repo_root: Path = _ROOT) -> Dict[str, Any]:
     """
     findings: List[str] = []
     verified_files = 0
+    tracked_rel_paths: set[str] = set()
+    if repo_root.resolve() == _ROOT.resolve() and (repo_root / ".git").exists():
+        try:
+            ls_res = subprocess.run(
+                ["git", "ls-files"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if ls_res.returncode == 0 and ls_res.stdout.strip():
+                tracked_rel_paths = set(ls_res.stdout.splitlines())
+        except Exception:
+            tracked_rel_paths = set()
 
     for rel_doc in REQUIRED_DOCUMENTS:
         doc_path = repo_root / rel_doc
@@ -222,6 +237,15 @@ def verify_documentation_integrity(repo_root: Path = _ROOT) -> Dict[str, Any]:
             target_path = (doc_path.parent / target).resolve()
             if not target_path.exists():
                 findings.append(f"{rel_doc}: Broken relative link target -> {link}")
+            elif tracked_rel_paths and target_path.is_file():
+                try:
+                    rel_t = target_path.relative_to(repo_root.resolve()).as_posix()
+                    if rel_t not in tracked_rel_paths:
+                        findings.append(
+                            f"{rel_doc}: Linked file '{link}' ('{rel_t}') is untracked or case-mismatched in Git"
+                        )
+                except ValueError:
+                    pass
 
         verified_files += 1
 

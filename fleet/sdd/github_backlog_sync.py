@@ -114,7 +114,15 @@ class GitHubBacklogSyncEngine:
         self.db = db or FleetDatabase()
         self.spec_engine = spec_engine or SpecEngine(db=self.db)
         self.github_repo = github_repo
-        self.manifest_path = manifest_path or MASTER_BACKLOG_MANIFEST_PATH
+        from fleet.core.database import is_test_environment
+        from fleet.config import DATA_DIR
+
+        if manifest_path is not None:
+            self.manifest_path = manifest_path
+        elif is_test_environment():
+            self.manifest_path = DATA_DIR / "test_user" / "paf-master-backlog.json"
+        else:
+            self.manifest_path = MASTER_BACKLOG_MANIFEST_PATH
 
     @req("REQ-GHB-003")
     def promote_backlog_item_to_sdd_spec(

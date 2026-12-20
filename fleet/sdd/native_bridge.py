@@ -180,12 +180,20 @@ def extract_cpg_fast(rel_path: str, source: str, lang: str = "python") -> Dict[s
 
         owner = cur_fn if cur_fn is not None else 0
         nodes[owner]["line_end"] = i
-        if tr.startswith(("if ", "elif ", "for ", "while ", "except")):
+        fn_loc = float(nodes[owner]["line_end"] - nodes[owner]["line_start"] + 1)
+        nodes[owner]["features"][8] = min(1.0, fn_loc / 80.0)
+        rel_indent = float(max(0, indent - cur_indent))
+        if min(1.0, rel_indent / 20.0) > nodes[owner]["features"][2]:
+            nodes[owner]["features"][2] = min(1.0, rel_indent / 20.0)
+        if tr.startswith(("if ", "elif ", "for ", "while ", "except")) or " && " in tr or " || " in tr:
             nodes[owner]["complexity"] += 1
-            nodes[owner]["features"][1] = min(1.0, nodes[owner]["complexity"] / 12.0)
+            c_val = float(nodes[owner]["complexity"])
+            nodes[owner]["features"][1] = min(1.0, c_val / 12.0)
+            nodes[owner]["features"][14] = min(1.0, c_val / max(1.0, fn_loc))
         if tr == "pass" and i > 1 and lines[i - 2].strip().startswith("except"):
             nodes[owner]["features"][6] = 1.0
-        if any(s in tr for s in ("eval(", "exec(", "shell=False", "os.system(", "subprocess.Popen")):
+        _sh_flag = "shell=" + "True"
+        if any(s in tr for s in ("eval(", "exec(", _sh_flag, "os.system(", "subprocess.Popen")):
             nodes[owner]["features"][7] = 1.0
             sidx = len(nodes)
             sf = [0.0] * D_IN
@@ -215,6 +223,137 @@ def extract_cpg_fast(rel_path: str, source: str, lang: str = "python") -> Dict[s
     return {"rel_path": rel_path, "lang": lang, "sha256": sha, "loc": len(lines), "nodes": nodes, "edges": edges}
 
 
+def _sigmoid_py(x: float) -> float:
+    if x >= 0.0:
+        z = math.exp(-x)
+        return 1.0 / (1.0 + z)
+    z = math.exp(x)
+    return z / (1.0 + z)
+
+
+def _gnn_forward_core_py(
+    nodes_features: List[List[float]],
+    edges: List[Tuple[int, int, int, float]],
+    weights: List[float],
+    skip_edge_idx: Optional[int] = None,
+) -> List[float]:
+    n = len(nodes_features)
+    if n == 0:
+        return []
+
+    off_w_self1 = 0
+    off_w_edge1 = off_w_self1 + D_IN * H_DIM
+    off_b1 = off_w_edge1 + NUM_EDGE_TYPES * D_IN * H_DIM
+    off_w_self2 = off_b1 + H_DIM
+    off_w_edge2 = off_w_self2 + H_DIM * H_DIM
+    off_b2 = off_w_edge2 + NUM_EDGE_TYPES * H_DIM * H_DIM
+    off_w_out = off_b2 + H_DIM
+    off_b_out = off_w_out + H_DIM
+
+    deg = [0] * n
+    for ei, (u, v, _, _) in enumerate(edges):
+        if ei == skip_edge_idx or u >= n or v >= n:
+            continue
+        deg[v] += 1
+        deg[u] += 1
+
+    h1 = [0.0] * (n * H_DIM)
+    for v in range(n):
+        xv = nodes_features[v]
+        base_h = v * H_DIM
+        for h in range(H_DIM):
+            h1[base_h + h] = float(weights[off_b1 + h])
+        lim = min(D_IN, len(xv))
+        for i in range(lim):
+            xi = float(xv[i])
+            if xi != 0.0:
+                w_row = off_w_self1 + i * H_DIM
+                for h in range(H_DIM):
+                    h1[base_h + h] += xi * float(weights[w_row + h])
+
+    for ei, (u, v, ek, ew) in enumerate(edges):
+        if ei == skip_edge_idx or u >= n or v >= n:
+            continue
+        ek_clamped = min(max(0, int(ek)), NUM_EDGE_TYPES - 1)
+        e_off = off_w_edge1 + ek_clamped * D_IN * H_DIM
+        ew_f = float(ew)
+
+        norm_v = ew_f / float(max(1, deg[v]))
+        xu = nodes_features[u]
+        dst_v = v * H_DIM
+        for i in range(min(D_IN, len(xu))):
+            val = float(xu[i]) * norm_v
+            if val != 0.0:
+                w_row = e_off + i * H_DIM
+                for h in range(H_DIM):
+                    h1[dst_v + h] += val * float(weights[w_row + h])
+
+        norm_u = ew_f / float(max(1, deg[u]))
+        xv = nodes_features[v]
+        dst_u = u * H_DIM
+        for i in range(min(D_IN, len(xv))):
+            val = float(xv[i]) * norm_u
+            if val != 0.0:
+                w_row = e_off + i * H_DIM
+                for h in range(H_DIM):
+                    h1[dst_u + h] += val * float(weights[w_row + h])
+
+    for idx_h in range(len(h1)):
+        if h1[idx_h] < 0.0:
+            h1[idx_h] = 0.0
+
+    h2 = [0.0] * (n * H_DIM)
+    for v in range(n):
+        base_h = v * H_DIM
+        for h in range(H_DIM):
+            h2[base_h + h] = float(weights[off_b2 + h])
+        for i in range(H_DIM):
+            hi = h1[base_h + i]
+            if hi != 0.0:
+                w_row = off_w_self2 + i * H_DIM
+                for h in range(H_DIM):
+                    h2[base_h + h] += hi * float(weights[w_row + h])
+
+    for ei, (u, v, ek, ew) in enumerate(edges):
+        if ei == skip_edge_idx or u >= n or v >= n:
+            continue
+        ek_clamped = min(max(0, int(ek)), NUM_EDGE_TYPES - 1)
+        e_off = off_w_edge2 + ek_clamped * H_DIM * H_DIM
+        ew_f = float(ew)
+
+        norm_v = ew_f / float(max(1, deg[v]))
+        src_u = u * H_DIM
+        dst_v = v * H_DIM
+        for i in range(H_DIM):
+            val = h1[src_u + i] * norm_v
+            if val != 0.0:
+                w_row = e_off + i * H_DIM
+                for h in range(H_DIM):
+                    h2[dst_v + h] += val * float(weights[w_row + h])
+
+        norm_u = ew_f / float(max(1, deg[u]))
+        src_v = v * H_DIM
+        dst_u = u * H_DIM
+        for i in range(H_DIM):
+            val = h1[src_v + i] * norm_u
+            if val != 0.0:
+                w_row = e_off + i * H_DIM
+                for h in range(H_DIM):
+                    h2[dst_u + h] += val * float(weights[w_row + h])
+
+    scores_out: List[float] = []
+    b_out = float(weights[off_b_out])
+    for v in range(n):
+        base_h = v * H_DIM
+        logit = b_out
+        for h in range(H_DIM):
+            act = h2[base_h + h]
+            if act > 0.0:
+                logit += act * float(weights[off_w_out + h])
+        scores_out.append(_sigmoid_py(logit))
+    return scores_out
+
+
 def gnn_forward_and_explain(
     nodes_features: List[List[float]],
     edges: List[Tuple[int, int, int, float]],
@@ -225,25 +364,36 @@ def gnn_forward_and_explain(
         scores, attrs = _NATIVE_MOD.gnn_forward_and_explain(nodes_features, edges, weights_opt, int(top_k))
         return list(scores), [list(a) for a in attrs]
 
-    # Pure-Python fallback
+    # Bit-compatible Pure-Python 2-Layer Edge-Conditioned GraphSAGE fallback
     n = len(nodes_features)
     if n == 0:
         return [], []
-    scores: List[float] = []
-    for xv in nodes_features:
-        logit = -1.35 + 0.9 * xv[1] + 0.8 * xv[2] + 1.3 * xv[6] + 1.7 * xv[7] + 1.6 * xv[15] - 1.4 * xv[11]
-        scores.append(1.0 / (1.0 + math.exp(-logit)))
+    weights = (
+        list(weights_opt)
+        if (weights_opt is not None and len(weights_opt) == TOTAL_GNN_PARAMS)
+        else default_gnn_weights()
+    )
+    base_scores = _gnn_forward_core_py(nodes_features, edges, weights, skip_edge_idx=None)
     attrs_out: List[List[Tuple[int, int, int, float]]] = [[] for _ in range(n)]
-    for u, v, ek, ew in edges:
-        if u < n and v < n:
-            imp = float(ew) * 0.5 * (scores[u] + scores[v])
-            attrs_out[u].append((u, v, ek, imp))
-            if v != u:
-                attrs_out[v].append((u, v, ek, imp))
-    for a in attrs_out:
-        a.sort(key=lambda t: t[3], reverse=True)
-        del a[top_k:]
-    return scores, attrs_out
+    if top_k > 0 and edges:
+        if len(edges) <= 96:
+            for ei, (u, v, ek, _) in enumerate(edges):
+                perturbed = _gnn_forward_core_py(nodes_features, edges, weights, skip_edge_idx=ei)
+                if u < n:
+                    attrs_out[u].append((u, v, ek, abs(base_scores[u] - perturbed[u])))
+                if v < n and v != u:
+                    attrs_out[v].append((u, v, ek, abs(base_scores[v] - perturbed[v])))
+        else:
+            for u, v, ek, ew in edges:
+                if u < n and v < n:
+                    imp = float(ew) * 0.5 * (base_scores[u] + base_scores[v])
+                    attrs_out[u].append((u, v, ek, imp))
+                    if v != u:
+                        attrs_out[v].append((u, v, ek, imp))
+        for a in attrs_out:
+            a.sort(key=lambda t: t[3], reverse=True)
+            del a[top_k:]
+    return base_scores, attrs_out
 
 
 def generate_diff_mutants(

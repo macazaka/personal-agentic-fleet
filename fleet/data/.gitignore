@@ -1,0 +1,4 @@
+# Defense-in-depth Zero-Cloud Guard: Ignore ALL files in fleet/data/ (encrypted or plaintext)
+*
+!.gitignore
+!*.example

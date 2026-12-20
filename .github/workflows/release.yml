@@ -7,6 +7,7 @@ on:
     paths:
       - 'fleet/__init__.py'
       - 'pyproject.toml'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:

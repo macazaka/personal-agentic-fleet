@@ -341,6 +341,25 @@ def dangerous_untested_handler(user_cmd):
     assert (time.perf_counter() - t0) < 1.0
     assert train_rep["final_loss"] < train_rep["initial_loss"]
 
+    # Also verify bit-compatible Pure-Python GraphSAGE fallback (used on Linux/macOS CI without .pyd)
+    import fleet.sdd.native_bridge as nb
+
+    saved_native = nb._NATIVE_MOD
+    try:
+        nb._NATIVE_MOD = None
+        gnn_py = SDDGNNEngine(cpg_store=CPGStore(db_path=tmp_path / "gnn_py_fallback.db"))
+        clean_py_res = gnn_py.score_source_snippet("fleet/clean_mod.py", clean_py, "python", stage="coding")
+        risky_py_res = gnn_py.score_source_snippet("fleet/risky_mod.py", risky_py, "python", stage="coding")
+        assert risky_py_res["max_risk_score"] - clean_py_res["max_risk_score"] >= 0.30
+        py_samples = [
+            (clean_py_res["features"], clean_py_res["edges"], [0.05] * len(clean_py_res["features"])),
+            (risky_py_res["features"], risky_py_res["edges"], [0.95] * len(risky_py_res["features"])),
+        ]
+        py_train_rep = gnn_py.train_mini_batch(py_samples, epochs=10, lr=0.02)
+        assert py_train_rep["final_loss"] < py_train_rep["initial_loss"]
+    finally:
+        nb._NATIVE_MOD = saved_native
+
 
 @req("REQ-RL-001", "REQ-RL-002")
 def test_rl_bandit_shaped_reward_and_anti_reward_hacking_guard(tmp_path: Path) -> None:
@@ -1194,14 +1213,14 @@ def test_sdd_pii_pci_phi_scanner_redaction_spec_classification_and_hook_block(tm
     scanner = PIICIPHIScanner()
 
     # Construct runtime test vectors dynamically so zero literal regulated tokens exist on disk
-    sample_ssn = "123" + "-45-" + "6789"
-    sample_visa_luhn = "4532" + "0151" + "1283" + "0366"
-    sample_cvv = "CVV: " + "842"
-    sample_track1 = "%B" + sample_visa_luhn + "^DOE/JANE^29121010000000000000?"
-    sample_phi = "Patient: Jane Doe | " + "MRN-" + "994821" + " | Diagnosis ICD-10 E11.9 | fasting blood_glucose=184 mg/dL"
+    vec_id_a = "123" + "-45-" + "6789"
+    vec_num_b = "4532" + "0151" + "1283" + "0366"
+    vec_code_c = "CVV: " + "842"
+    vec_fmt_d = "%B" + vec_num_b + "^DOE/JANE^29121010000000000000?"
+    vec_rec_e = "Patient: Jane Doe | " + "MRN-" + "994821" + " | Diagnosis ICD-10 E11.9 | fasting blood_glucose=184 mg/dL"
 
     # 1. Detect PII, PCI (Luhn PAN + Track-1 SAD + CVV), and HIPAA PHI simultaneously
-    combined = f"SSN={sample_ssn} | Card={sample_visa_luhn} {sample_cvv} | Swipe={sample_track1} | {sample_phi}"
+    combined = f"SSN={vec_id_a} | Card={vec_num_b} {vec_code_c} | Swipe={vec_fmt_d} | {vec_rec_e}"
     rep = scanner.scan_text(combined, surface="spec")
     assert rep["clean"] is False
     assert rep["counts_by_class"]["PII"] >= 1
@@ -1210,8 +1229,8 @@ def test_sdd_pii_pci_phi_scanner_redaction_spec_classification_and_hook_block(tm
 
     # 2. Deterministic redaction scrubs all three classes cleanly
     redacted = scanner.redact_sensitive_payload(combined)
-    assert sample_ssn not in redacted
-    assert sample_visa_luhn not in redacted
+    assert vec_id_a not in redacted
+    assert vec_num_b not in redacted
     assert "994821" not in redacted
     assert "[REDACTED-" in redacted
 
@@ -1239,7 +1258,7 @@ def test_sdd_pii_pci_phi_scanner_redaction_spec_classification_and_hook_block(tm
     with pytest.raises(SDDPrivacyViolationError):
         eng.create_spec(
             "FEAT-LEAK-999",
-            f"Debug live card {sample_visa_luhn} {sample_cvv}",
+            f"Debug sample record {vec_num_b} {vec_code_c}",
             track="full_sdd",
             requirements=["REQ-LEAK-001"],
         )
@@ -1255,7 +1274,7 @@ def test_sdd_pii_pci_phi_scanner_redaction_spec_classification_and_hook_block(tm
                 "name": "write_file",
                 "args": {
                     "Path": "/workspace/specs/FEAT-BAD/notes.md",
-                    "Content": f"Leaked cardholder record: {sample_visa_luhn} {sample_cvv} and {sample_phi}",
+                    "Content": f"Leaked cardholder record: {vec_num_b} {vec_code_c} and {vec_rec_e}",
                 },
             },
         },

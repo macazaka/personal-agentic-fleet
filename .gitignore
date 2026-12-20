@@ -10,9 +10,12 @@ fleet.json
 !.env.example
 
 # 2. Sensitive Authentication, API Credentials & Entire Local Data Vault (100% Local-Only)
-fleet/data/
 fleet/data/*
-fleet/data/**
+!fleet/data/.gitignore
+!fleet/data/credentials.json.example
+!fleet/data/user/
+!fleet/data/uploads/
+!fleet/data/notes/
 fleet/data/credentials.json
 fleet/data/client_secret*.json
 fleet/data/gmail_token.json

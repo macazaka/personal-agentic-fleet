@@ -199,11 +199,12 @@ def test_reactive_self_healing_retries_rejected_model_automatically(tmp_path):
     with patch.object(agm, "_get_agy_binary_stat", return_value=(fake_agy, 1797500000.0, 12345)), \
          patch.object(agm.subprocess, "run", return_value=models_proc), \
          patch.object(agm, "_run_agy_subprocess_managed", side_effect=_fake_managed), \
-         patch.dict("os.environ", {"USERPROFILE": str(tmp_path), "FLEET_TEST_MODE": "0"}):
-        # Ensure ~/.gemini/bin/agy.exe resolves to fake_agy inside _execute_agy_or_fallback
+         patch.dict("os.environ", {"USERPROFILE": str(tmp_path), "HOME": str(tmp_path), "FLEET_TEST_MODE": "0"}):
+        # Ensure ~/.gemini/bin/agy(.exe) resolves to fake binary on both Windows and Linux POSIX CI
         gemini_bin = tmp_path / ".gemini" / "bin"
         gemini_bin.mkdir(parents=True, exist_ok=True)
         (gemini_bin / "agy.exe").write_bytes(b"agy")
+        (gemini_bin / "agy").write_bytes(b"agy")
 
         res = agm._execute_agy_or_fallback(
             prompt_text="Check status",
