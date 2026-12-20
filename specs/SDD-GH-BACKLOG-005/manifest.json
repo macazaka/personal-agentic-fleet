@@ -1,0 +1,46 @@
+{
+  "spec_id": "SDD-GH-BACKLOG-005",
+  "title": "Multi-Developer GitHub-Attributed Backlog Sync & Full-Spectrum 10-Surface GitHub SDD Integration",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "backlog_code": "BKL-MZ-macazaka-0005",
+  "github_user": "macazaka",
+  "developer_initials": "MZ",
+  "requirements": [
+    "REQ-GHB-001",
+    "REQ-GHB-002",
+    "REQ-GHB-003",
+    "REQ-GHB-004",
+    "REQ-GHB-005",
+    "REQ-GHB-006"
+  ],
+  "planned_files": [
+    "fleet/core/db/base.py",
+    "fleet/core/db/backlog.py",
+    "fleet/sdd/github_backlog_sync.py",
+    "fleet/sdd/github_capabilities.py",
+    "fleet/sdd/github_devops_gate.py",
+    "fleet/api/backlog_api.py",
+    "fleet/api/sdd_api.py",
+    "fleet/core/omnibar_dispatcher.py",
+    "fleet/web/templates/dashboard.html",
+    "fleet/web/static/js/backlog.js",
+    "fleet/web/static/js/sdd.js",
+    ".github/ISSUE_TEMPLATE/sdd_spec_feature.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/DISCUSSION_TEMPLATE/sdd_architecture_rfc.yml",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/CODEOWNERS",
+    ".github/copilot-instructions.md",
+    ".github/release-drafter.yml",
+    ".github/workflows/backlog_sdd_sync.yml",
+    ".github/workflows/ci.yml",
+    ".github/projects/paf-master-backlog.json"
+  ],
+  "registered_red_tests": [
+    "tests/test_sdd_engine_tdd.py::test_multi_developer_github_backlog_id_attribution_filtering_and_reassignment",
+    "tests/test_sdd_engine_tdd.py::test_entire_backlog_bidirectional_github_sync_and_sdd_spec_promotion",
+    "tests/test_sdd_engine_tdd.py::test_sdd_integrated_across_all_10_github_capabilities_sarif_ui_and_voice"
+  ]
+}

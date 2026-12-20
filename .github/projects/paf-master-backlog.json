@@ -1,0 +1,118 @@
+{
+  "schema_version": "2.0.0",
+  "project_id": "paf-master-backlog",
+  "title": "Personal Agentic Fleet \u2014 Master Multi-Developer SDD Backlog",
+  "repository": "macazaka/personal-agentic-fleet",
+  "backlog_id_convention": "BKL-<INITIALS>-<GITHUB_USER>-<NNNN>",
+  "total_public_items": 5,
+  "developers": [
+    {
+      "github_user": "macazaka",
+      "developer_initials": "MZ",
+      "total": 5,
+      "in_progress": 1,
+      "planned": 4,
+      "completed": 0
+    }
+  ],
+  "milestones": [
+    {
+      "milestone": "v1.4.0",
+      "total": 2,
+      "completed": 0,
+      "in_progress": 1,
+      "planned": 1
+    },
+    {
+      "milestone": "v1.5.0",
+      "total": 2,
+      "completed": 0,
+      "in_progress": 0,
+      "planned": 2
+    },
+    {
+      "milestone": "v2.0.0",
+      "total": 1,
+      "completed": 0,
+      "in_progress": 0,
+      "planned": 1
+    }
+  ],
+  "items": [
+    {
+      "backlog_code": "BKL-MZ-macazaka-0002",
+      "local_id": 2,
+      "title": "Telegram & WhatsApp Remote Bot Interface",
+      "description": "Control Personal Fleet securely from mobile via bidirectional chat bot.",
+      "category": "Integration",
+      "priority": "P1",
+      "status": "Planned",
+      "target_version": "v1.4.0",
+      "github_user": "macazaka",
+      "developer_initials": "MZ",
+      "github_issue_number": 0,
+      "github_issue_url": "",
+      "sdd_spec_id": ""
+    },
+    {
+      "backlog_code": "BKL-MZ-macazaka-0003",
+      "local_id": 3,
+      "title": "Calendar & Google Meet Auto-Agenda Prep",
+      "description": "Analyze incoming calendar invites and automatically generate brief context notes.",
+      "category": "Automation",
+      "priority": "P2",
+      "status": "In Progress",
+      "target_version": "v1.4.0",
+      "github_user": "macazaka",
+      "developer_initials": "MZ",
+      "github_issue_number": 0,
+      "github_issue_url": "",
+      "sdd_spec_id": ""
+    },
+    {
+      "backlog_code": "BKL-MZ-macazaka-0004",
+      "local_id": 4,
+      "title": "Custom MCP Tool Creator UI",
+      "description": "Visual interface to define and test new MCP tool servers directly in dashboard.",
+      "category": "Core",
+      "priority": "P2",
+      "status": "Idea",
+      "target_version": "v1.5.0",
+      "github_user": "macazaka",
+      "developer_initials": "MZ",
+      "github_issue_number": 0,
+      "github_issue_url": "",
+      "sdd_spec_id": ""
+    },
+    {
+      "backlog_code": "BKL-MZ-macazaka-0005",
+      "local_id": 5,
+      "title": "Local Ollama Offline LLM Fine-Tuning",
+      "description": "Offline private local model fallback with LoRA fine-tuning on personal habits.",
+      "category": "AI/LLM",
+      "priority": "P3",
+      "status": "Idea",
+      "target_version": "v2.0.0",
+      "github_user": "macazaka",
+      "developer_initials": "MZ",
+      "github_issue_number": 0,
+      "github_issue_url": "",
+      "sdd_spec_id": ""
+    },
+    {
+      "backlog_code": "BKL-MZ-macazaka-0007",
+      "local_id": 7,
+      "title": "Discord Integration Bot",
+      "description": "Control fleet via Discord server.",
+      "category": "Integration",
+      "priority": "P2",
+      "status": "Idea",
+      "target_version": "v1.5.0",
+      "github_user": "macazaka",
+      "developer_initials": "MZ",
+      "github_issue_number": 0,
+      "github_issue_url": "",
+      "sdd_spec_id": ""
+    }
+  ]
+}

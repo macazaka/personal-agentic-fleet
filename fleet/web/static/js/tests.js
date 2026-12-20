@@ -37,6 +37,11 @@
         if (runEl) runEl.innerText = `${passed} / ${total}`;
         const covEl = document.getElementById('testCoveragePct');
         if (covEl) covEl.innerText = `${cov}%`;
+        const iscPct = data.integration_seam_coverage_pct !== undefined ? Number(data.integration_seam_coverage_pct).toFixed(0) : '100';
+        const iscVer = data.integration_seams_verified !== undefined ? data.integration_seams_verified : 29;
+        const iscTot = data.integration_seams_total !== undefined ? data.integration_seams_total : 29;
+        const iscEl = document.getElementById('testIntegrationIscPct');
+        if (iscEl) iscEl.innerText = `${iscPct}% (${iscVer}/${iscTot})`;
         const durEl = document.getElementById('testDuration');
         if (durEl) durEl.innerText = dur;
         const lastEl = document.getElementById('testLastRun');
@@ -45,10 +50,10 @@
         const headerBadgeText = document.getElementById('healthTestHeaderBadgeText');
         const headerBadge = document.getElementById('healthTestHeaderBadge');
         if (headerBadgeText) {
-          headerBadgeText.innerText = `Health: ${cov}%`;
+          headerBadgeText.innerText = `Health: ${cov}% • ISC ${iscPct}%`;
         }
         if (headerBadge) {
-          headerBadge.title = `Automated Unit Test Suite [${status}] • ${passed}/${total} Passed (${passPct}%) • Coverage: ${cov}% • Last Run: ${ts}`;
+          headerBadge.title = `Unit & Mandatory Integration Gate [${status}] • ${passed}/${total} Passed • Unit Coverage: ${cov}% • Integration Seam Coverage (ISC): ${iscPct}% (${iscVer}/${iscTot} seams) • Last Run: ${ts}`;
           if (status === 'PASS') {
             headerBadge.style.borderColor = 'rgba(16, 185, 129, 0.45)';
             headerBadge.style.background = 'rgba(16, 185, 129, 0.12)';

@@ -10,8 +10,13 @@ let _agQueueLength = 0;
 let _agIdleTicks = 0;
 const MAX_TRANSCRIPT_DOM_MESSAGES = 80;
 let attachedImages = [];
-let activeModelId = 'gemini-3.8-flash-high';
+let activeModelId = 'gemini-4-carbon-medium';
+let activeThinkingEffort = 'Medium';
+let latestIdeSyncState = null;
 let availableModels = [];
+let activeThreadId = 'main';
+let parallelThreadsList = [];
+let agFanoutMode = 'arena'; // 'arena' | 'swarm'
 
     function scheduleAgPoll(immediateWake = false) {
       if (typeof agInterval !== 'undefined' && agInterval) {
@@ -88,9 +93,15 @@ let availableModels = [];
           `).join('') + '</div>';
         }
 
+        const turnModelLabel = m.model_name || m.model || '';
+        const turnEffortLabel = m.effort || '';
+        const turnBadgeHtml = turnModelLabel
+          ? `<span style="margin-left:8px; font-size:10px; font-weight:600; padding:1px 7px; border-radius:999px; background:rgba(34,211,238,0.12); color:#67e8f9; border:1px solid rgba(34,211,238,0.28);" title="Exact Antigravity LLM &amp; Thinking Effort recorded in session transcript">${escapeHtml(turnModelLabel)}${turnEffortLabel && !turnModelLabel.toLowerCase().includes(turnEffortLabel.toLowerCase()) ? ' • 🧠 ' + escapeHtml(turnEffortLabel) : ''}</span>`
+          : '';
+
         return `
           <div class="ag-message ag-msg-assistant">
-            <div class="ag-msg-role">🤖 Antigravity 2.0</div>
+            <div class="ag-msg-role" style="display:flex; align-items:center; flex-wrap:wrap;">🤖 Antigravity 2.0${turnBadgeHtml}</div>
             ${thinkingHtml}
             ${toolsHtml}
             <div>${formatMarkdown(m.text)}</div>
@@ -109,6 +120,18 @@ let availableModels = [];
         const res = await fetch(url);
         const data = await res.json();
         if (data.status !== 'success') return;
+
+        // Real-time two-way sync: whenever the Antigravity IDE session updates its model or thinking effort,
+        // immediately reconcile AFCC's active selector and broadcast across all dashboard pages!
+        if (data.ide_sync) {
+          latestIdeSyncState = data.ide_sync;
+          _renderIdeSyncBanner(latestIdeSyncState);
+        }
+        if (data.active_model && (data.active_model !== activeModelId || (data.active_effort && data.active_effort !== activeThinkingEffort))) {
+          activeModelId = data.active_model;
+          if (data.active_effort) activeThinkingEffort = data.active_effort;
+          fetchModels();
+        }
 
         // If session rolled over, force a clean full load once
         if (isDelta && data.session_id && data.session_id !== lastTranscriptSessionId) {
@@ -319,15 +342,256 @@ let availableModels = [];
       }
     }, 500);
 
-    // --- Model Selector & Usage Details ---
+    // --- Model Selector, Thinking Effort Bar & Cross-Page Sync Store ---
     function formatActiveModelButtonLabel(modelObj) {
-      if (!modelObj) return 'Gemini 3.8 Flash (High)';
-      const baseName = (modelObj.name || '').trim();
-      const effort = (modelObj.effort || '').trim();
-      if (!effort || baseName.toLowerCase().includes(effort.toLowerCase())) {
-        return baseName;
+      if (!modelObj) return 'Syncing Live Model...';
+      const fam = (modelObj.family_name || modelObj.name || '').trim();
+      if (fam) return fam;
+      return (modelObj.name || '').trim();
+    }
+
+    function _effortPillColorStyle(effort) {
+      const e = String(effort || 'Medium').toLowerCase();
+      if (e === 'xhigh' || e === 'max') return 'background:rgba(236,72,153,0.2);color:#f472b6;border:1px solid rgba(236,72,153,0.45);';
+      if (e === 'high') return 'background:rgba(0,242,254,0.16);color:#67e8f9;border:1px solid rgba(0,242,254,0.4);';
+      if (e === 'medium') return 'background:rgba(168,85,247,0.2);color:#d8b4fe;border:1px solid rgba(168,85,247,0.4);';
+      if (e === 'low' || e === 'none') return 'background:rgba(16,185,129,0.18);color:#6ee7b7;border:1px solid rgba(16,185,129,0.4);';
+      return 'background:rgba(148,163,184,0.18);color:#cbd5e1;border:1px solid rgba(148,163,184,0.35);';
+    }
+
+    function _broadcastAntigravityModelSync() {
+      if (typeof window === 'undefined') return;
+      const activeObj = availableModels.find(m => m.id === activeModelId) || availableModels[0] || null;
+      const detail = {
+        activeModelId,
+        activeThinkingEffort,
+        activeModel: activeObj,
+        availableModels: availableModels.filter(m => m.available && !m.hidden_in_menu),
+        ideSync: latestIdeSyncState,
+      };
+      // Auto-hydrate empty or retired defaults on Settings & Agent Studio inputs so pages never drift
+      const liveIds = new Set(detail.availableModels.map(m => m.id));
+      const aiSetEl = document.getElementById('aiSettingModel');
+      if (aiSetEl && (!aiSetEl.value || (!liveIds.has(aiSetEl.value) && aiSetEl.value.startsWith('gemini-3.8')))) {
+        aiSetEl.value = activeModelId;
       }
-      return `${baseName} (${effort})`;
+      const aiHintEl = document.getElementById('aiSettingModelSyncHint');
+      if (aiHintEl && activeObj) {
+        aiHintEl.textContent = `Active in Antigravity Live: ${activeObj.name} • Thinking Effort: ${activeThinkingEffort} (${(activeObj.supported_efforts || [activeThinkingEffort]).join(', ')})`;
+      }
+      const newAgEl = document.getElementById('newAgentModel');
+      if (newAgEl && (!newAgEl.value || (!liveIds.has(newAgEl.value) && newAgEl.value.startsWith('gemini-3.8')))) {
+        newAgEl.value = window.AntigravityModelStore.getCanonicalDefaultModel('Low');
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('afcc:antigravity-model-synced', { detail }));
+      } catch (_e) {}
+    }
+
+    function _renderIdeSyncBanner(ideSync) {
+      const banner = document.getElementById('agIdeSyncBanner');
+      const followBtn = document.getElementById('btnAgFollowIdeToggle');
+      if (!ideSync || typeof ideSync !== 'object') return;
+      const followOn = Boolean(ideSync.follow_ide_model);
+      if (followBtn) {
+        followBtn.textContent = followOn ? '🔗 Follow IDE: ON' : '📌 Manual Pin';
+        followBtn.style.background = followOn ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.18)';
+        followBtn.style.color = followOn ? '#6ee7b7' : '#fbbf24';
+        followBtn.style.borderColor = followOn ? 'rgba(16,185,129,0.38)' : 'rgba(245,158,11,0.42)';
+      }
+      if (banner) {
+        if (ideSync.ide_model_name) {
+          if (ideSync.in_sync_with_ide) {
+            banner.style.color = '#6ee7b7';
+            banner.textContent = `🟢 In sync with Antigravity IDE: ${ideSync.ide_model_name} • Effort: ${ideSync.ide_effort || ideSync.active_effort}`;
+          } else {
+            banner.style.color = '#fbbf24';
+            banner.textContent = `🟡 IDE is on ${ideSync.ide_model_name} (AFCC pinned to ${ideSync.active_model_name}) — click "Follow IDE" to re-sync`;
+          }
+        } else {
+          banner.style.color = 'var(--text-muted)';
+          banner.textContent = `CLI Invocation: ${ideSync.cli_args_preview || ('--model ' + activeModelId)}`;
+        }
+      }
+    }
+
+    function _renderThinkingEffortBar(activeObj) {
+      const bar = document.getElementById('agThinkingEffortBar');
+      const topPill = document.getElementById('agActiveEffortPill');
+      const curEff = activeThinkingEffort || (activeObj && activeObj.effort) || 'Medium';
+      if (topPill) {
+        topPill.textContent = `🧠 ${curEff}`;
+        topPill.style.cssText = `font-size:9.5px; font-weight:700; padding:1px 6px; margin-left:5px; border-radius:999px; ${_effortPillColorStyle(curEff)}`;
+      }
+      if (!bar || !activeObj) return;
+      const supported = Array.isArray(activeObj.supported_efforts) && activeObj.supported_efforts.length
+        ? activeObj.supported_efforts
+        : [curEff];
+      const candidateTiers = activeObj.inline_effort
+        ? ['Low', 'Medium', 'High', 'XHigh']
+        : ['Auto', 'None', 'Low', 'Medium', 'High', 'XHigh', 'Max'];
+      const pills = candidateTiers.map(tier => {
+        const isSupp = supported.includes(tier);
+        const isCur = tier.toLowerCase() === String(curEff).toLowerCase();
+        const tip = isSupp
+          ? `Switch ${activeObj.family_name || activeObj.name} thinking effort to ${tier}`
+          : `${tier} thinking effort is not offered for ${activeObj.family_name || activeObj.name} (supported: ${supported.join(', ')})`;
+        return `<button type="button" title="${escapeHtml(tip)}" ${isSupp ? '' : 'disabled'} onclick="selectThinkingEffort('${tier}', event)" style="font-size:10px; font-weight:${isCur ? '700' : '500'}; padding:2px 7px; border-radius:999px; cursor:${isSupp ? 'pointer' : 'not-allowed'}; opacity:${isSupp ? '1' : '0.35'}; ${isCur ? _effortPillColorStyle(tier) : 'background:rgba(15,23,42,0.75);color:var(--text-muted);border:1px solid rgba(148,163,184,0.22);'}">${escapeHtml(tier)}</button>`;
+      });
+      bar.innerHTML = `<span style="font-size:10px; color:var(--text-muted); font-weight:600; margin-right:2px;">🧠 Effort:</span>` + pills.join('');
+    }
+
+    async function selectThinkingEffort(effortTier, e) {
+      if (e) e.stopPropagation();
+      if (activeThreadId && activeThreadId !== 'main') {
+        try {
+          const resT = await fetch('/api/antigravity/threads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'update', thread_id: activeThreadId, effort: effortTier }),
+          });
+          const dT = await resT.json();
+          if (dT.threads_state) _applyParallelThreadsState(dT.threads_state);
+          await fetchModels();
+        } catch (err) {
+          console.error('Error updating thread effort:', err);
+        }
+        return;
+      }
+      try {
+        const res = await fetch('/api/antigravity/models', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ effort: effortTier }),
+        });
+        const data = await res.json();
+        if (data.status === 'success') {
+          activeModelId = data.model || activeModelId;
+          activeThinkingEffort = data.active_effort || effortTier;
+          if (data.ide_sync) latestIdeSyncState = data.ide_sync;
+          if (data.resolved && data.resolved.clamped_from && typeof showToast === 'function') {
+            showToast(`ℹ️ ${data.resolved.clamped_from} is not offered for ${data.resolved.family_name}; clamped safely to ${data.resolved.effort}.`, 'info');
+          }
+          await fetchModels();
+        }
+      } catch (err) {
+        console.error('Error selecting thinking effort:', err);
+      }
+    }
+
+    async function toggleFollowIdeModel(e) {
+      if (e) e.stopPropagation();
+      const curFollow = latestIdeSyncState ? Boolean(latestIdeSyncState.follow_ide_model) : true;
+      const nextFollow = (latestIdeSyncState && !latestIdeSyncState.in_sync_with_ide) ? true : !curFollow;
+      try {
+        const res = await fetch('/api/antigravity/models', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ follow_ide_model: nextFollow }),
+        });
+        const data = await res.json();
+        if (data.ide_sync) {
+          latestIdeSyncState = data.ide_sync;
+          _renderIdeSyncBanner(latestIdeSyncState);
+        }
+        await fetchModels();
+        if (typeof showToast === 'function') {
+          showToast(nextFollow ? '🔗 AFCC locked in real-time sync with Antigravity IDE LLM & Thinking Effort' : '📌 Manual AFCC model pin enabled', 'info');
+        }
+      } catch (err) {
+        console.error('Error toggling Follow IDE mode:', err);
+      }
+    }
+
+    let _lastAnnouncedModelMigration = '';
+
+    function _renderModelSyncMeta(syncState) {
+      const metaEl = document.getElementById('agModelSyncMeta');
+      const freqSel = document.getElementById('agModelSyncFreq');
+      if (!syncState || typeof syncState !== 'object') return;
+      const hrs = Number(syncState.sync_interval_hours || 4);
+      if (freqSel) {
+        const matchOpt = Array.from(freqSel.options).find(o => Number(o.value) === hrs);
+        if (matchOpt) freqSel.value = matchOpt.value;
+      }
+      if (metaEl) {
+        const count = Number(syncState.live_model_count || 0);
+        let syncedText = 'pending sync';
+        if (syncState.last_synced_ts && Number(syncState.last_synced_ts) > 0) {
+          const minsAgo = Math.max(0, Math.round((Date.now() / 1000 - Number(syncState.last_synced_ts)) / 60));
+          syncedText = minsAgo < 1 ? 'synced just now' : (minsAgo < 60 ? `synced ${minsAgo}m ago` : `synced ${Math.round(minsAgo / 60)}h ago`);
+        }
+        const trig = syncState.last_trigger ? ` (${syncState.last_trigger})` : '';
+        const migNote = syncState.migrated_from && syncState.migrated_to
+          ? ` • Auto-migrated → ${syncState.migrated_to}`
+          : '';
+        metaEl.textContent = count > 0
+          ? `${count} live CLI models • ${syncedText}${trig} • Auto: ${hrs}h / update / error${migNote}`
+          : `Auto-sync: every ${hrs}h, on CLI update & on error`;
+      }
+      if (syncState.migrated_from && syncState.migrated_to) {
+        const sig = `${syncState.migrated_from}->${syncState.migrated_to}`;
+        if (_lastAnnouncedModelMigration !== sig) {
+          _lastAnnouncedModelMigration = sig;
+          if (typeof showToast === 'function') {
+            showToast(`🔄 Antigravity auto-updated retired model ${syncState.migrated_from} → ${syncState.migrated_to}`, 'info');
+          }
+        }
+      }
+    }
+
+    async function syncAntigravityModelsNow(e) {
+      if (e) e.stopPropagation();
+      const btn = document.getElementById('btnAgSyncModels');
+      const metaEl = document.getElementById('agModelSyncMeta');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Syncing...';
+      }
+      if (metaEl) metaEl.textContent = 'Querying live Antigravity CLI models (`agy models`)...';
+      try {
+        const res = await fetch('/api/antigravity/models/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sync_now: true }),
+        });
+        const data = await res.json();
+        if (data && data.sync_state) {
+          _renderModelSyncMeta(data.sync_state);
+          const cnt = Number(data.sync_state.live_model_count || 0);
+          if (typeof showToast === 'function') {
+            showToast(cnt > 0 ? `✅ Synced ${cnt} live Antigravity models (active: ${data.active_model})` : '⚠️ Antigravity CLI sync completed with warnings', cnt > 0 ? 'success' : 'warning');
+          }
+        }
+        await fetchModels();
+      } catch (err) {
+        console.error('Error syncing Antigravity models:', err);
+        if (metaEl) metaEl.textContent = 'Sync failed — check Antigravity CLI sign-in.';
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🔄 Sync';
+        }
+      }
+    }
+
+    async function setAntigravityModelSyncInterval(hoursVal) {
+      const hrs = parseFloat(hoursVal);
+      if (!Number.isFinite(hrs) || hrs <= 0) return;
+      try {
+        const res = await fetch('/api/antigravity/models/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sync_interval_hours: hrs, sync_now: false }),
+        });
+        const data = await res.json();
+        if (data && data.sync_state) _renderModelSyncMeta(data.sync_state);
+        if (typeof showToast === 'function') {
+          showToast(`🕒 Antigravity model auto-sync interval set to every ${hrs}h (+ instant on CLI update/error)`, 'info');
+        }
+      } catch (err) {
+        console.error('Error updating model sync interval:', err);
+      }
     }
 
     async function fetchModels() {
@@ -335,18 +599,28 @@ let availableModels = [];
         const res = await fetch('/api/antigravity/models');
         const data = await res.json();
         availableModels = data.models || [];
-        activeModelId = data.active_model || 'gemini-3.8-flash-high';
+        activeModelId = data.active_model || (availableModels[0] ? availableModels[0].id : 'gemini-4-carbon-medium');
+        activeThinkingEffort = data.active_effort || 'Medium';
+        if (data.ide_sync) {
+          latestIdeSyncState = data.ide_sync;
+          _renderIdeSyncBanner(latestIdeSyncState);
+        }
+        if (data.sync_state) _renderModelSyncMeta(data.sync_state);
         
         const activeObj = availableModels.find(m => m.id === activeModelId) || availableModels[0];
+        if (activeObj && activeObj.inline_effort && activeObj.effort) {
+          activeThinkingEffort = activeObj.effort;
+        }
         const labelText = formatActiveModelButtonLabel(activeObj);
         const labelEl = document.getElementById('agActiveModelLabel');
         if (labelEl) labelEl.innerText = labelText;
+        _renderThinkingEffortBar(activeObj);
 
         const datalist = document.getElementById('antigravityModelsDatalist');
         if (datalist) {
           datalist.innerHTML = availableModels
             .filter(m => m.available && !m.hidden_in_menu)
-            .map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`)
+            .map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} — Effort: ${escapeHtml(m.effort || 'Medium')}</option>`)
             .join('');
         }
 
@@ -365,8 +639,9 @@ let availableModels = [];
             const isSelected = m.id === activeModelId;
             const isDis = !m.available;
             const check = isSelected ? '<span style="color:var(--accent-cyan); font-weight:bold; margin-right:6px;">✓</span>' : '<span style="display:inline-block; width:14px; margin-right:6px;"></span>';
-            const badgeClass = m.badge_color || 'gray';
-            const tip = m.description ? `${m.name} (${m.id}) — ${m.description}` : `${m.name} (${m.id})`;
+            const effLabel = m.effort || m.badge || 'Medium';
+            const suppText = Array.isArray(m.supported_efforts) ? `Supported efforts: ${m.supported_efforts.join(', ')}` : '';
+            const tip = `${m.name} (${m.id}) — Thinking Effort: ${effLabel}. ${suppText} ${m.description || ''}`.trim();
             rows.push(`
               <div class="ag-model-menu-item ${isSelected ? 'active' : ''} ${isDis ? 'disabled' : ''}" title="${escapeHtml(tip)}" onclick="selectModel('${m.id}', ${isDis ? 'true' : 'false'})">
                 <div style="display:flex; align-items:center;">
@@ -374,13 +649,14 @@ let availableModels = [];
                   <span>${escapeHtml(m.name)}</span>
                 </div>
                 <div>
-                  <span class="ag-pill-badge ${badgeClass}">${escapeHtml(m.badge || m.effort || '')}</span>
+                  <span style="font-size:10px; font-weight:700; padding:1px 7px; border-radius:999px; ${_effortPillColorStyle(effLabel)}">${escapeHtml(effLabel)}</span>
                 </div>
               </div>
             `);
           });
           list.innerHTML = rows.join('');
         }
+        _broadcastAntigravityModelSync();
       } catch (e) {
         console.error('Error fetching models:', e);
       }
@@ -422,6 +698,22 @@ let availableModels = [];
 
     async function selectModel(modelId, isDisabled) {
       if (isDisabled) return;
+      if (activeThreadId && activeThreadId !== 'main') {
+        try {
+          const resT = await fetch('/api/antigravity/threads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'update', thread_id: activeThreadId, model: modelId }),
+          });
+          const dT = await resT.json();
+          if (dT.threads_state) _applyParallelThreadsState(dT.threads_state);
+          const menuT = document.getElementById('agModelMenu');
+          if (menuT) menuT.style.display = 'none';
+          return;
+        } catch (err) {
+          console.error('Error updating thread model:', err);
+        }
+      }
       try {
         const res = await fetch('/api/antigravity/models', {
           method: 'POST',
@@ -488,9 +780,11 @@ let availableModels = [];
         content.innerHTML = `
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12px;">
             <div style="background:rgba(0,0,0,0.3); padding:12px; border-radius:8px; border:1px solid var(--card-border);">
-              <div style="font-size:11px; color:var(--text-muted);">ACTIVE MODEL</div>
+              <div style="font-size:11px; color:var(--text-muted);">ACTIVE LLM &amp; THINKING EFFORT</div>
               <div style="font-size:15px; font-weight:700; color:var(--accent-cyan); margin-top:4px;">${escapeHtml(d.active_model)}</div>
-              <div style="font-size:11px; color:#a855f7; margin-top:2px;">Effort: ${escapeHtml(d.effort)}</div>
+              <div style="font-size:11px; color:#d8b4fe; margin-top:3px;">🧠 Effort: <strong>${escapeHtml(d.effort)}</strong> ${Array.isArray(d.supported_efforts) ? `<span style="color:var(--text-muted);">(${escapeHtml(d.supported_efforts.join(' / '))})</span>` : ''}</div>
+              <div style="font-size:10px; color:var(--text-muted); margin-top:3px;">CLI: <code>${escapeHtml(d.cli_args_preview || ('--model ' + d.model_id))}</code></div>
+              ${d.ide_sync && d.ide_sync.ide_model_name ? `<div style="font-size:10px; margin-top:3px; color:${d.ide_sync.in_sync_with_ide ? '#6ee7b7' : '#fbbf24'};">${d.ide_sync.in_sync_with_ide ? '🟢 Synced with IDE session' : '🟡 Manual pin (IDE: ' + escapeHtml(d.ide_sync.ide_model_name) + ')'}</div>` : ''}
             </div>
             <div style="background:rgba(0,0,0,0.3); padding:12px; border-radius:8px; border:1px solid var(--card-border);">
               <div style="font-size:11px; color:var(--text-muted);">SESSION COST</div>
@@ -952,8 +1246,9 @@ let availableModels = [];
           if (banner) banner.style.display = 'none';
         }
 
-        // Always sync token health alongside queue
+        // Always sync token health & isolated parallel threads alongside queue
         fetchTokenHealth();
+        fetchParallelThreads();
       } catch (e) {
         console.error('Error fetching agent queue:', e);
       } finally {
@@ -1006,6 +1301,8 @@ let availableModels = [];
       const btnLive = document.getElementById('btnAgModeLive');
       const btnFleet = document.getElementById('btnAgModeFleet');
       const liveScroll = document.getElementById('agChatScroll');
+      const threadScroll = document.getElementById('agParallelThreadScroll');
+      const threadBar = document.getElementById('agThreadTabsBar');
       const fleetScroll = document.getElementById('agFleetZeroChatScroll');
       const liveChips = document.getElementById('agLiveQuickChips');
       const fleetChips = document.getElementById('agFleetZeroQuickChips');
@@ -1027,7 +1324,9 @@ let availableModels = [];
         btnFleet.style.color = isFleetZero ? '#fff' : 'var(--text-muted)';
       }
 
-      if (liveScroll) liveScroll.style.display = isFleetZero ? 'none' : 'flex';
+      if (liveScroll) liveScroll.style.display = isFleetZero ? 'none' : (activeThreadId === 'main' ? 'flex' : 'none');
+      if (threadScroll) threadScroll.style.display = isFleetZero ? 'none' : (activeThreadId !== 'main' ? 'flex' : 'none');
+      if (threadBar) threadBar.style.display = isFleetZero ? 'none' : 'flex';
       if (fleetScroll) fleetScroll.style.display = isFleetZero ? 'flex' : 'none';
       if (liveChips) liveChips.style.display = isFleetZero ? 'none' : 'flex';
       if (fleetChips) fleetChips.style.display = isFleetZero ? 'flex' : 'none';
@@ -1534,13 +1833,18 @@ let availableModels = [];
       toast.innerText = '⚡ Processing command...';
 
       try {
+        const activeThreadObj = parallelThreadsList.find(t => t.thread_id === activeThreadId);
+        const cmdModel = (activeThreadId !== 'main' && activeThreadObj && activeThreadObj.model) ? activeThreadObj.model : activeModelId;
+        const cmdEffort = (activeThreadId !== 'main' && activeThreadObj && activeThreadObj.effort) ? activeThreadObj.effort : activeThinkingEffort;
         const res = await fetch('/api/antigravity/command', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             command: cmd,
             images: images,
-            model: activeModelId,
+            model: cmdModel,
+            effort: cmdEffort,
+            thread_id: activeThreadId || 'main',
             voice_origin: voiceOrigin,
             request_id: requestId
           })
@@ -1553,6 +1857,11 @@ let availableModels = [];
           if (input.style) input.style.height = '';
           attachedImages = [];
           renderAttachmentStrip();
+          if (result.type === 'parallel_fanout' && result.threads_state) {
+            _applyParallelThreadsState(result.threads_state);
+          } else {
+            await fetchParallelThreads();
+          }
           await fetchTranscript(lastRenderedStep < 0);
           await fetchAgentQueue();
           scheduleAgPoll(false);
@@ -1618,7 +1927,327 @@ window.renderAttachmentStrip = renderAttachmentStrip;
 window.removeAttachment = removeAttachment;
 window.openImageLightbox = openImageLightbox;
 window.closeImageLightbox = closeImageLightbox;
+    // --- Isolated Multi-Thread Workspace & Multi-LLM Parallel Fan-Out ---
+    function _syncActiveThreadModelLabel() {
+      if (activeThreadId === 'main') {
+        const mainObj = availableModels.find(m => m.id === activeModelId) || availableModels[0];
+        const labelEl = document.getElementById('agActiveModelLabel');
+        if (labelEl && mainObj) labelEl.innerText = formatActiveModelButtonLabel(mainObj);
+        _renderThinkingEffortBar(mainObj);
+        return;
+      }
+      const tObj = parallelThreadsList.find(t => t.thread_id === activeThreadId);
+      if (!tObj) return;
+      const mObj = availableModels.find(m => m.id === tObj.model) || { id: tObj.model, name: tObj.model_name || tObj.model, effort: tObj.effort || 'Medium', inline_effort: true, supported_efforts: [tObj.effort || 'Medium'] };
+      const labelEl = document.getElementById('agActiveModelLabel');
+      if (labelEl) labelEl.innerText = `🧵 ${formatActiveModelButtonLabel(mObj)}`;
+      const topPill = document.getElementById('agActiveEffortPill');
+      if (topPill) {
+        const eff = tObj.effort || mObj.effort || 'Medium';
+        topPill.textContent = `🧠 ${eff}`;
+        topPill.style.cssText = `font-size:9.5px; font-weight:700; padding:1px 6px; margin-left:5px; border-radius:999px; ${_effortPillColorStyle(eff)}`;
+      }
+    }
+
+    function _renderParallelThreadView() {
+      const mainScroll = document.getElementById('agChatScroll');
+      const threadScroll = document.getElementById('agParallelThreadScroll');
+      const isFleetZero = window.agChatEngineMode === 'fleet_zero_token';
+      if (isFleetZero) return;
+      if (activeThreadId === 'main') {
+        if (mainScroll) mainScroll.style.display = 'flex';
+        if (threadScroll) threadScroll.style.display = 'none';
+        _syncActiveThreadModelLabel();
+        return;
+      }
+      if (mainScroll) mainScroll.style.display = 'none';
+      if (!threadScroll) return;
+      threadScroll.style.display = 'flex';
+      threadScroll.style.flexDirection = 'column';
+      threadScroll.style.gap = '10px';
+      _syncActiveThreadModelLabel();
+
+      const tObj = parallelThreadsList.find(t => t.thread_id === activeThreadId);
+      if (!tObj) {
+        activeThreadId = 'main';
+        _renderParallelThreadView();
+        return;
+      }
+      const msgs = Array.isArray(tObj.messages) ? tObj.messages : [];
+      const runningList = Array.isArray(tObj.running_agents) ? tObj.running_agents : [];
+      const headerBar = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 11px; border-radius:9px; background:rgba(15,23,42,0.75); border:1px solid rgba(56,189,248,0.28);">
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:11.5px;">
+            <strong style="color:#67e8f9;">🧵 ${escapeHtml(tObj.title)}</strong>
+            <span style="font-size:10px; padding:1px 7px; border-radius:999px; background:rgba(168,85,247,0.18); color:#d8b4fe;">${escapeHtml(tObj.model_name || tObj.model)} • 🧠 ${escapeHtml(tObj.effort || 'Medium')}</span>
+            ${tObj.agy_conversation_id ? `<span style="font-size:10px; color:var(--text-muted);" title="Isolated persistent Antigravity CLI conversation ID">conv: ${escapeHtml(String(tObj.agy_conversation_id).slice(0, 8))}</span>` : ''}
+          </div>
+          <div style="display:flex; gap:5px;">
+            <button type="button" class="btn" title="Clear messages in this isolated thread" onclick="clearAgParallelThread('${escapeHtml(tObj.thread_id)}')" style="padding:2px 8px; font-size:10px;">🧹 Clear</button>
+            <button type="button" class="btn" title="Close and delete this isolated thread" onclick="deleteAgParallelThread('${escapeHtml(tObj.thread_id)}')" style="padding:2px 8px; font-size:10px; border-color:rgba(239,68,68,0.4); color:#fca5a5;">✕ Close Thread</button>
+          </div>
+        </div>
+      `;
+      const bodyHtml = msgs.length === 0 && runningList.length === 0
+        ? `<div style="text-align:center; color:var(--text-muted); padding:28px 16px; font-size:12px;">Isolated parallel thread ready on <strong>${escapeHtml(tObj.model_name || tObj.model)}</strong> (Effort: ${escapeHtml(tObj.effort || 'Medium')}).<br>Send a prompt below — it runs concurrently without blocking your Main IDE Stream or other threads!</div>`
+        : msgs.map(m => {
+            if (m.role === 'user') {
+              return `<div class="ag-message ag-msg-user"><div class="ag-msg-role">👤 You</div><div>${formatMarkdown(m.text || '')}</div></div>`;
+            }
+            const lat = m.latency_ms ? ` • ${(Number(m.latency_ms) / 1000).toFixed(1)}s` : '';
+            return `
+              <div class="ag-message ag-msg-assistant">
+                <div class="ag-msg-role" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span>🤖 ${escapeHtml(m.model_name || m.model || 'Agent')}</span>
+                  ${m.effort ? `<span style="font-size:9.5px; padding:1px 6px; border-radius:999px; ${_effortPillColorStyle(m.effort)}">🧠 ${escapeHtml(m.effort)}</span>` : ''}
+                  <span style="font-size:10px; color:var(--text-muted);">${escapeHtml(m.agent_id || '')}${escapeHtml(lat)}</span>
+                </div>
+                <div>${formatMarkdown(m.text || '')}</div>
+              </div>
+            `;
+          }).join('');
+      const runningHtml = runningList.map(a => `
+        <div style="padding:9px 12px; border-radius:8px; background:rgba(0,242,254,0.08); border:1px dashed rgba(0,242,254,0.4); font-size:11.5px; color:#67e8f9; display:flex; justify-content:space-between; align-items:center;">
+          <span>⏳ <strong>${escapeHtml(a.agent_id)}</strong> executing on ${escapeHtml(a.model_name || a.model)} (${a.elapsed_sec || 0}s)...</span>
+          <button type="button" class="btn" title="Stop ${escapeHtml(a.agent_id)}" onclick="cancelRunningAgent('${escapeHtml(a.agent_id)}')" style="padding:2px 8px; font-size:10px; color:#fda4af;">⏹ Stop</button>
+        </div>
+      `).join('');
+
+      threadScroll.innerHTML = headerBar + bodyHtml + runningHtml;
+      const autoScroll = document.getElementById('autoScrollCheck');
+      if (autoScroll && autoScroll.checked) {
+        threadScroll.scrollTop = threadScroll.scrollHeight;
+      }
+    }
+
+    function _applyParallelThreadsState(state) {
+      if (!state || !Array.isArray(state.threads)) return;
+      parallelThreadsList = state.threads;
+      if (state.active_thread_id && parallelThreadsList.some(t => t.thread_id === state.active_thread_id)) {
+        activeThreadId = state.active_thread_id;
+      } else if (!parallelThreadsList.some(t => t.thread_id === activeThreadId)) {
+        activeThreadId = 'main';
+      }
+      const bar = document.getElementById('agThreadTabsBar');
+      if (bar) {
+        bar.innerHTML = parallelThreadsList.map(t => {
+          const isCur = t.thread_id === activeThreadId;
+          const isRun = t.status === 'running';
+          const dot = isRun
+            ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981;margin-right:4px;" title="Actively running in parallel"></span>'
+            : '';
+          const icon = t.is_main ? '⚡' : '🧵';
+          const shortTitle = (t.title || t.thread_id).slice(0, 26);
+          const countTag = (!t.is_main && t.message_count > 0) ? ` (${t.message_count})` : '';
+          return `
+            <div style="display:inline-flex; align-items:center; border-radius:999px; background:${isCur ? 'rgba(0,242,254,0.18)' : 'rgba(15,23,42,0.65)'}; border:1px solid ${isCur ? 'rgba(0,242,254,0.55)' : 'rgba(148,163,184,0.22)'}; padding:2px 8px; white-space:nowrap; font-size:10.5px;">
+              <button type="button" title="Switch to ${escapeHtml(t.title)} (${escapeHtml(t.model_name || t.model)} • Effort: ${escapeHtml(t.effort || 'Medium')})" onclick="selectAgParallelThread('${escapeHtml(t.thread_id)}')" style="background:none; border:none; color:${isCur ? '#fff' : 'var(--text-muted)'}; font-weight:${isCur ? '700' : '500'}; cursor:pointer; padding:1px 2px; display:inline-flex; align-items:center;">
+                ${dot}${icon} ${escapeHtml(shortTitle)}${escapeHtml(countTag)}
+              </button>
+              ${!t.is_main ? `<button type="button" title="Close thread ${escapeHtml(t.title)}" onclick="deleteAgParallelThread('${escapeHtml(t.thread_id)}', event)" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:10px; margin-left:4px; padding:0 2px;">✕</button>` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+      _renderParallelThreadView();
+    }
+
+    async function fetchParallelThreads() {
+      try {
+        const res = await fetch('/api/antigravity/threads');
+        if (!res.ok) return;
+        const data = await res.json();
+        _applyParallelThreadsState(data);
+      } catch (e) {}
+    }
+
+    async function createNewAgParallelThread() {
+      try {
+        const res = await fetch('/api/antigravity/threads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'create', model: activeModelId, effort: activeThinkingEffort, select: true }),
+        });
+        const data = await res.json();
+        if (data.threads_state) _applyParallelThreadsState(data.threads_state);
+        if (typeof showToast === 'function') {
+          showToast('🧵 Created new isolated parallel thread — select any LLM & Thinking Effort for it!', 'info');
+        }
+      } catch (e) {
+        console.error('Error creating parallel thread:', e);
+      }
+    }
+
+    async function selectAgParallelThread(threadId) {
+      activeThreadId = threadId || 'main';
+      try {
+        const res = await fetch('/api/antigravity/threads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'select', thread_id: activeThreadId }),
+        });
+        const data = await res.json();
+        _applyParallelThreadsState(data);
+      } catch (e) {
+        _renderParallelThreadView();
+      }
+    }
+
+    async function clearAgParallelThread(threadId) {
+      try {
+        const res = await fetch('/api/antigravity/threads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'clear', thread_id: threadId }),
+        });
+        const data = await res.json();
+        if (data.threads_state) _applyParallelThreadsState(data.threads_state);
+      } catch (e) {}
+    }
+
+    async function deleteAgParallelThread(threadId, ev) {
+      if (ev) ev.stopPropagation();
+      try {
+        const res = await fetch('/api/antigravity/threads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'delete', thread_id: threadId }),
+        });
+        const data = await res.json();
+        if (data.threads_state) _applyParallelThreadsState(data.threads_state);
+      } catch (e) {}
+    }
+
+    function _populateFanoutModelsChecklist() {
+      const box = document.getElementById('agFanoutModelsChecklist');
+      if (!box) return;
+      const visible = availableModels.filter(m => m.available && !m.hidden_in_menu);
+      const defaults = new Set([activeModelId, 'claude-sonnet-5-5-medium', 'ollama-llama3']);
+      box.innerHTML = visible.map(m => {
+        const checked = defaults.has(m.id) ? 'checked' : '';
+        return `
+          <label title="${escapeHtml(m.name)} (${escapeHtml(m.id)})" style="display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:6px; background:rgba(15,23,42,0.8); border:1px solid rgba(148,163,184,0.22); font-size:10.5px; cursor:pointer; color:#e2e8f0;">
+            <input type="checkbox" class="ag-fanout-mdl-chk" value="${escapeHtml(m.id)}" ${checked}>
+            <span>${escapeHtml(m.name)}</span>
+          </label>
+        `;
+      }).join('');
+    }
+
+    function toggleAgParallelFanoutDrawer(forceOpen) {
+      const drawer = document.getElementById('agParallelFanoutDrawer');
+      if (!drawer) return;
+      const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : drawer.style.display === 'none';
+      drawer.style.display = shouldOpen ? 'block' : 'none';
+      if (shouldOpen) {
+        _populateFanoutModelsChecklist();
+        const inp = document.getElementById('agFanoutPromptInput');
+        const mainInp = document.getElementById('agCommandInput');
+        if (inp && !inp.value && mainInp && mainInp.value.trim()) {
+          inp.value = mainInp.value.trim();
+        }
+        if (inp) inp.focus();
+      }
+    }
+
+    function setAgFanoutMode(mode) {
+      agFanoutMode = mode === 'swarm' ? 'swarm' : 'arena';
+      const arenaP = document.getElementById('agFanoutArenaPanel');
+      const swarmP = document.getElementById('agFanoutSwarmPanel');
+      const btnA = document.getElementById('btnFanoutModeArena');
+      const btnS = document.getElementById('btnFanoutModeSwarm');
+      const inp = document.getElementById('agFanoutPromptInput');
+      const isArena = agFanoutMode === 'arena';
+      if (arenaP) arenaP.style.display = isArena ? 'block' : 'none';
+      if (swarmP) swarmP.style.display = isArena ? 'none' : 'block';
+      if (btnA) {
+        btnA.style.background = isArena ? 'rgba(0,242,254,0.18)' : '';
+        btnA.style.color = isArena ? '#67e8f9' : '';
+      }
+      if (btnS) {
+        btnS.style.background = !isArena ? 'rgba(168,85,247,0.2)' : '';
+        btnS.style.color = !isArena ? '#d8b4fe' : '';
+      }
+      if (inp) {
+        inp.placeholder = isArena
+          ? 'Enter shared prompt to run across all selected LLMs simultaneously...'
+          : 'Enter 2–6 independent sub-tasks (one per line) to run in parallel threads...';
+      }
+    }
+
+    async function launchAgParallelFanout() {
+      const inp = document.getElementById('agFanoutPromptInput');
+      const raw = inp ? inp.value.trim() : '';
+      if (!raw) return;
+      let payload = {};
+      if (agFanoutMode === 'swarm') {
+        const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        if (lines.length === 0) return;
+        payload = { tasks: lines.map(p => ({ prompt: p, model: activeModelId, effort: activeThinkingEffort })) };
+      } else {
+        const checks = Array.from(document.querySelectorAll('.ag-fanout-mdl-chk:checked')).map(el => el.value);
+        if (checks.length === 0) {
+          if (typeof showToast === 'function') showToast('Select at least 1 LLM for Parallel Arena.', 'warning');
+          return;
+        }
+        payload = { prompt: raw, models: checks };
+      }
+      try {
+        const res = await fetch('/api/antigravity/parallel_dispatch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (data.status === 'success') {
+          if (inp) inp.value = '';
+          toggleAgParallelFanoutDrawer(false);
+          if (data.threads_state) _applyParallelThreadsState(data.threads_state);
+          await fetchAgentQueue();
+          scheduleAgPoll(false);
+          if (typeof showToast === 'function') {
+            showToast(data.message || '🚀 Launched parallel multi-LLM threads!', 'success');
+          }
+        }
+      } catch (e) {
+        console.error('Parallel fan-out error:', e);
+      }
+    }
+
+window.AntigravityModelStore = {
+  getActiveModel: () => activeModelId,
+  getActiveEffort: () => activeThinkingEffort,
+  getIdeSyncState: () => latestIdeSyncState,
+  getAvailableModels: () => availableModels.filter(m => m.available && !m.hidden_in_menu),
+  isValidLiveModel: (id) => {
+    if (!id) return false;
+    const low = String(id).trim().toLowerCase();
+    return availableModels.some(m => m.available && !m.hidden_in_menu && m.id.toLowerCase() === low);
+  },
+  getCanonicalDefaultModel: (preferredEffort) => {
+    const live = availableModels.filter(m => m.available && !m.hidden_in_menu);
+    const activeObj = live.find(m => m.id === activeModelId) || live[0];
+    if (!activeObj) return activeModelId || 'gemini-4-carbon-medium';
+    if (preferredEffort && activeObj.family_variants && activeObj.family_variants[preferredEffort]) {
+      return activeObj.family_variants[preferredEffort];
+    }
+    return activeObj.id;
+  },
+};
+
 window.fetchModels = fetchModels;
+window.fetchParallelThreads = fetchParallelThreads;
+window.createNewAgParallelThread = createNewAgParallelThread;
+window.selectAgParallelThread = selectAgParallelThread;
+window.clearAgParallelThread = clearAgParallelThread;
+window.deleteAgParallelThread = deleteAgParallelThread;
+window.toggleAgParallelFanoutDrawer = toggleAgParallelFanoutDrawer;
+window.setAgFanoutMode = setAgFanoutMode;
+window.launchAgParallelFanout = launchAgParallelFanout;
+window.syncAntigravityModelsNow = syncAntigravityModelsNow;
+window.setAntigravityModelSyncInterval = setAntigravityModelSyncInterval;
+window.selectThinkingEffort = selectThinkingEffort;
+window.toggleFollowIdeModel = toggleFollowIdeModel;
 window.toggleModelMenu = toggleModelMenu;
 window.selectModel = selectModel;
 window.openUsageModal = openUsageModal;
@@ -1699,6 +2328,30 @@ window.AFCCVoice = {
   _resumeListeningAfterCalibration: false,
   _resumeListeningAfterSandbox: false,
   ambientNoiseRms: 0.0035,
+  noiseMode: (localStorage.getItem('afcc_voice_noise_mode') || ((_initialVoiceprint && _initialVoiceprint.noiseMode) || 'adaptive')),
+  ambientBarkSpectrum: (_initialVoiceprint && _initialVoiceprint.ambientNoiseProfile && Array.isArray(_initialVoiceprint.ambientNoiseProfile.barkSpectrum) && _initialVoiceprint.ambientNoiseProfile.barkSpectrum.length === 8)
+    ? _initialVoiceprint.ambientNoiseProfile.barkSpectrum.slice()
+    : [0, 0, 0, 0, 0, 0, 0, 0],
+  _ambientBarkInitialized: Boolean(_initialVoiceprint && _initialVoiceprint.ambientNoiseProfile && Array.isArray(_initialVoiceprint.ambientNoiseProfile.barkSpectrum)),
+  _highPassNode: null,
+  _highPassStage2Node: null,
+  _notchNodes: [],
+  _presenceEqNode: null,
+  _lowPassNode: null,
+  _dynamicsCompNode: null,
+  detectedAcousticScene: 'quiet',
+  stationaryTonalPeaksHz: (_initialVoiceprint && _initialVoiceprint.ambientNoiseProfile && Array.isArray(_initialVoiceprint.ambientNoiseProfile.tonalPeaksHz))
+    ? _initialVoiceprint.ambientNoiseProfile.tonalPeaksHz.slice(0, 3)
+    : [],
+  _tonalPeakVotes: {},
+  _recentRmsWindow: [],
+  _prevFrameRms: 0,
+  _prevBarkEnergies: null,
+  _lastUtteranceHazardFramesFiltered: 0,
+  isCapturingAmbientNoise: false,
+  _noisyTrainerActive: false,
+  _noisyTrainerFinishCallback: null,
+  _noisyTrainerTimeoutId: null,
   lastDiagnostics: null,
   voiceLanguage: localStorage.getItem('afcc_voice_lang') || 'en',
   voiceGender: localStorage.getItem('afcc_voice_gender') || 'female',
@@ -1737,10 +2390,14 @@ window.AFCCVoice = {
   utterancePitchSamples: [],
   utteranceCentroidSamples: [],
   utteranceFineFrameSamples: [],
+  utteranceFrameRecords: [],
   utterancePeakSnrDb: 0,
   calibrationPitchSamples: [],
   calibrationCentroidSamples: [],
   calibrationFineFrameSamples: [],
+  calibrationFrameRecords: [],
+  calibrationAmbientBarkSamples: [],
+  calibrationAmbientRmsSamples: [],
   calibrationPeakSnrDb: 0,
   calibrationPeakRms: 0,
   calibrationPcmChunks: [],
@@ -1778,6 +2435,18 @@ async function loadJarvisVoiceprintFromServer() {
       if (data.profile.strictnessThreshold) {
         window.AFCCVoice.strictnessThreshold = parseInt(data.profile.strictnessThreshold, 10) || 78;
       }
+      if (data.profile.noiseMode && ['quiet', 'adaptive', 'noisy', 'extreme'].includes(String(data.profile.noiseMode))) {
+        window.AFCCVoice.noiseMode = String(data.profile.noiseMode);
+        try { localStorage.setItem('afcc_voice_noise_mode', window.AFCCVoice.noiseMode); } catch (e) {}
+      }
+      if (data.profile.ambientNoiseProfile && Array.isArray(data.profile.ambientNoiseProfile.barkSpectrum) && data.profile.ambientNoiseProfile.barkSpectrum.length === 8) {
+        window.AFCCVoice.ambientBarkSpectrum = data.profile.ambientNoiseProfile.barkSpectrum.slice();
+        window.AFCCVoice._ambientBarkInitialized = true;
+      }
+      if (data.profile.ambientNoiseProfile && Array.isArray(data.profile.ambientNoiseProfile.tonalPeaksHz)) {
+        window.AFCCVoice.stationaryTonalPeaksHz = data.profile.ambientNoiseProfile.tonalPeaksHz.slice(0, 3);
+      }
+      if (typeof syncVoiceNoiseModeUI === 'function') syncVoiceNoiseModeUI();
       if (typeof data.profile.autoRefineEnabled === 'boolean') {
         window.AFCCVoice.autoRefineEnabled = data.profile.autoRefineEnabled;
       }
@@ -1945,11 +2614,14 @@ function computeAutocorrelationPitchHz(floatBuf, sampleRate, precomputedRms) {
     }
   }
 
-  if (globalMaxCorr < 0.36 || globalBestLag <= 0) return 0;
+  // Slightly lower NSDF lock floor (0.28 extreme / 0.30 noisy) so near-field voices amidst grinder/rain still track F0
+  const nmMode = (typeof window !== 'undefined' && window.AFCCVoice) ? window.AFCCVoice.noiseMode : 'adaptive';
+  const minCorrFloor = nmMode === 'extreme' ? 0.28 : (nmMode === 'noisy' ? 0.30 : 0.36);
+  if (globalMaxCorr < minCorrFloor || globalBestLag <= 0) return 0;
 
-  // Pick the FIRST prominent local peak (>= 80% of globalMaxCorr and >= 0.42)
+  // Pick the FIRST prominent local peak (>= 80% of globalMaxCorr and >= 0.42 in quiet / 0.36 in noisy)
   // to lock onto true fundamental period T0 instead of sub-harmonic 2*T0 (octave error).
-  const keyThreshold = Math.max(0.42, globalMaxCorr * 0.80);
+  const keyThreshold = Math.max(minCorrFloor + 0.06, globalMaxCorr * 0.80);
   let chosenLag = globalBestLag;
   for (let lag = minLag + 2; lag < maxLag - 1; lag += 2) {
     const c = _SHARED_NSDF_BUF[lag];
@@ -1981,8 +2653,22 @@ function computeAutocorrelationPitchHz(floatBuf, sampleRate, precomputedRms) {
     chosenLag = chosenLag + 1;
   }
 
+  if (typeof window !== 'undefined' && window.AFCCVoice) {
+    window.AFCCVoice._lastPitchClarity = Number(Math.max(0, Math.min(1, globalMaxCorr)).toFixed(3));
+  }
   const f0 = sampleRate / chosenLag;
   return (f0 >= 65 && f0 <= 450) ? Math.round(f0) : 0;
+}
+
+function computeAutocorrelationPitchWithClarity(floatBuf, sampleRate, precomputedRms) {
+  if (typeof window !== 'undefined' && window.AFCCVoice) {
+    window.AFCCVoice._lastPitchClarity = 0;
+  }
+  const pitchHz = computeAutocorrelationPitchHz(floatBuf, sampleRate, precomputedRms);
+  const clarity = (typeof window !== 'undefined' && window.AFCCVoice)
+    ? Number(window.AFCCVoice._lastPitchClarity || 0)
+    : 0;
+  return { pitchHz, clarity };
 }
 
 function computeSpectralCentroidHz(freqByteBuf, sampleRate, fftSize) {
@@ -2001,9 +2687,158 @@ function computeSpectralCentroidHz(freqByteBuf, sampleRate, fftSize) {
   return magSum > 0 ? Math.round(weightedSum / magSum) : 0;
 }
 
-function extractFineAcousticFrameFeatures(freqByteBuf, sampleRate, fftSize) {
+function extractRawBarkEnergies(freqByteBuf, sampleRate, fftSize) {
   const binHz = (sampleRate || 48000) / (fftSize || 2048);
   const maxFreqBin = Math.min(freqByteBuf.length - 1, Math.ceil(3800 / binHz));
+  const out = new Array(8);
+  for (let b = 0; b < 8; b++) {
+    const s = Math.max(1, Math.floor(_STATIC_BARK_BANDS[b][0] / binHz));
+    const e = Math.min(maxFreqBin, Math.ceil(_STATIC_BARK_BANDS[b][1] / binHz));
+    if (e < s) {
+      out[b] = 0;
+      continue;
+    }
+    let sum = 0;
+    for (let i = s; i <= e; i++) sum += freqByteBuf[i];
+    out[b] = sum / (e - s + 1);
+  }
+  return out;
+}
+
+// Practices #26–#30: Real-Time 6-Hazard Acoustic Scene Classifier & Frame Hazard Detector
+// Detects: Motor/Fan Narrowband Hum, Kitchen Grinder/Machinery, Wind Gusts, Thunder/Bang Impulses, Heavy Rain
+function analyzeAcousticFrameHazards(freqByteBuf, sampleRate, fftSize, rms, prevRms, pitchHz, clarity, rawBark) {
+  const binHz = (sampleRate || 48000) / (fftSize || 2048);
+  const startBin = Math.max(2, Math.floor(300 / binHz));
+  const endBin = Math.min(freqByteBuf.length - 1, Math.ceil(3600 / binHz));
+  let logSum = 0;
+  let arithSum = 0;
+  let binCnt = 0;
+  for (let i = startBin; i <= endBin; i++) {
+    const m = Math.max(1, freqByteBuf[i]);
+    logSum += Math.log(m);
+    arithSum += m;
+    binCnt++;
+  }
+  const arithMean = binCnt > 0 ? (arithSum / binCnt) : 1;
+  const geoMean = binCnt > 0 ? Math.exp(logSum / binCnt) : 1;
+  const spectralFlatness = Number(Math.max(0, Math.min(1, geoMean / Math.max(1e-6, arithMean))).toFixed(3));
+
+  // Detect sharp stationary narrowband tonal peaks (45-420 Hz motors, pumps, ceiling fans, AC compressors)
+  const tonalStart = Math.max(2, Math.floor(45 / binHz));
+  const tonalEnd = Math.min(freqByteBuf.length - 3, Math.ceil(420 / binHz));
+  const tonalPeaks = [];
+  for (let i = tonalStart; i <= tonalEnd; i++) {
+    const m = freqByteBuf[i];
+    if (m < 42) continue;
+    const neighborMean = (freqByteBuf[i - 2] + freqByteBuf[i - 1] + freqByteBuf[i + 1] + freqByteBuf[i + 2]) / 4;
+    if (m > Math.max(35, neighborMean * 2.45) && m >= freqByteBuf[i - 1] && m >= freqByteBuf[i + 1]) {
+      tonalPeaks.push({ hz: Math.round(i * binHz), mag: m });
+    }
+  }
+  tonalPeaks.sort((a, b) => b.mag - a.mag);
+
+  const bark = Array.isArray(rawBark) && rawBark.length === 8 ? rawBark : [0, 0, 0, 0, 0, 0, 0, 0];
+  const lowBand = bark[0];
+  const midBandMean = Math.max(1, (bark[2] + bark[3] + bark[4]) / 3);
+  const highBandMean = (bark[5] + bark[6] + bark[7]) / 3;
+
+  // 1. Thunder / Door Slam / Explosive Impulse: huge sudden jump (>3.8x prevRms) with low speech periodicity or flat broadband burst
+  const rmsJumpRatio = prevRms > 0.002 ? (rms / prevRms) : 1;
+  const isThunderImpulse = Boolean(
+    rms >= 0.075 &&
+    rmsJumpRatio >= 3.6 &&
+    (clarity < 0.38 || spectralFlatness >= 0.66)
+  );
+
+  // 2. Wind Blowing on Mic: massive sub-200Hz turbulent buffeting without harmonic speech structure
+  const isWindGust = Boolean(
+    !isThunderImpulse &&
+    rms >= 0.022 &&
+    lowBand > Math.max(32, midBandMean * 2.65) &&
+    clarity < 0.40
+  );
+
+  // 3. Heavy Rain / Running Water: high spectral flatness (>0.62) steady broadband pink/white spectrum
+  const isRainBroadband = Boolean(
+    !isThunderImpulse &&
+    !isWindGust &&
+    rms >= 0.012 &&
+    spectralFlatness >= 0.62 &&
+    clarity < 0.44
+  );
+
+  // 4. Kitchen Grinder / Mixer / Vacuum: very high SPL broadband + strong upper-mid whine (>600-3500 Hz)
+  const isGrinderMachinery = Boolean(
+    !isThunderImpulse &&
+    rms >= 0.048 &&
+    (highBandMean >= 28 || midBandMean >= 45) &&
+    (spectralFlatness >= 0.50 || tonalPeaks.length > 0)
+  );
+
+  // 5. Stationary Motor / Fan / AC Hum: persistent narrowband tonal peak in 45-420 Hz
+  const knownTones = (typeof window !== 'undefined' && window.AFCCVoice && Array.isArray(window.AFCCVoice.stationaryTonalPeaksHz))
+    ? window.AFCCVoice.stationaryTonalPeaksHz
+    : [];
+  const matchesKnownMotorTone = Boolean(
+    pitchHz > 0 &&
+    knownTones.some(tHz => Math.abs(pitchHz - Number(tHz || 0)) <= 4)
+  );
+
+  let scene = 'quiet';
+  if (isThunderImpulse) scene = 'thunder_impulse';
+  else if (isWindGust) scene = 'wind_gust';
+  else if (isGrinderMachinery) scene = 'grinder_machinery';
+  else if (isRainBroadband) scene = 'rain_broadband';
+  else if (knownTones.length > 0 && rms >= 0.012) scene = 'motor_hum';
+  else if (rms >= 0.014) scene = 'multi_talker';
+
+  return {
+    scene,
+    spectralFlatness,
+    tonalPeaksHz: tonalPeaks.slice(0, 3).map(p => p.hz),
+    isThunderImpulse,
+    isWindGust,
+    isRainBroadband,
+    isGrinderMachinery,
+    matchesKnownMotorTone
+  };
+}
+
+function updateDynamicNotchFilterBank(peaksHz) {
+  if (!window.AFCCVoice || !Array.isArray(window.AFCCVoice._notchNodes) || window.AFCCVoice._notchNodes.length === 0) return;
+  const cleanPeaks = Array.isArray(peaksHz)
+    ? peaksHz.filter(hz => Number(hz) >= 45 && Number(hz) <= 420).slice(0, window.AFCCVoice._notchNodes.length)
+    : [];
+  const activeMode = window.AFCCVoice.noiseMode || 'adaptive';
+  for (let i = 0; i < window.AFCCVoice._notchNodes.length; i++) {
+    const node = window.AFCCVoice._notchNodes[i];
+    if (!node) continue;
+    try {
+      if (activeMode !== 'quiet' && cleanPeaks[i]) {
+        node.frequency.value = Number(cleanPeaks[i]);
+        node.Q.value = 10.0;
+      } else {
+        // Park harmlessly at 10 Hz (sub-audible, already cut by HPF) when no stationary motor hum is present
+        node.frequency.value = 10;
+        node.Q.value = 1.0;
+      }
+    } catch (e) {}
+  }
+}
+
+function extractFineAcousticFrameFeatures(freqByteBuf, sampleRate, fftSize, ambientBarkOverride) {
+  const binHz = (sampleRate || 48000) / (fftSize || 2048);
+  const maxFreqBin = Math.min(freqByteBuf.length - 1, Math.ceil(3800 / binHz));
+  const activeNoiseMode = (typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice.noiseMode) || 'adaptive';
+  const ambientBark = Array.isArray(ambientBarkOverride) && ambientBarkOverride.length === 8
+    ? ambientBarkOverride
+    : (typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice._ambientBarkInitialized && Array.isArray(window.AFCCVoice.ambientBarkSpectrum)
+        ? window.AFCCVoice.ambientBarkSpectrum
+        : null);
+  // Berouti (1979) oversubtraction factor + spectral floor beta for grinder/rain/motor broadband suppression
+  const wienerAlpha = activeNoiseMode === 'extreme' ? 1.65 : (activeNoiseMode === 'noisy' ? 1.18 : (activeNoiseMode === 'adaptive' ? 0.75 : 0.25));
+  const spectralFloorBeta = activeNoiseMode === 'extreme' ? 0.08 : 0.15;
 
   const findBandPeakHz = (lowHz, highHz, fallbackHz) => {
     const bStart = Math.max(1, Math.floor(lowHz / binHz));
@@ -2040,17 +2875,32 @@ function extractFineAcousticFrameFeatures(freqByteBuf, sampleRate, fftSize) {
   const rawVtl = 0.25 * vtl1 + 0.40 * vtl2 + 0.35 * vtl3;
   const vtlCm = Number(Math.max(10.5, Math.min(21.5, rawVtl)).toFixed(2));
 
-  // Chest-to-Treble Resonance Ratio: low chest energy (85-235 Hz) vs upper-mid energy (350-1900 Hz)
-  const bandMeanEnergy = (lowHz, highHz) => {
-    const s = Math.max(1, Math.floor(lowHz / binHz));
-    const e = Math.min(maxFreqBin, Math.ceil(highHz / binHz));
-    if (e < s) return 1;
-    let sum = 0;
-    for (let i = s; i <= e; i++) sum += freqByteBuf[i];
-    return sum / (e - s + 1);
-  };
-  const chestEnergy = bandMeanEnergy(85, 235);
-  const midTrebleEnergy = Math.max(6, bandMeanEnergy(350, 1900));
+  // Raw 8-band Bark energies + Online Per-Band Wiener Spectral Subtraction Mask (RNNoise / Ephraim-Malah inspired)
+  const rawBark = extractRawBarkEnergies(freqByteBuf, sampleRate, fftSize);
+  const denoisedBark = new Array(8);
+  let normSq = 0;
+  for (let b = 0; b < 8; b++) {
+    const eb = Math.max(0.01, rawBark[b]);
+    const nb = ambientBark ? Math.max(0, Number(ambientBark[b] || 0)) : 0;
+    let val = eb;
+    if (nb > 0.5) {
+      const e2 = eb * eb;
+      const n2 = wienerAlpha * nb * nb;
+      const gain = Math.max(spectralFloorBeta, Math.min(1.0, (e2 - n2) / (e2 + 1e-6)));
+      val = Math.max(0.01, eb * gain);
+    }
+    denoisedBark[b] = val;
+    normSq += val * val;
+  }
+  const norm = Math.sqrt(normSq) || 1;
+  const subBandVector = new Array(8);
+  for (let b = 0; b < 8; b++) {
+    subBandVector[b] = Number((denoisedBark[b] / norm).toFixed(4));
+  }
+
+  // Chest-to-Treble Resonance Ratio using noise-subtracted Bark bands (band 0: 80-200Hz vs bands 2-5: 350-2150Hz)
+  const chestEnergy = denoisedBark[0];
+  const midTrebleEnergy = Math.max(6, (denoisedBark[2] + denoisedBark[3] + denoisedBark[4] + denoisedBark[5]) / 4);
   const chestResonanceRatio = Number(Math.max(0.15, Math.min(2.6, (chestEnergy / midTrebleEnergy) * 1.25)).toFixed(2));
 
   // 85% Spectral Rolloff Frequency
@@ -2070,20 +2920,6 @@ function extractFineAcousticFrameFeatures(freqByteBuf, sampleRate, fftSize) {
     }
   }
 
-  // 8-Band Bark/Mel Sub-Band Energy Fingerprint (L2-normalized, zero-closure loop)
-  const rawVec = new Array(8);
-  let normSq = 0;
-  for (let b = 0; b < 8; b++) {
-    const val = Math.max(0.01, bandMeanEnergy(_STATIC_BARK_BANDS[b][0], _STATIC_BARK_BANDS[b][1]));
-    rawVec[b] = val;
-    normSq += val * val;
-  }
-  const norm = Math.sqrt(normSq) || 1;
-  const subBandVector = new Array(8);
-  for (let b = 0; b < 8; b++) {
-    subBandVector[b] = Number((rawVec[b] / norm).toFixed(4));
-  }
-
   return {
     f1Hz,
     f2Hz,
@@ -2091,7 +2927,8 @@ function extractFineAcousticFrameFeatures(freqByteBuf, sampleRate, fftSize) {
     vtlCm,
     chestResonanceRatio,
     rolloffHz,
-    subBandVector
+    subBandVector,
+    rawBark
   };
 }
 
@@ -2233,37 +3070,91 @@ async function ensureJarvisAudioDspPipeline() {
     }
     const source = ctx.createMediaStreamSource(stream);
 
-    // 1. High-Pass Filter @ 65 Hz (strips 50Hz mains hum & desk thumps while preserving 85-115 Hz deep chest F0)
+    // 1. Cascaded Steep High-Pass Filter (65 Hz default -> 80 Hz noisy -> 24 dB/oct @ 105 Hz wind/motor cut in extreme)
+    const activeNm = (window.AFCCVoice && window.AFCCVoice.noiseMode) || 'adaptive';
     const highPass = ctx.createBiquadFilter();
     highPass.type = 'highpass';
     highPass.frequency.value = 65;
+    if (activeNm === 'extreme') highPass.frequency.value = 105;
+    else if (activeNm === 'noisy') highPass.frequency.value = 80;
     highPass.Q.value = 0.707;
 
-    // 2. Low-Pass Filter @ 3800 Hz (isolates human speech formants & blocks high-freq hiss)
+    // 1b. Stage-2 High-Pass (creates 24 dB/oct wind-buffeting & 50Hz motor-rumble slope in noisy/extreme)
+    const highPassStage2 = ctx.createBiquadFilter();
+    highPassStage2.type = 'highpass';
+    highPassStage2.frequency.value = activeNm === 'extreme' ? 105 : (activeNm === 'noisy' ? 75 : 40);
+    highPassStage2.Q.value = 0.707;
+
+    // 1c. Dynamic Narrowband Notch Filter Bank (2 live Q=10 notch nodes for stationary Motor/Fan/AC tonal hum)
+    const notch1 = ctx.createBiquadFilter();
+    notch1.type = 'notch';
+    notch1.frequency.value = 10;
+    notch1.Q.value = 1.0;
+    const notch2 = ctx.createBiquadFilter();
+    notch2.type = 'notch';
+    notch2.frequency.value = 10;
+    notch2.Q.value = 1.0;
+
+    // 2. Speech-Presence Peaking EQ @ 1850 Hz (boosts near-field human formant intelligibility over grinder/rain/voices)
+    const presenceEq = ctx.createBiquadFilter();
+    presenceEq.type = 'peaking';
+    presenceEq.frequency.value = 1850;
+    presenceEq.Q.value = 1.1;
+    presenceEq.gain.value = activeNm === 'extreme' ? 5.5 : (activeNm === 'noisy' ? 4.0 : (activeNm === 'adaptive' ? 2.0 : 0.0));
+
+    // 3. Low-Pass Filter (3150 Hz in extreme/grinder to cut grinder & rain HF scream; 3800 Hz otherwise)
     const lowPass = ctx.createBiquadFilter();
     lowPass.type = 'lowpass';
-    lowPass.frequency.value = 3800;
+    lowPass.frequency.value = activeNm === 'extreme' ? 3150 : 3800;
     lowPass.Q.value = 0.707;
 
-    // 3. Biometric & SNR AnalyserNode + zero-gain sink so Chromium audio pull stays active without speaker output
+    // 4. Dynamics Compressor / Soft Brickwall Limiter (clamps thunderclaps & shouting spikes before AnalyserNode)
+    const dynamicsComp = typeof ctx.createDynamicsCompressor === 'function' ? ctx.createDynamicsCompressor() : null;
+    if (dynamicsComp) {
+      dynamicsComp.threshold.value = activeNm === 'extreme' ? -18 : -24;
+      dynamicsComp.knee.value = activeNm === 'extreme' ? 10 : 18;
+      dynamicsComp.ratio.value = activeNm === 'extreme' ? 8.0 : 3.0;
+      dynamicsComp.attack.value = activeNm === 'extreme' ? 0.002 : 0.005;
+      dynamicsComp.release.value = 0.15;
+    }
+
+    // 5. Biometric & SNR AnalyserNode + zero-gain sink so Chromium audio pull stays active without speaker output
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.55;
+    analyser.smoothingTimeConstant = (activeNm === 'extreme' || activeNm === 'noisy') ? 0.38 : 0.55;
 
     const silentSink = ctx.createGain();
     silentSink.gain.value = 0;
 
     source.connect(highPass);
-    highPass.connect(lowPass);
-    lowPass.connect(analyser);
+    highPass.connect(highPassStage2);
+    highPassStage2.connect(notch1);
+    notch1.connect(notch2);
+    notch2.connect(presenceEq);
+    presenceEq.connect(lowPass);
+    if (dynamicsComp) {
+      lowPass.connect(dynamicsComp);
+      dynamicsComp.connect(analyser);
+    } else {
+      lowPass.connect(analyser);
+    }
     analyser.connect(silentSink);
     silentSink.connect(ctx.destination);
 
     window.AFCCVoice.audioCtx = ctx;
     window.AFCCVoice.mediaStream = stream;
     window.AFCCVoice.analyser = analyser;
+    window.AFCCVoice._highPassNode = highPass;
+    window.AFCCVoice._highPassStage2Node = highPassStage2;
+    window.AFCCVoice._notchNodes = [notch1, notch2];
+    window.AFCCVoice._presenceEqNode = presenceEq;
+    window.AFCCVoice._lowPassNode = lowPass;
+    window.AFCCVoice._dynamicsCompNode = dynamicsComp;
     window.AFCCVoice._silentSink = silentSink;
     window.AFCCVoice.lastVoiceActivityAtMs = Date.now();
+    if (Array.isArray(window.AFCCVoice.stationaryTonalPeaksHz) && window.AFCCVoice.stationaryTonalPeaksHz.length > 0) {
+      updateDynamicNotchFilterBank(window.AFCCVoice.stationaryTonalPeaksHz);
+    }
 
     if (window.AFCCVoice.dspTimer) clearInterval(window.AFCCVoice.dspTimer);
     const timeBuf = new Float32Array(analyser.fftSize);
@@ -2272,13 +3163,68 @@ async function ensureJarvisAudioDspPipeline() {
     window.AFCCVoice._lastDspBadgeText = '';
     window.AFCCVoice._canvasIsIdleFlat = false;
 
+    const _updateAmbientBarkFloor = (rawBarkArr, fastTrack) => {
+      if (!Array.isArray(rawBarkArr) || rawBarkArr.length !== 8) return;
+      if (!window.AFCCVoice._ambientBarkInitialized || !Array.isArray(window.AFCCVoice.ambientBarkSpectrum)) {
+        window.AFCCVoice.ambientBarkSpectrum = rawBarkArr.slice();
+        window.AFCCVoice._ambientBarkInitialized = true;
+        return;
+      }
+      const alpha = fastTrack ? 0.25 : 0.06;
+      for (let b = 0; b < 8; b++) {
+        const cur = Number(window.AFCCVoice.ambientBarkSpectrum[b] || 0);
+        const obs = Number(rawBarkArr[b] || 0);
+        // Fast downward minimum-statistics tracking, gentle upward adaptation in noisy rooms
+        const rate = obs < cur ? Math.max(alpha, 0.18) : alpha;
+        window.AFCCVoice.ambientBarkSpectrum[b] = Number((cur * (1 - rate) + obs * rate).toFixed(2));
+      }
+    };
+
+    const _recordTonalPeakVotes = (peaks) => {
+      if (!Array.isArray(peaks) || peaks.length === 0) return;
+      const votes = window.AFCCVoice._tonalPeakVotes || {};
+      for (let i = 0; i < peaks.length; i++) {
+        const bucket = Math.round(Number(peaks[i]) / 4) * 4;
+        if (bucket >= 48 && bucket <= 420) {
+          votes[bucket] = Math.min(20, (votes[bucket] || 0) + 1);
+        }
+      }
+      // Gentle decay & promote persistent stationary motor/fan tones (>= 4 consecutive/recent hits) to live notch bank
+      const locked = [];
+      Object.keys(votes).forEach(k => {
+        if (votes[k] >= 4) locked.push({ hz: Number(k), v: votes[k] });
+        votes[k] = Math.max(0, votes[k] - 0.15);
+        if (votes[k] <= 0.1) delete votes[k];
+      });
+      window.AFCCVoice._tonalPeakVotes = votes;
+      if (locked.length > 0) {
+        locked.sort((a, b) => b.v - a.v);
+        const topHz = locked.slice(0, 2).map(x => x.hz);
+        window.AFCCVoice.stationaryTonalPeaksHz = topHz;
+        updateDynamicNotchFilterBank(topHz);
+      }
+    };
+
     const _applySilenceShortCircuit = (snrDbVal, rmsVal, nextFloorVal) => {
-      window.AFCCVoice.ambientNoiseRms = Math.min(0.015, Math.max(0.001, nextFloorVal));
+      const nm = window.AFCCVoice.noiseMode || 'adaptive';
+      const maxFloor = nm === 'quiet' ? 0.018 : (nm === 'extreme' ? 0.35 : 0.18);
+      window.AFCCVoice.ambientNoiseRms = Math.min(maxFloor, Math.max(0.001, nextFloorVal));
       window.AFCCVoice.livePitchHz = 0;
       window.AFCCVoice.liveCentroidHz = 0;
       window.AFCCVoice.bargeInFrames = 0;
 
-      const idleBadgeText = `SNR ${snrDbVal}dB • 65-3800Hz`;
+      const sceneIcons = {
+        motor_hum: '⚙️Motor',
+        grinder_machinery: '🌀Grinder',
+        wind_gust: '💨Wind',
+        rain_broadband: '🌧️Rain',
+        thunder_impulse: '⚡Thunder',
+        multi_talker: '🗣️Voices'
+      };
+      const scTag = sceneIcons[window.AFCCVoice.detectedAcousticScene]
+        ? ` • ${sceneIcons[window.AFCCVoice.detectedAcousticScene]}`
+        : (nm === 'extreme' ? ' • 🌪️Extreme' : (nm === 'noisy' ? ' • 🔊Noisy' : (nm === 'adaptive' ? ' • 🌊Auto' : '')));
+      const idleBadgeText = `SNR ${snrDbVal}dB${scTag}`;
       if (window.AFCCVoice._lastDspBadgeText !== idleBadgeText) {
         window.AFCCVoice._lastDspBadgeText = idleBadgeText;
         const dspBadge = document.getElementById('voiceDspStatusBadge');
@@ -2295,7 +3241,8 @@ async function ensureJarvisAudioDspPipeline() {
         window.AFCCVoice.isListening ||
         window.AFCCVoice.isSpeaking ||
         window.AFCCVoice.isCalibrating ||
-        window.AFCCVoice.isSandboxTesting
+        window.AFCCVoice.isSandboxTesting ||
+        window.AFCCVoice.isCapturingAmbientNoise
       );
       if (!window.AFCCVoice.analyser || !isVoiceActiveMode) {
         const idleMs = Date.now() - (window.AFCCVoice.lastVoiceActivityAtMs || 0);
@@ -2310,12 +3257,12 @@ async function ensureJarvisAudioDspPipeline() {
         }
         return;
       }
-      if (document.hidden && !window.AFCCVoice.isCalibrating && !window.AFCCVoice.isSandboxTesting) {
+      if (document.hidden && !window.AFCCVoice.isCalibrating && !window.AFCCVoice.isSandboxTesting && !window.AFCCVoice.isCapturingAmbientNoise) {
         return;
       }
       // [VP-2 i3-CPU-Saver] While Mahadev is speaking (and not calibrating/sandbox), skip heavy 2048-pt NSDF
       // pitch autocorrelation, 12-D formant extraction, and canvas FFT redraws (saves 60-80% browser DSP CPU!)
-      if (window.AFCCVoice.isSpeaking && !window.AFCCVoice.isCalibrating && !window.AFCCVoice.isSandboxTesting) {
+      if (window.AFCCVoice.isSpeaking && !window.AFCCVoice.isCalibrating && !window.AFCCVoice.isSandboxTesting && !window.AFCCVoice.isCapturingAmbientNoise) {
         if (window.AFCCVoicePipeline && window.AFCCVoicePipeline.stats) {
           window.AFCCVoicePipeline.stats.dspSpeakingCyclesSaved += 1;
         }
@@ -2338,43 +3285,166 @@ async function ensureJarvisAudioDspPipeline() {
         const rms = sampleCount > 0 ? Math.sqrt(sumSq / sampleCount) : 0;
         window.AFCCVoice.liveRms = rms;
         const isCaptureMode = Boolean(window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting);
+        const curNoiseMode = window.AFCCVoice.noiseMode || 'adaptive';
         if (isCaptureMode) {
           window.AFCCVoice.calibrationPeakRms = Math.max(window.AFCCVoice.calibrationPeakRms || 0, rms);
         }
 
-        // [MV-08] Adaptive ambient laptop-fan noise floor EMA & relative SNR
-        const absSilenceFloor = isCaptureMode ? 0.0025 : 0.004;
-        const noiseFloor = Math.max(0.001, Math.min(0.015, Number(window.AFCCVoice.ambientNoiseRms || 0.0035)));
-        const dynamicSilenceGate = Math.max(absSilenceFloor, noiseFloor * (isCaptureMode ? 1.5 : 1.8));
+        // Stage-1 Ambient Room Noise, Motor Tones & Background-Voice Fingerprinting Mode (6-Hazard Trainer)
+        if (window.AFCCVoice.isCapturingAmbientNoise) {
+          analyser.getByteFrequencyData(freqBuf);
+          const srAmb = ctx.sampleRate || 48000;
+          const rawBarkAmb = extractRawBarkEnergies(freqBuf, srAmb, analyser.fftSize);
+          const ambHaz = analyzeAcousticFrameHazards(freqBuf, srAmb, analyser.fftSize, rms, window.AFCCVoice._prevFrameRms || rms, 0, 0, rawBarkAmb);
+          window.AFCCVoice._prevFrameRms = rms;
+          if (!ambHaz.isThunderImpulse) {
+            _updateAmbientBarkFloor(rawBarkAmb, true);
+            window.AFCCVoice.calibrationAmbientBarkSamples.push(rawBarkAmb);
+            window.AFCCVoice.calibrationAmbientRmsSamples.push(rms);
+          }
+          if (ambHaz.tonalPeaksHz && ambHaz.tonalPeaksHz.length > 0) {
+            _recordTonalPeakVotes(ambHaz.tonalPeaksHz);
+          }
+          if (ambHaz.scene !== 'quiet') {
+            window.AFCCVoice.detectedAcousticScene = ambHaz.scene;
+          }
+          // Also capture any active background speaker frames during Stage 1 so user can tag them as a Negative Profile!
+          if (rms >= 0.004 && !ambHaz.isThunderImpulse && !ambHaz.isWindGust) {
+            const bgPitchInfo = computeAutocorrelationPitchWithClarity(timeBuf, srAmb, rms);
+            if (bgPitchInfo.pitchHz >= 65 && bgPitchInfo.pitchHz <= 450 && bgPitchInfo.clarity >= 0.42) {
+              const bgCent = computeSpectralCentroidHz(freqBuf, srAmb, analyser.fftSize);
+              const bgFine = extractFineAcousticFrameFeatures(freqBuf, srAmb, analyser.fftSize, null);
+              window.AFCCVoice.calibrationFrameRecords.push({
+                ts: Date.now(),
+                rms,
+                snrDb: 8,
+                harmonicity: bgPitchInfo.clarity,
+                pitchHz: bgPitchInfo.pitchHz,
+                centroidHz: bgCent,
+                fineFeat: bgFine,
+                isAmbientStage: true
+              });
+            }
+          }
+          if (typeof renderJarvisLiveSpectrumCanvas === 'function') {
+            renderJarvisLiveSpectrumCanvas(freqBuf, 0, 0);
+          }
+          return;
+        }
+
+        // Track 3-8 Hz Syllabic Speech Modulation Envelope over rolling 8-frame (0.88s) window
+        const prevRms = Number(window.AFCCVoice._prevFrameRms || rms);
+        window.AFCCVoice._prevFrameRms = rms;
+        const rmsWin = window.AFCCVoice._recentRmsWindow || [];
+        rmsWin.push(rms);
+        if (rmsWin.length > 8) rmsWin.shift();
+        window.AFCCVoice._recentRmsWindow = rmsWin;
+        let modIndex = 0;
+        if (rmsWin.length >= 4) {
+          const mMean = rmsWin.reduce((a, b) => a + b, 0) / rmsWin.length;
+          if (mMean > 1e-5) {
+            const mVar = rmsWin.reduce((acc, v) => acc + Math.pow(v - mMean, 2), 0) / rmsWin.length;
+            modIndex = Math.sqrt(mVar) / mMean;
+          }
+        }
+
+        // [MV-08 / Practices #21,#27] Full-Scale Multi-Hazard Noise Floor EMA (0.001 - 0.35 RMS for grinders/rain/motors)
+        const maxNoiseFloorCap = curNoiseMode === 'quiet' ? 0.018 : (curNoiseMode === 'extreme' ? 0.35 : 0.18);
+        const absSilenceFloor = isCaptureMode ? 0.0025 : 0.0035;
+        const noiseFloor = Math.max(0.001, Math.min(maxNoiseFloorCap, Number(window.AFCCVoice.ambientNoiseRms || 0.0035)));
+        const gateMult = curNoiseMode === 'extreme' ? 1.15 : (curNoiseMode === 'noisy' ? (isCaptureMode ? 1.25 : 1.32) : (isCaptureMode ? 1.45 : 1.65));
+        const dynamicSilenceGate = Math.max(absSilenceFloor, noiseFloor * gateMult);
         const snrDb = Math.max(0, Math.round(20 * Math.log10((rms + 1e-6) / noiseFloor)));
         window.AFCCVoice.liveSnrDb = snrDb;
 
-        // Adaptive silence short-circuit: fast downward tracking, slow upward tracking only for low ambient noise (never soft speech)
-        if (rms < absSilenceFloor || rms < dynamicSilenceGate) {
+        // Allow modulated human speech right over a roaring grinder/rain even at 0-2 dB SNR when syllabic modulation >= 0.11!
+        const hasSpeechModulationOverNoise = Boolean(curNoiseMode !== 'quiet' && rms >= noiseFloor * 1.05 && modIndex >= 0.11);
+
+        // Adaptive silence & stationary machinery/rain tracking (NEVER lets thunder spikes drag the noise floor up!)
+        if ((rms < absSilenceFloor || rms < dynamicSilenceGate) && !hasSpeechModulationOverNoise) {
+          const upwardCap = curNoiseMode === 'quiet' ? 0.014 : (curNoiseMode === 'extreme' ? 0.30 : 0.14);
+          const isSteadyMachineryOrRain = modIndex < 0.09 && rms < upwardCap;
           const nextFloor = rms < noiseFloor
             ? (noiseFloor * 0.85 + rms * 0.15)
-            : (rms < Math.min(0.012, noiseFloor * 1.35) ? (noiseFloor * 0.985 + rms * 0.015) : noiseFloor);
+            : ((rms < Math.min(upwardCap, noiseFloor * 1.55) || isSteadyMachineryOrRain) ? (noiseFloor * 0.94 + rms * 0.06) : noiseFloor);
+          if (curNoiseMode !== 'quiet' && rms >= 0.003) {
+            analyser.getByteFrequencyData(freqBuf);
+            const srIdle = ctx.sampleRate || 48000;
+            const idleBark = extractRawBarkEnergies(freqBuf, srIdle, analyser.fftSize);
+            const idleHaz = analyzeAcousticFrameHazards(freqBuf, srIdle, analyser.fftSize, rms, prevRms, 0, 0, idleBark);
+            if (!idleHaz.isThunderImpulse) {
+              _updateAmbientBarkFloor(idleBark, false);
+              if (idleHaz.tonalPeaksHz && idleHaz.tonalPeaksHz.length > 0) {
+                _recordTonalPeakVotes(idleHaz.tonalPeaksHz);
+              }
+              window.AFCCVoice.detectedAcousticScene = idleHaz.scene;
+            }
+          }
           _applySilenceShortCircuit(snrDb, rms, nextFloor);
           return;
         }
 
-        // Voiced / Active Audio Frame: compute FFT spectrum, NSDF pitch F0, and 12-D formants
+        // Voiced / Active Audio Frame: compute FFT spectrum, NSDF pitch F0 + clarity, Berouti-denoised 12-D formants, & 6-hazard analysis
         window.AFCCVoice._canvasIsIdleFlat = false;
         analyser.getByteFrequencyData(freqBuf);
 
         const sr = ctx.sampleRate || 48000;
-        const pitchHz = computeAutocorrelationPitchHz(timeBuf, sr, rms);
+        const pitchInfo = computeAutocorrelationPitchWithClarity(timeBuf, sr, rms);
+        const pitchHz = pitchInfo.pitchHz;
+        const harmonicity = pitchInfo.clarity;
         const centroidHz = computeSpectralCentroidHz(freqBuf, sr, analyser.fftSize);
         const fineFeat = extractFineAcousticFrameFeatures(freqBuf, sr, analyser.fftSize);
+        const hazard = analyzeAcousticFrameHazards(freqBuf, sr, analyser.fftSize, rms, prevRms, pitchHz, harmonicity, fineFeat.rawBark);
+
+        if (hazard.scene !== 'quiet') {
+          window.AFCCVoice.detectedAcousticScene = hazard.scene;
+        }
+
+        // Spectral flux (frame-to-frame Bark change) differentiates stationary motor hum from active human speech
+        let spectralFlux = 0.25;
+        if (Array.isArray(window.AFCCVoice._prevBarkEnergies) && Array.isArray(fineFeat.rawBark)) {
+          let diffSum = 0;
+          let magSum = 1;
+          for (let b = 0; b < 8; b++) {
+            diffSum += Math.abs(fineFeat.rawBark[b] - window.AFCCVoice._prevBarkEnergies[b]);
+            magSum += fineFeat.rawBark[b];
+          }
+          spectralFlux = diffSum / magSum;
+        }
+        window.AFCCVoice._prevBarkEnergies = Array.isArray(fineFeat.rawBark) ? fineFeat.rawBark.slice() : null;
+
+        // Practice #28 & #29: Reject Thunder/Bang Impulses & Wind-Buffeting Gusts so they NEVER pollute voiceprint or noise floor!
+        if (curNoiseMode !== 'quiet' && (hazard.isThunderImpulse || hazard.isWindGust)) {
+          window.AFCCVoice._lastUtteranceHazardFramesFiltered = (window.AFCCVoice._lastUtteranceHazardFramesFiltered || 0) + 1;
+          if (typeof renderJarvisLiveSpectrumCanvas === 'function') {
+            renderJarvisLiveSpectrumCanvas(freqBuf, 0, snrDb);
+          }
+          return;
+        }
+
+        // Practice #26: Stationary Motor-Hum Pitch Exclusion & Live Notch Bank Tracking
+        if (curNoiseMode !== 'quiet' && hazard.tonalPeaksHz.length > 0 && spectralFlux < 0.14 && modIndex < 0.10) {
+          _recordTonalPeakVotes(hazard.tonalPeaksHz);
+        }
+        if (curNoiseMode !== 'quiet' && hazard.matchesKnownMotorTone && spectralFlux < 0.12 && modIndex < 0.10) {
+          window.AFCCVoice._lastUtteranceHazardFramesFiltered = (window.AFCCVoice._lastUtteranceHazardFramesFiltered || 0) + 1;
+          _updateAmbientBarkFloor(fineFeat.rawBark, false);
+          return;
+        }
+
+        // Even during steady broadband rain or grinder frames (no speech pitch), keep tracking ambient Bark spectrum
+        if ((pitchHz === 0 || (hazard.isRainBroadband && modIndex < 0.08)) && curNoiseMode !== 'quiet' && fineFeat && Array.isArray(fineFeat.rawBark)) {
+          _updateAmbientBarkFloor(fineFeat.rawBark, false);
+          if (hazard.isGrinderMachinery || hazard.isRainBroadband) {
+            const nextF = Math.min(maxNoiseFloorCap, noiseFloor * 0.92 + rms * 0.08);
+            window.AFCCVoice.ambientNoiseRms = nextF;
+          }
+        }
 
         window.AFCCVoice.livePitchHz = pitchHz;
         window.AFCCVoice.liveCentroidHz = centroidHz;
         window.AFCCVoice.liveVtlCm = fineFeat.vtlCm;
         window.AFCCVoice.lastVoiceActivityAtMs = Date.now();
-
-        // Uninterrupted Speech Policy: NEVER cut off Mahadev from raw acoustic energy / speaker echo.
-        // Mahadev always finishes speaking unless the user explicitly says "sorry to interrupt" (handled by
-        // passive speech recognition while speaking) or clicks Stop; other mid-speech questions are queued.
         window.AFCCVoice.bargeInFrames = 0;
 
         if (!isCaptureMode && snrDb > window.AFCCVoice.utterancePeakSnrDb) {
@@ -2385,9 +3455,22 @@ async function ensureJarvisAudioDspPipeline() {
         if (window.AFCCVoice.isCalibrating && !recorderActive && window.AFCCVoice.calibrationPcmChunks.length < MAX_CALIBRATION_PCM_CHUNKS) {
           window.AFCCVoice.calibrationPcmChunks.push(new Float32Array(timeBuf));
         }
-        const minFrameSnrDb = isCaptureMode ? 4 : 6;
-        const strongRmsOverride = isCaptureMode ? 0.008 : 0.015;
-        if (pitchHz >= 65 && pitchHz <= 450 && (snrDb >= minFrameSnrDb || rms >= strongRmsOverride)) {
+        // In Extreme / Noisy mode, accept near-field harmonic frames down to 0-2 dB above elevated grinder/rain floor!
+        const minFrameSnrDb = curNoiseMode === 'extreme' ? 0 : (curNoiseMode === 'noisy' ? 2 : (isCaptureMode ? 3 : 4));
+        const strongRmsOverride = curNoiseMode === 'extreme' ? 0.006 : (curNoiseMode === 'noisy' ? 0.007 : (isCaptureMode ? 0.008 : 0.012));
+        if (pitchHz >= 65 && pitchHz <= 450 && (snrDb >= minFrameSnrDb || rms >= strongRmsOverride || hasSpeechModulationOverNoise)) {
+          const nowTs = Date.now();
+          const frameRec = {
+            ts: nowTs,
+            rms,
+            snrDb,
+            harmonicity,
+            spectralFlux,
+            pitchHz,
+            centroidHz,
+            fineFeat,
+            scene: hazard.scene
+          };
           if (isCaptureMode) {
             if (snrDb > (window.AFCCVoice.calibrationPeakSnrDb || 0)) {
               window.AFCCVoice.calibrationPeakSnrDb = snrDb;
@@ -2406,6 +3489,10 @@ async function ensureJarvisAudioDspPipeline() {
               window.AFCCVoice.calibrationFineFrameSamples.shift();
             }
             window.AFCCVoice.calibrationFineFrameSamples.push(fineFeat);
+            if (window.AFCCVoice.calibrationFrameRecords.length >= MAX_CALIBRATION_UTTERANCE_FRAMES) {
+              window.AFCCVoice.calibrationFrameRecords.shift();
+            }
+            window.AFCCVoice.calibrationFrameRecords.push(frameRec);
           } else {
             if (window.AFCCVoice.utterancePitchSamples.length >= MAX_UTTERANCE_FRAMES) {
               window.AFCCVoice.utterancePitchSamples.shift();
@@ -2421,12 +3508,19 @@ async function ensureJarvisAudioDspPipeline() {
               window.AFCCVoice.utteranceFineFrameSamples.shift();
             }
             window.AFCCVoice.utteranceFineFrameSamples.push(fineFeat);
+            // Keep sliding 3.8s window of near-field frame records so stale background chatter evicts cleanly
+            const recs = window.AFCCVoice.utteranceFrameRecords;
+            recs.push(frameRec);
+            while (recs.length > 42 || (recs.length > 6 && (nowTs - recs[0].ts) > 3800)) {
+              recs.shift();
+            }
           }
         }
 
+        const nmBadge = curNoiseMode === 'noisy' ? ' 🔊' : '';
         const nextBadgeText = pitchHz > 0
-          ? `SNR ${snrDb}dB • F0 ${pitchHz}Hz • VTL ${fineFeat.vtlCm}cm`
-          : `SNR ${snrDb}dB • 65-3800Hz`;
+          ? `SNR ${snrDb}dB • F0 ${pitchHz}Hz • VTL ${fineFeat.vtlCm}cm${nmBadge}`
+          : `SNR ${snrDb}dB • 65-3800Hz${nmBadge}`;
         if (window.AFCCVoice._lastDspBadgeText !== nextBadgeText) {
           window.AFCCVoice._lastDspBadgeText = nextBadgeText;
           const dspBadge = document.getElementById('voiceDspStatusBadge');
@@ -3194,28 +4288,52 @@ function _evaluateSingleClientVoiceCluster(vp, cand, strictnessThreshold) {
     ? cand.subBandVector
     : baseSubVec;
 
-  // 1. F0 Gaussian + Dynamic Envelope (30%)
+  // Noise-Aware Scoring Context (Multi-Condition + pVAD + 6-Hazard Extreme Noise Resilience)
+  const noiseMode = String(cand.noiseMode || (vp && vp.noiseMode) || (typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice.noiseMode) || 'adaptive').toLowerCase();
+  const detectedScene = String(cand.detectedScene || (vp && vp.environment) || (typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice.detectedAcousticScene) || '').toLowerCase();
+  const ambientRms = Number(cand.ambientNoiseRms || 0);
+  const bgFiltered = Number(cand.backgroundFramesFiltered || 0);
+  const hazardsFiltered = Number(cand.hazardFramesFiltered || 0);
+  const extremeScenes = ['grinder_machinery', 'rain_broadband', 'wind_gust', 'motor_hum', 'thunder_impulse', 'extreme_mixed', 'extreme'];
+  const isExtremeHazard = Boolean(
+    noiseMode === 'extreme' ||
+    ambientRms >= 0.045 ||
+    extremeScenes.includes(detectedScene) ||
+    hazardsFiltered >= 2
+  );
+  const isNoisyCond = Boolean(
+    isExtremeHazard ||
+    noiseMode === 'noisy' ||
+    ambientRms >= 0.012 ||
+    bgFiltered > 0 ||
+    cand.noisyClusterIsolated ||
+    (vp && ['noisy', 'extreme', ...extremeScenes].includes(String(vp.environment || '').toLowerCase()))
+  );
+  const isSubbassHazard = ['wind_gust', 'motor_hum', 'thunder_impulse', 'extreme_mixed'].includes(detectedScene);
+
+  // 1. F0 Gaussian + Dynamic Envelope (30% quiet / 36% noisy / 40% extreme hazard)
   const f0Diff = Math.abs(candF0 - baseF0);
   const vtlDiff = Math.abs(candVtl - baseVtl);
-  // If vocal tract length (<1.4cm diff) and adult chest resonance match the owner, allow natural conversational pitch inflection
-  const sameVocalTractOwner = Boolean(vtlDiff <= 1.4 && candF0 < 195 && candChest >= 0.80);
-  const effectiveStd = sameVocalTractOwner ? Math.max(22, baseStd * 1.45) : Math.max(11, baseStd * 1.15);
+  const vtlOwnerTol = isExtremeHazard ? 1.65 : (isNoisyCond ? 1.55 : 1.4);
+  const chestOwnerFloor = isExtremeHazard ? 0.68 : (isNoisyCond ? 0.72 : 0.80);
+  const sameVocalTractOwner = Boolean(vtlDiff <= vtlOwnerTol && candF0 < 195 && candChest >= chestOwnerFloor);
+  const effectiveStd = sameVocalTractOwner ? Math.max(isExtremeHazard ? 25 : (isNoisyCond ? 23 : 22), baseStd * 1.45) : Math.max(11, baseStd * 1.15);
   const zF0 = f0Diff / effectiveStd;
   let f0Score = 100 * Math.exp(-0.5 * Math.pow(zF0 / 1.35, 2));
-  const maxEnvMargin = sameVocalTractOwner ? 26 : 14;
-  if (candF0 < baseMin - 12 || candF0 > baseMax + maxEnvMargin) {
+  const maxEnvMargin = sameVocalTractOwner ? (isExtremeHazard ? 30 : (isNoisyCond ? 28 : 26)) : 14;
+  if (candF0 < baseMin - (isExtremeHazard ? 14 : 12) || candF0 > baseMax + maxEnvMargin) {
     f0Score = Math.max(0, f0Score - (sameVocalTractOwner ? 10 : 28));
   }
 
-  // 2. Vocal Tract Length & Formant Geometry (25%)
+  // 2. Vocal Tract Length & Formant Geometry (25% quiet / 30% noisy / 34% extreme)
   const f1Rel = Math.abs(candF1 - baseF1) / Math.max(baseF1, 250);
   const f2Rel = Math.abs(candF2 - baseF2) / Math.max(baseF2, 800);
   const f3Rel = Math.abs(candF3 - baseF3) / Math.max(baseF3, 1500);
   const formantRelErr = 0.35 * f1Rel + 0.35 * f2Rel + 0.30 * f3Rel;
   const vtlPenalty = Math.min(75, vtlDiff * 18);
-  const formantScore = Math.max(0, 100 - formantRelErr * 155 - vtlPenalty);
+  const formantScore = Math.max(0, 100 - formantRelErr * (isExtremeHazard ? 115 : (isNoisyCond ? 135 : 155)) - vtlPenalty);
 
-  // 3. 8-Band Bark Cosine Similarity (25%)
+  // 3. 8-Band Bark Cosine Similarity (25% quiet / 18% noisy / 14% extreme broadband)
   let dot = 0, nA = 0, nB = 0;
   for (let i = 0; i < 8; i++) {
     const a = Number(baseSubVec[i] || 0);
@@ -3225,23 +4343,22 @@ function _evaluateSingleClientVoiceCluster(vp, cand, strictnessThreshold) {
     nB += b * b;
   }
   const cosSim = (nA > 0 && nB > 0) ? Math.max(0, Math.min(1, dot / (Math.sqrt(nA) * Math.sqrt(nB)))) : 0.85;
-  const barkScore = Math.max(0, Math.min(100, Math.pow(cosSim, 3) * 100));
+  const barkScore = Math.max(0, Math.min(100, Math.pow(cosSim, isExtremeHazard ? 2.0 : (isNoisyCond ? 2.4 : 3)) * 100));
 
-  // 4. Chest-to-Treble Resonance Ratio (10%)
-  const chestDiff = Math.abs(candChest - baseChest);
-  let chestScore = Math.max(0, 100 - (chestDiff / Math.max(0.35, baseChest * 0.45)) * 45);
+  // 4. Chest-to-Treble Resonance Ratio (10% / 8% extreme; soften upward wind/motor sub-bass lift only)
+  let chestDiff = Math.abs(candChest - baseChest);
+  if (isSubbassHazard && candChest > baseChest) chestDiff *= 0.45;
+  let chestScore = Math.max(0, 100 - (chestDiff / Math.max(0.35, baseChest * 0.45)) * (isExtremeHazard ? 32 : (isNoisyCond ? 38 : 45)));
   if (baseChest >= 1.0 && candChest < 0.72) {
     chestScore = Math.max(0, chestScore - 45);
   }
 
-  // 5. Spectral Centroid & Rolloff (10%)
+  // 5. Spectral Centroid & Rolloff (10% quiet / 6% noisy / 4% extreme)
   const cDiff = Math.abs(candCentroid - baseCentroid);
   const rDiff = Math.abs(candRolloff - baseRolloff);
-  const timbreScore = Math.max(0, 100 - (cDiff / 9.5) - (rDiff / 22));
+  const timbreScore = Math.max(0, 100 - (cDiff / (isExtremeHazard ? 19.0 : (isNoisyCond ? 14.0 : 9.5))) - (rDiff / (isExtremeHazard ? 40 : (isNoisyCond ? 32 : 22))));
 
-  // Child / Octave-Harmonic / Short Vocal-Tract Impostor Guard
-  // Note: pitchRatio >= 1.42 only flags a child/octave impostor when candF0 >= 200Hz or VTL is short,
-  // so an adult with a 107Hz baseline speaking at 152Hz (152/107 = 1.42) is never misflagged as a child.
+  // Child / Octave-Harmonic / Short Vocal-Tract Impostor Guard (NEVER relaxed in any noise level!)
   const pitchRatio = candF0 / Math.max(65, baseF0);
   const isChildOrImpostor = Boolean(
     (baseF0 < 195 && candF0 > 205) ||
@@ -3251,24 +4368,26 @@ function _evaluateSingleClientVoiceCluster(vp, cand, strictnessThreshold) {
     (!sameVocalTractOwner && cDiff > 420 && f0Diff > 35)
   );
 
-  let rawMatch = (
-    0.30 * f0Score +
-    0.25 * formantScore +
-    0.25 * barkScore +
-    0.10 * chestScore +
-    0.10 * timbreScore
-  );
+  let rawMatch = isExtremeHazard
+    ? (0.40 * f0Score + 0.34 * formantScore + 0.14 * barkScore + 0.08 * chestScore + 0.04 * timbreScore)
+    : (isNoisyCond
+      ? (0.36 * f0Score + 0.30 * formantScore + 0.18 * barkScore + 0.10 * chestScore + 0.06 * timbreScore)
+      : (0.30 * f0Score + 0.25 * formantScore + 0.25 * barkScore + 0.10 * chestScore + 0.10 * timbreScore));
   if (isChildOrImpostor) {
     rawMatch = Math.min(rawMatch * 0.45, 42);
   }
 
   const matchPct = Math.max(0, Math.min(99, Math.round(rawMatch)));
-  const threshold = Math.max(65, Math.min(92, Number(strictnessThreshold || vp.strictnessThreshold || 78)));
+  const baseThreshold = Math.max(65, Math.min(92, Number(strictnessThreshold || vp.strictnessThreshold || 78)));
+  const threshold = (isNoisyCond && sameVocalTractOwner && !isChildOrImpostor)
+    ? Math.max(65, baseThreshold - (isExtremeHazard ? 9 : ((noiseMode === 'noisy' || bgFiltered > 0) ? 6 : 4)))
+    : baseThreshold;
   const allowed = Boolean(matchPct >= threshold && !isChildOrImpostor);
 
   let reason = '';
   if (allowed) {
-    reason = `Verified Owner Voice (${matchPct}% >= ${threshold}% threshold • F0 ${candF0}Hz, VTL ${candVtl}cm).`;
+    const noiseTag = isExtremeHazard ? ` • Extreme Shield (${detectedScene || 'hazard'})` : (isNoisyCond ? ' • Noisy Shield' : '');
+    reason = `Verified Owner Voice (${matchPct}% >= ${threshold}%${noiseTag} • F0 ${candF0}Hz, VTL ${candVtl}cm).`;
   } else if (isChildOrImpostor) {
     reason = `Child / High-Pitch Impostor Voice Rejected (${matchPct}% < ${threshold}% • Candidate F0 ${candF0}Hz vs Owner ${baseF0}Hz, VTL ${candVtl}cm vs ${baseVtl}cm, Chest ${candChest}x vs ${baseChest}x).`;
   } else {
@@ -3340,7 +4459,122 @@ function evaluateClientBiometricMatch(vp, cand, strictnessThreshold) {
   if (finalRes.allowed && bestId !== 'primary') {
     finalRes.reason = `${finalRes.reason} [${bestLabel}]`;
   }
+  // Practice #24: Positive-Negative Background Voice Contrastive Rejection
+  const negs = (vp && Array.isArray(vp.negativeProfiles)) ? vp.negativeProfiles : [];
+  if (negs.length > 0) {
+    let bestNegPct = 0;
+    let bestNegLabel = '';
+    for (let i = 0; i < Math.min(6, negs.length); i++) {
+      const n = negs[i];
+      if (n && Number(n.pitchMeanHz || 0) > 0) {
+        const nRes = _evaluateSingleClientVoiceCluster(n, cand, 72);
+        if (nRes.matchPct > bestNegPct) {
+          bestNegPct = nRes.matchPct;
+          bestNegLabel = String(n.label || `Background Voice ${i + 1}`);
+        }
+      }
+    }
+    finalRes.negativeProfileMatchPct = bestNegPct;
+    finalRes.negativeProfileLabel = bestNegLabel;
+    if (bestNegPct >= 78 && bestNegPct >= finalRes.matchPct + 4 && finalRes.matchPct < 86) {
+      finalRes.allowed = false;
+      finalRes.reason = `Background Voice Rejected: matched enrolled background profile "${bestNegLabel}" (${bestNegPct}% vs owner ${finalRes.matchPct}%).`;
+    }
+  }
   return finalRes;
+}
+
+// Practice #22 & #29 (tuya/nomo-pvad + p75 Shout-Spike & Thunder Immunity):
+// Uses 75th-percentile RMS (immune to single loud shouts or thunderclaps!) AND scans ALL voiced frames
+// above the ambient floor for the owner's vocal-tract cluster so shouting people louder than the owner
+// can NEVER starve out the owner's near-field frames!
+function extractForegroundOwnerUtteranceVector(frameRecords, vp, peakSnrDb, hasWakeWord) {
+  const recs = Array.isArray(frameRecords) ? frameRecords.filter(r => r && r.pitchHz >= 65 && r.pitchHz <= 450) : [];
+  if (recs.length === 0) return null;
+  const curMode = (typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice.noiseMode) || 'adaptive';
+  const ambientRms = Number((typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice.ambientNoiseRms) || 0.0035);
+  const detectedScene = String((typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice.detectedAcousticScene) || 'quiet');
+  const hazardFilteredCount = Number((typeof window !== 'undefined' && window.AFCCVoice && window.AFCCVoice._lastUtteranceHazardFramesFiltered) || 0);
+
+  // Step 1: Percentile-robust RMS reference (p75 instead of raw max so a loud shout or thunderclap cannot drop owner frames!)
+  const sortedRms = recs.map(r => Number(r.rms || 0)).sort((a, b) => a - b);
+  const p75Rms = sortedRms[Math.min(sortedRms.length - 1, Math.floor(sortedRms.length * 0.75))] || 0.01;
+  const fgRatio = curMode === 'extreme' ? 0.28 : (curMode === 'noisy' ? 0.34 : 0.40);
+  let fgRecs = recs.filter(r => r.rms >= Math.max(ambientRms * 1.02, p75Rms * fgRatio));
+  if (fgRecs.length < 2) fgRecs = recs;
+
+  // Step 2: Frame-level pVAD target-speaker cluster selection across ALL viable voiced frames (shout-spike immune!)
+  let selectedRecs = fgRecs;
+  let isolatedOwner = false;
+  let ownerFrameRatio = 1.0;
+  if (vp && Number(vp.pitchMeanHz || 0) > 0 && (curMode !== 'quiet' || recs.length >= 4)) {
+    const ownerMatching = [];
+    const scanPool = (curMode === 'noisy' || curMode === 'extreme') ? recs : fgRecs;
+    const minFrameScore = curMode === 'extreme' ? 58 : (curMode === 'noisy' ? 61 : 66);
+    for (let i = 0; i < scanPool.length; i++) {
+      const fr = scanPool[i];
+      const f = fr.fineFeat || {};
+      const singleCand = {
+        pitchMeanHz: fr.pitchHz,
+        centroidMeanHz: fr.centroidHz || 1240,
+        f1MeanHz: f.f1Hz || 485,
+        f2MeanHz: f.f2Hz || 1475,
+        f3MeanHz: f.f3Hz || 2560,
+        vtlCm: f.vtlCm || 17.0,
+        chestResonanceRatio: f.chestResonanceRatio || 1.3,
+        rolloffMeanHz: f.rolloffHz || 2320,
+        subBandVector: f.subBandVector,
+        noiseMode: curMode,
+        detectedScene: fr.scene || detectedScene,
+        ambientNoiseRms: ambientRms
+      };
+      const fEval = evaluateClientBiometricMatch(vp, singleCand, 65);
+      if (!fEval.isChildOrImpostor && fEval.matchPct >= minFrameScore) {
+        ownerMatching.push(fr);
+      }
+    }
+    ownerFrameRatio = scanPool.length > 0 ? Number((ownerMatching.length / scanPool.length).toFixed(2)) : 0;
+    const minOwnerFrames = 2;
+    const minRatio = hasWakeWord ? 0.16 : (curMode === 'extreme' ? 0.22 : 0.28);
+    if (ownerMatching.length >= minOwnerFrames && (ownerFrameRatio >= minRatio || (hasWakeWord && ownerMatching.length >= 2))) {
+      selectedRecs = ownerMatching;
+      isolatedOwner = true;
+    }
+  }
+
+  const selPitches = selectedRecs.map(r => r.pitchHz);
+  const selCentroids = selectedRecs.map(r => r.centroidHz).filter(c => c > 0);
+  const selFine = selectedRecs.map(r => r.fineFeat).filter(Boolean);
+  const vec = summarizeUtteranceBiometricVector(selPitches, selCentroids, selFine, peakSnrDb);
+  vec.noiseMode = curMode;
+  vec.detectedScene = detectedScene;
+  vec.ambientNoiseRms = Number(ambientRms.toFixed(5));
+  vec.noisyClusterIsolated = isolatedOwner;
+  vec.ownerFrameRatio = ownerFrameRatio;
+  vec.backgroundFramesFiltered = Math.max(0, recs.length - selectedRecs.length);
+  vec.hazardFramesFiltered = hazardFilteredCount;
+  return vec;
+}
+
+// Practice #25: Strip preceding background-speaker chatter when owner says Wake Word mid-transcript
+function trimBackgroundChatterBeforeWakeWord(transcript) {
+  const clean = String(transcript || '').trim();
+  if (!clean) return { text: '', trimmed: false };
+  const activeWake = String((window.AFCCVoice && window.AFCCVoice.wakeWordPhrase) || 'Mahadev').trim() || 'Mahadev';
+  const esc = activeWake.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?:^|\\b)(?:har\\s+har\\s+)?(?:${esc}|maha\\s*dev|mahadeva)\\b`, 'gi');
+  let lastGood = null;
+  let m;
+  while ((m = re.exec(clean)) !== null) {
+    const tail = clean.slice(m.index + m[0].length).replace(/^[\s,.!?;:-]+/, '');
+    if (tail || !lastGood) lastGood = m;
+  }
+  if (!lastGood || lastGood.index <= 0) return { text: clean, trimmed: false };
+  const prefix = clean.slice(0, lastGood.index).replace(/[\s,.!?;:-]+$/, '').trim();
+  if (!prefix || /^(?:hey|hi|ok|okay|hello|please|ji|shri|om|har\s+har)$/i.test(prefix)) {
+    return { text: clean, trimmed: false };
+  }
+  return { text: clean.slice(lastGood.index).trim(), trimmed: true };
 }
 
 function renderVoiceprintVariantsStrip() {
@@ -3373,16 +4607,27 @@ function renderVoiceprintVariantsStrip() {
     </span>`;
   }).join('');
 
+  const negProfiles = Array.isArray(vp.negativeProfiles) ? vp.negativeProfiles.filter(n => n && Number(n.pitchMeanHz || 0) > 0) : [];
+  const negChips = negProfiles.map(n => {
+    const safeNid = escapeHtml(String(n.id || '')).replace(/'/g, "\\'");
+    return `<span class="badge" style="background: rgba(244,63,94,0.14); color: #fda4af; border: 1px solid rgba(244,63,94,0.4); font-size: 9.5px; padding: 2px 7px; display: inline-flex; align-items: center; gap: 5px;">
+      <span>🚫 ${escapeHtml(n.label || 'Bg Voice')} (${Math.round(n.pitchMeanHz)}Hz)</span>
+      <button type="button" onclick="removeNegativeBackgroundProfile('${safeNid}')" title="Remove this background voice rejection profile" style="background: none; border: none; color: #fda4af; cursor: pointer; padding: 0 2px; font-size: 10px; line-height: 1;">✕</button>
+    </span>`;
+  }).join('');
+
   strip.style.display = 'flex';
   strip.innerHTML = `
     <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
       <span style="color: #94a3b8; font-weight: 700;">🎚️ Voice Range:</span>
       ${primaryChip}
       ${variantChips}
+      ${negChips}
     </div>
     <div style="display: inline-flex; align-items: center; gap: 6px;">
       <span style="color: #6ee7b7; font-family: monospace; font-size: 9.5px;">${escapeHtml(rangeText)}</span>
-      <button type="button" class="btn" onclick="openAddVoiceprintVariantPanel()" style="font-size: 9.5px; padding: 2px 7px; border-color: rgba(16,185,129,0.45); color: #6ee7b7;">➕ Add</button>
+      <button type="button" class="btn" onclick="openNoisyVoiceTrainerPanel()" title="Train Mahadev to isolate your voice in noisy rooms &amp; background voices (15s)" style="font-size: 9.5px; padding: 2px 7px; border-color: rgba(251,191,36,0.45); color: #fde68a;">🔊 Train in Noise</button>
+      <button type="button" class="btn" onclick="openAddVoiceprintVariantPanel()" title="Add another voice state to your voiceprint" style="font-size: 9.5px; padding: 2px 7px; border-color: rgba(16,185,129,0.45); color: #6ee7b7;">➕ Add</button>
     </div>
   `;
 }
@@ -3669,7 +4914,10 @@ function verifySpeakerBiometrics(transcript, alternatives) {
   }
 
   if (window.AFCCVoice.speakerLockEnabled && vp && vp.pitchMeanHz && pitches.length >= 2) {
-    const uttSample = summarizeUtteranceBiometricVector(pitches, centroids, fineFrames, peakSnr);
+    const frameRecs = window.AFCCVoice.utteranceFrameRecords || [];
+    const uttSample = (frameRecs.length >= 2 && typeof extractForegroundOwnerUtteranceVector === 'function')
+      ? extractForegroundOwnerUtteranceVector(frameRecs, vp, peakSnr, hasWakeWord)
+      : summarizeUtteranceBiometricVector(pitches, centroids, fineFrames, peakSnr);
     window.AFCCVoice.lastUtteranceSample = uttSample;
 
     const threshold = window.AFCCVoice.strictnessThreshold || vp.strictnessThreshold || 78;
@@ -3682,8 +4930,11 @@ function verifySpeakerBiometrics(transcript, alternatives) {
       const varTag = (check.matchedVariantId && check.matchedVariantId !== 'primary')
         ? ` [${check.matchedVariantLabel}]`
         : '';
+      const isoTag = (uttSample.noisyClusterIsolated && uttSample.backgroundFramesFiltered > 0)
+        ? ` • 🔊Isolated (${uttSample.backgroundFramesFiltered} bg cut)`
+        : '';
       bioBadge.textContent = check.allowed
-        ? `Verified: ${check.matchPct}%${varTag} (${uttSample.pitchMeanHz}Hz • ${uttSample.vtlCm}cm)`
+        ? `Verified: ${check.matchPct}%${varTag}${isoTag} (${uttSample.pitchMeanHz}Hz • ${uttSample.vtlCm}cm)`
         : `Rejected: ${check.matchPct}% (${uttSample.pitchMeanHz}Hz)`;
       bioBadge.style.color = check.allowed ? '#34d399' : '#fb7185';
     }
@@ -5259,6 +6510,27 @@ async function executeVoiceUiActions(uiActions) {
         if (typeof syncEmails === 'function') syncEmails();
         else if (typeof fetchEmails === 'function') fetchEmails();
         if (typeof fetchEmailProposals === 'function') fetchEmailProposals();
+      } else if (act.type === 'refresh_models') {
+        if (typeof fetchModels === 'function') fetchModels();
+      } else if (act.type === 'refresh_parallel_threads') {
+        if (typeof fetchParallelThreads === 'function') fetchParallelThreads();
+        if (typeof fetchAgentQueue === 'function') fetchAgentQueue();
+      } else if (act.type === 'refresh_skydive') {
+        if (typeof window.SkydiveUI !== 'undefined' && typeof window.SkydiveUI.refresh === 'function') {
+          window.SkydiveUI.refresh(false);
+        }
+      } else if (act.type === 'set_voice_noise_mode' && act.noise_mode) {
+        if (typeof setVoiceNoiseMode === 'function') {
+          setVoiceNoiseMode(act.noise_mode, true);
+        }
+      } else if (act.type === 'open_noisy_voice_trainer') {
+        if (typeof openNoisyVoiceTrainerPanel === 'function') {
+          openNoisyVoiceTrainerPanel();
+        }
+      } else if (act.type === 'refresh_guardian') {
+        if (typeof refreshProactiveGuardianBanner === 'function') {
+          refreshProactiveGuardianBanner();
+        }
       } else if (act.type === 'test_virus_shield') {
         if (typeof testAttachmentVirusShield === 'function') testAttachmentVirusShield();
       } else if (act.type === 'refresh_optimizer') {
@@ -6191,6 +7463,7 @@ async function startBrowserSpeechRecognition(recOpts) {
   window.AFCCVoice.utterancePitchSamples = [];
   window.AFCCVoice.utteranceCentroidSamples = [];
   window.AFCCVoice.utteranceFineFrameSamples = [];
+  window.AFCCVoice.utteranceFrameRecords = [];
   window.AFCCVoice.utterancePeakSnrDb = 0;
 
   if (window.AFCCVoice._recBackoffTimer) {
@@ -6272,26 +7545,38 @@ async function startBrowserSpeechRecognition(recOpts) {
       }
 
       // Biometric Speaker Verification & Background Noise Gate
-      const bioCheck = verifySpeakerBiometrics(captured, collectedAlternatives);
+      // Practice #25: Trim leading background chatter if owner spoke Wake Word mid-utterance
+      const trimInfo = typeof trimBackgroundChatterBeforeWakeWord === 'function'
+        ? trimBackgroundChatterBeforeWakeWord(captured)
+        : { text: captured, trimmed: false };
+      const effectiveCaptured = trimInfo.text || captured;
+      const effectiveAlts = trimInfo.trimmed
+        ? [effectiveCaptured, ...collectedAlternatives]
+        : collectedAlternatives;
+
+      const bioCheck = verifySpeakerBiometrics(effectiveCaptured, effectiveAlts);
       // Clear utterance biometric sample buffers immediately after verification so trailing frames never leak into rec.onend
       window.AFCCVoice.utterancePitchSamples = [];
       window.AFCCVoice.utteranceCentroidSamples = [];
       window.AFCCVoice.utteranceFineFrameSamples = [];
+      window.AFCCVoice.utteranceFrameRecords = [];
       window.AFCCVoice.utterancePeakSnrDb = 0;
+      window.AFCCVoice._lastUtteranceHazardFramesFiltered = 0;
       window.AFCCVoice.lastTurnDispatchedAtMs = Date.now();
       if (!bioCheck.allowed) {
         reportMahadevVoiceTelemetryToBrain({ asrMs, biometricRejected: true });
-        const rejectMsg = `🛡️ ${bioCheck.reason || 'Background audio ignored'} ("${captured}")`;
+        const rejectMsg = `🛡️ ${bioCheck.reason || 'Background audio ignored'} ("${effectiveCaptured}")`;
         if (transcriptEl) {
           if (bioCheck.canAddVariant && window.AFCCVoice.voiceprint) {
             transcriptEl.innerHTML = `
               <div style="display: flex; flex-direction: column; gap: 5px;">
                 <span style="color: #fbbf24;">${escapeHtml(rejectMsg)}</span>
                 <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10px;">
-                  <span style="color: #94a3b8;">Is this your voice (cold / post-sleep)? Add to voiceprint:</span>
-                  <button type="button" class="btn" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(16,185,129,0.5); color: #6ee7b7;" onclick="quickAddRejectedVoiceToVoiceprint('Morning / Post-Sleep')">➕ Morning / Post-Sleep</button>
-                  <button type="button" class="btn" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(56,189,248,0.5); color: #7dd3fc;" onclick="quickAddRejectedVoiceToVoiceprint('Throat Infection / Cold')">➕ Throat Infection / Cold</button>
-                  <button type="button" class="btn" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(168,85,247,0.5); color: #d8b4fe;" onclick="quickAddRejectedVoiceToVoiceprint('CUSTOM')">➕ Custom Label...</button>
+                  <span style="color: #94a3b8;">Is this your voice in noise/cold, or a background speaker?</span>
+                  <button type="button" class="btn" title="Save this noisy-room utterance as an authorized Noisy Room owner voice variant" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(251,191,36,0.55); color: #fde68a;" onclick="quickAddRejectedVoiceToVoiceprint('Noisy Room / Background Voices')">🔊 + Noisy Room Voice</button>
+                  <button type="button" class="btn" title="Tag this voice as a Background Speaker so Mahadev actively rejects it" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(244,63,94,0.5); color: #fda4af;" onclick="quickTagRejectedAsBackgroundVoice()">🚫 Tag as Background Voice</button>
+                  <button type="button" class="btn" title="Add as Morning / Post-Sleep owner variant" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(16,185,129,0.5); color: #6ee7b7;" onclick="quickAddRejectedVoiceToVoiceprint('Morning / Post-Sleep')">➕ Morning</button>
+                  <button type="button" class="btn" title="Add with a custom label" style="font-size: 9.5px; padding: 1px 7px; border-color: rgba(168,85,247,0.5); color: #d8b4fe;" onclick="quickAddRejectedVoiceToVoiceprint('CUSTOM')">➕ Custom...</button>
                 </div>
               </div>`;
           } else {
@@ -6306,11 +7591,12 @@ async function startBrowserSpeechRecognition(recOpts) {
         }
         updateVoiceCopilotUI('🛡️ Speaker Lock: Filtered Audio', 'ready');
         if (window.AFCCVoice.userWantsListening && window.AFCCVoice.continuousMode && !window.AFCCVoice.isSpeaking) {
-          setTimeout(() => startBrowserSpeechRecognition(), 900);
+          const resumeDelayMs = window.AFCCVoice.noiseMode === 'noisy' ? 320 : 650;
+          setTimeout(() => startBrowserSpeechRecognition(), resumeDelayMs);
         }
         return;
       }
-      executeVoiceTurnText(captured, collectedAlternatives);
+      executeVoiceTurnText(effectiveCaptured, effectiveAlts);
     };
 
     rec.onstart = () => {
@@ -6434,6 +7720,9 @@ async function startBrowserSpeechRecognition(recOpts) {
         if (transcriptEl) {
           transcriptEl.innerHTML = `<span style="color: #fbbf24;">No active microphone hardware detected by Windows. Connect a microphone or click any Mahadev command chip below.</span>`;
         }
+      } else if (errCode === 'no-speech') {
+        // Zero-drop survival in grinder/rain/thunder/shouting: never trip error-pause counter on no-speech!
+        window.AFCCVoice._recConsecutiveErrors = 0;
       } else if (errCode === 'network' || errCode === 'aborted') {
         window.AFCCVoice._recConsecutiveErrors = (window.AFCCVoice._recConsecutiveErrors || 0) + 1;
       }
@@ -6636,6 +7925,496 @@ window.processNextJarvisAudioQueueItem = processNextJarvisAudioQueueItem;
 window.skipCurrentJarvisAudioQueuePart = skipCurrentJarvisAudioQueuePart;
 window.clearJarvisAudioQueue = clearJarvisAudioQueue;
 window.resumeParkedJarvisTopicNow = resumeParkedJarvisTopicNow;
+
+// =========================================================================
+// Practices #21–#25: Noisy-Room Acoustic Mode, 2-Stage Multi-Condition Trainer
+// (3s Room Noise / Background Voice Fingerprint + 12s Near-Field Owner Training)
+// and Positive-Negative Background Voice Rejection
+// =========================================================================
+
+function syncVoiceNoiseModeUI() {
+  const mode = (window.AFCCVoice && window.AFCCVoice.noiseMode) || 'adaptive';
+  const btn = document.getElementById('btnVoiceNoiseMode');
+  if (btn) {
+    if (mode === 'extreme') {
+      btn.textContent = '🌪️ Noise: Extreme';
+      btn.style.borderColor = 'rgba(244, 63, 94, 0.7)';
+      btn.style.color = '#fda4af';
+      btn.style.background = 'rgba(244, 63, 94, 0.22)';
+    } else if (mode === 'noisy') {
+      btn.textContent = '🔊 Noise: Noisy Room';
+      btn.style.borderColor = 'rgba(251, 191, 36, 0.65)';
+      btn.style.color = '#fde68a';
+      btn.style.background = 'rgba(245, 158, 11, 0.22)';
+    } else if (mode === 'quiet') {
+      btn.textContent = '🔇 Noise: Quiet Studio';
+      btn.style.borderColor = 'rgba(148, 163, 184, 0.45)';
+      btn.style.color = '#cbd5e1';
+      btn.style.background = 'rgba(148, 163, 184, 0.12)';
+    } else {
+      btn.textContent = '🌊 Noise: Adaptive';
+      btn.style.borderColor = 'rgba(56, 189, 248, 0.5)';
+      btn.style.color = '#7dd3fc';
+      btn.style.background = 'rgba(56, 189, 248, 0.14)';
+    }
+  }
+  const shieldLabel = document.getElementById('voiceNoiseShieldModeBadge');
+  if (shieldLabel) {
+    shieldLabel.textContent = mode === 'extreme'
+      ? '🌪️ Extreme 6-Hazard Shield ON (Motor/Grinder/Wind/Rain/Thunder/Shout)'
+      : (mode === 'noisy'
+        ? '🔊 Multi-Talker Noisy Shield ON'
+        : (mode === 'quiet' ? '🔇 Quiet Studio Shield' : '🌊 Adaptive Auto-Scene Shield'));
+  }
+  // Live-update ALL active WebAudio filter nodes without restarting hardware MediaStream!
+  if (window.AFCCVoice && window.AFCCVoice._highPassNode) {
+    try { window.AFCCVoice._highPassNode.frequency.value = mode === 'extreme' ? 105 : (mode === 'noisy' ? 80 : 65); } catch (e) {}
+  }
+  if (window.AFCCVoice && window.AFCCVoice._highPassStage2Node) {
+    try { window.AFCCVoice._highPassStage2Node.frequency.value = mode === 'extreme' ? 105 : (mode === 'noisy' ? 75 : 40); } catch (e) {}
+  }
+  if (window.AFCCVoice && window.AFCCVoice._presenceEqNode) {
+    try { window.AFCCVoice._presenceEqNode.gain.value = mode === 'extreme' ? 5.5 : (mode === 'noisy' ? 4.0 : (mode === 'adaptive' ? 2.0 : 0.0)); } catch (e) {}
+  }
+  if (window.AFCCVoice && window.AFCCVoice._lowPassNode) {
+    try { window.AFCCVoice._lowPassNode.frequency.value = mode === 'extreme' ? 3150 : 3800; } catch (e) {}
+  }
+  if (window.AFCCVoice && window.AFCCVoice._dynamicsCompNode) {
+    try {
+      window.AFCCVoice._dynamicsCompNode.threshold.value = mode === 'extreme' ? -18 : -24;
+      window.AFCCVoice._dynamicsCompNode.ratio.value = mode === 'extreme' ? 8.0 : 3.0;
+      window.AFCCVoice._dynamicsCompNode.attack.value = mode === 'extreme' ? 0.002 : 0.005;
+    } catch (e) {}
+  }
+  if (window.AFCCVoice && window.AFCCVoice.analyser) {
+    try { window.AFCCVoice.analyser.smoothingTimeConstant = (mode === 'extreme' || mode === 'noisy') ? 0.38 : 0.55; } catch (e) {}
+  }
+  if (typeof updateDynamicNotchFilterBank === 'function') {
+    updateDynamicNotchFilterBank(window.AFCCVoice.stationaryTonalPeaksHz || []);
+  }
+}
+
+async function setVoiceNoiseMode(mode, silent) {
+  const cleanMode = ['quiet', 'adaptive', 'noisy', 'extreme'].includes(String(mode || '').toLowerCase())
+    ? String(mode).toLowerCase()
+    : 'adaptive';
+  window.AFCCVoice.noiseMode = cleanMode;
+  try { localStorage.setItem('afcc_voice_noise_mode', cleanMode); } catch (e) {}
+  syncVoiceNoiseModeUI();
+  try {
+    const res = await fetch('/api/voice/voiceprint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        save_noise_profile: true,
+        noise_mode: cleanMode,
+        ambient_noise_profile: {
+          ambientNoiseRms: Number((window.AFCCVoice.ambientNoiseRms || 0.004).toFixed(5)),
+          barkSpectrum: Array.isArray(window.AFCCVoice.ambientBarkSpectrum) ? window.AFCCVoice.ambientBarkSpectrum.slice(0, 8) : [],
+          tonalPeaksHz: Array.isArray(window.AFCCVoice.stationaryTonalPeaksHz) ? window.AFCCVoice.stationaryTonalPeaksHz.slice(0, 3) : [],
+          detectedScene: window.AFCCVoice.detectedAcousticScene || 'quiet',
+          capturedAt: new Date().toISOString()
+        }
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.profile) {
+        window.AFCCVoice.voiceprint = data.profile;
+        try { localStorage.setItem('afcc_jarvis_voiceprint', JSON.stringify(data.profile)); } catch (e) {}
+      }
+    }
+  } catch (e) {}
+  if (!silent) {
+    const transcriptEl = document.getElementById('voiceTranscriptText');
+    const desc = cleanMode === 'extreme'
+      ? 'Extreme 6-Hazard Shield ON (24 dB/oct 105Hz Wind/Motor Cut + Auto-Notch Hum Bank + Berouti Oversubtraction + Thunder Limiter + p75 Shout-Immune pVAD).'
+      : (cleanMode === 'noisy'
+        ? 'Noisy Room + Multi-Talker Shield ON (80Hz HPF + 1.85kHz Formant Boost + Per-Band Wiener Subtraction + pVAD Owner Clustering).'
+        : (cleanMode === 'quiet'
+          ? 'Quiet Studio Mode ON (65Hz–3800Hz transparent DSP).'
+          : 'Adaptive Auto-Scene Shield ON (auto-detects motor, grinder, rain, wind, thunder & background voices).'));
+    if (transcriptEl) {
+      transcriptEl.innerHTML = `<span style="color: #7dd3fc; font-weight: 600;">🌪️ ${escapeHtml(desc)}</span>`;
+    }
+  }
+}
+
+function cycleVoiceNoiseMode() {
+  const order = ['adaptive', 'noisy', 'extreme', 'quiet'];
+  const cur = (window.AFCCVoice && window.AFCCVoice.noiseMode) || 'adaptive';
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  setVoiceNoiseMode(next, false);
+}
+
+function setNoisyTrainerScenario(label, sceneId) {
+  const inp = document.getElementById('voiceNoisyTrainerLabelInput');
+  if (inp) inp.value = String(label || 'Noisy Room / Background Voices');
+  window.AFCCVoice._selectedNoisyScenario = String(sceneId || 'multi_talker');
+  const extremeScenes = ['motor_hum', 'grinder_machinery', 'wind_gust', 'rain_broadband', 'extreme_mixed'];
+  if (extremeScenes.includes(window.AFCCVoice._selectedNoisyScenario)) {
+    window.AFCCVoice.noiseMode = 'extreme';
+  } else {
+    window.AFCCVoice.noiseMode = 'noisy';
+  }
+  syncVoiceNoiseModeUI();
+  const statusEl = document.getElementById('voiceNoisyTrainerStatus');
+  if (statusEl) {
+    statusEl.innerHTML = `<span style="color: #fde68a;">Selected scenario: <strong>${escapeHtml(label)}</strong> (Mode: <strong>${window.AFCCVoice.noiseMode.toUpperCase()}</strong>). Click <strong>🎙️ Start 15s Noisy Training</strong> while the noise is running!</span>`;
+  }
+}
+
+function openNoisyVoiceTrainerPanel() {
+  const panel = document.getElementById('voiceprintNoisyTrainerPanel');
+  if (panel) panel.style.display = 'block';
+  const activeWake = String((window.AFCCVoice && window.AFCCVoice.wakeWordPhrase) || 'Mahadev').trim() || 'Mahadev';
+  document.querySelectorAll('.vp-wake-word-token').forEach(el => { el.textContent = activeWake; });
+  syncVoiceNoiseModeUI();
+}
+
+function closeNoisyVoiceTrainerPanel() {
+  if (window.AFCCVoice && window.AFCCVoice._noisyTrainerActive) {
+    finishNoisyRoomTrainingNow();
+  }
+  const panel = document.getElementById('voiceprintNoisyTrainerPanel');
+  if (panel) panel.style.display = 'none';
+}
+
+function finishNoisyRoomTrainingNow() {
+  if (typeof window.AFCCVoice._noisyTrainerFinishCallback === 'function') {
+    const fn = window.AFCCVoice._noisyTrainerFinishCallback;
+    window.AFCCVoice._noisyTrainerFinishCallback = null;
+    fn();
+  }
+}
+
+async function startNoisyRoomMultiConditionTraining() {
+  if (window.AFCCVoice.isCalibrating || window.AFCCVoice._noisyTrainerActive) return;
+  const statusEl = document.getElementById('voiceNoisyTrainerStatus');
+  const badgeEl = document.getElementById('voiceNoisyTrainerBadge');
+  const progEl = document.getElementById('voiceNoisyTrainerProgressFill');
+  const btnStart = document.getElementById('btnStartNoisyRoomTraining');
+  const btnFinish = document.getElementById('btnFinishNoisyRoomTrainingNow');
+  const labelInp = document.getElementById('voiceNoisyTrainerLabelInput');
+  const saveBgChk = document.getElementById('chkSaveStage1BackgroundAsNegative');
+  const variantLabel = (labelInp && labelInp.value.trim()) ? labelInp.value.trim() : 'Noisy Room / Background Voices';
+
+  if (window.AFCCVoice.isSpeaking) stopAfccVoiceSpeaking();
+  const shouldResume = pauseSpeechRecognitionForAudioCapture();
+  const okDsp = await ensureJarvisAudioDspPipeline();
+  if (!okDsp) {
+    if (statusEl) statusEl.innerHTML = '<span style="color: #fb7185;">⚠️ Microphone access is required for Noisy-Room training.</span>';
+    resumeSpeechRecognitionAfterAudioCapture(shouldResume);
+    return;
+  }
+
+  // Ensure noisy-room DSP filter is active during training
+  window.AFCCVoice.noiseMode = 'noisy';
+  syncVoiceNoiseModeUI();
+
+  window.AFCCVoice._noisyTrainerActive = true;
+  window.AFCCVoice.isCapturingAmbientNoise = true;
+  window.AFCCVoice.isCalibrating = false;
+  window.AFCCVoice.calibrationAmbientBarkSamples = [];
+  window.AFCCVoice.calibrationAmbientRmsSamples = [];
+  window.AFCCVoice.calibrationFrameRecords = [];
+  window.AFCCVoice.calibrationPitchSamples = [];
+  window.AFCCVoice.calibrationCentroidSamples = [];
+  window.AFCCVoice.calibrationFineFrameSamples = [];
+  window.AFCCVoice.calibrationPeakSnrDb = 0;
+  window.AFCCVoice.calibrationPeakRms = 0;
+
+  if (btnStart) btnStart.disabled = true;
+  if (btnFinish) btnFinish.style.display = 'inline-block';
+  if (statusEl) {
+    statusEl.innerHTML = '<span style="color: #fbbf24; font-weight: 700;">🤫 STAGE 1 (3s): Stay SILENT while your real room noise / TV / background voices play — fingerprinting ambient noise floor...</span>';
+  }
+
+  const stage1Ms = 3000;
+  const stage2Ms = 12000;
+  const totalMs = stage1Ms + stage2Ms;
+  const startedAt = Date.now();
+  let stage1Complete = false;
+  let capturedAmbientProfile = null;
+  let stage1BgFrames = [];
+
+  const tickId = setInterval(() => {
+    const elapsed = Date.now() - startedAt;
+    const pct = Math.min(100, Math.round((elapsed / totalMs) * 100));
+    if (progEl) progEl.style.width = `${pct}%`;
+
+    if (!stage1Complete && elapsed >= stage1Ms) {
+      stage1Complete = true;
+      window.AFCCVoice.isCapturingAmbientNoise = false;
+
+      // Average captured ambient 8-band Bark spectrum & RMS floor
+      const bSamps = window.AFCCVoice.calibrationAmbientBarkSamples || [];
+      const rSamps = window.AFCCVoice.calibrationAmbientRmsSamples || [];
+      const meanBark = [0, 0, 0, 0, 0, 0, 0, 0];
+      if (bSamps.length > 0) {
+        for (let i = 0; i < bSamps.length; i++) {
+          for (let b = 0; b < 8; b++) meanBark[b] += Number(bSamps[i][b] || 0);
+        }
+        for (let b = 0; b < 8; b++) meanBark[b] = Number((meanBark[b] / bSamps.length).toFixed(2));
+        window.AFCCVoice.ambientBarkSpectrum = meanBark.slice();
+        window.AFCCVoice._ambientBarkInitialized = true;
+      }
+      const meanRms = rSamps.length > 0
+        ? (rSamps.reduce((a, b) => a + b, 0) / rSamps.length)
+        : (window.AFCCVoice.ambientNoiseRms || 0.008);
+      window.AFCCVoice.ambientNoiseRms = Math.min(0.35, Math.max(0.002, meanRms));
+      const chosenScene = window.AFCCVoice._selectedNoisyScenario || window.AFCCVoice.detectedAcousticScene || 'noisy';
+      capturedAmbientProfile = {
+        ambientNoiseRms: Number(window.AFCCVoice.ambientNoiseRms.toFixed(5)),
+        barkSpectrum: meanBark,
+        tonalPeaksHz: Array.isArray(window.AFCCVoice.stationaryTonalPeaksHz) ? window.AFCCVoice.stationaryTonalPeaksHz.slice(0, 3) : [],
+        detectedScene: chosenScene,
+        samplesCount: bSamps.length,
+        capturedAt: new Date().toISOString()
+      };
+      stage1BgFrames = (window.AFCCVoice.calibrationFrameRecords || []).filter(r => r && r.isAmbientStage);
+
+      // Start Stage 2: Owner near-field voice capture over live background noise!
+      window.AFCCVoice.calibrationFrameRecords = [];
+      window.AFCCVoice.calibrationPitchSamples = [];
+      window.AFCCVoice.calibrationCentroidSamples = [];
+      window.AFCCVoice.calibrationFineFrameSamples = [];
+      window.AFCCVoice.isCalibrating = true;
+
+      if (statusEl) {
+        const bgNote = stage1BgFrames.length >= 2
+          ? ` (captured ${stage1BgFrames.length} background-voice frames to suppress!)`
+          : ` (room floor ${(window.AFCCVoice.ambientNoiseRms * 1000).toFixed(1)} mV locked)`;
+        statusEl.innerHTML = `<span style="color: #34d399; font-weight: 700;">🎙️ STAGE 2 (12s): SPEAK NATURALLY NOW over the background noise!${escapeHtml(bgNote)} Read the 3 prompts above aloud.</span>`;
+      }
+    }
+
+    const remSec = Math.max(0, (totalMs - elapsed) / 1000);
+    if (badgeEl) {
+      if (!stage1Complete) {
+        badgeEl.textContent = `🤫 Noise Floor ${(Math.max(0, (stage1Ms - elapsed) / 1000)).toFixed(1)}s`;
+      } else {
+        const cnt = (window.AFCCVoice.calibrationFrameRecords || []).length;
+        badgeEl.textContent = `🎙️ Speak ${remSec.toFixed(1)}s • ${cnt} frames`;
+      }
+    }
+  }, 140);
+
+  let finished = false;
+  const finalizeNoisyTraining = async () => {
+    if (finished) return;
+    finished = true;
+    clearInterval(tickId);
+    if (window.AFCCVoice._noisyTrainerTimeoutId) {
+      clearTimeout(window.AFCCVoice._noisyTrainerTimeoutId);
+      window.AFCCVoice._noisyTrainerTimeoutId = null;
+    }
+    window.AFCCVoice._noisyTrainerFinishCallback = null;
+    window.AFCCVoice._noisyTrainerActive = false;
+    window.AFCCVoice.isCapturingAmbientNoise = false;
+    window.AFCCVoice.isCalibrating = false;
+    if (btnStart) btnStart.disabled = false;
+    if (btnFinish) btnFinish.style.display = 'none';
+    if (progEl) progEl.style.width = '100%';
+
+    const rawRecs = (window.AFCCVoice.calibrationFrameRecords || []).filter(r => r && !r.isAmbientStage && r.pitchHz >= 65 && r.pitchHz <= 450);
+    if (rawRecs.length < 4) {
+      if (badgeEl) badgeEl.textContent = `⚠️ ${rawRecs.length}/4 frames`;
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color: #fb7185;">⚠️ Captured only ${rawRecs.length} voiced frames (need at least 4). Speak slightly closer to your laptop mic and try again.</span>`;
+      }
+      resumeSpeechRecognitionAfterAudioCapture(shouldResume);
+      return;
+    }
+
+    // Near-field top-energy + harmonicity isolation: strips weaker far-field background voices during noisy training!
+    const sortedByRms = rawRecs.slice().sort((a, b) => b.rms - a.rms);
+    const keepCount = Math.max(4, Math.ceil(sortedByRms.length * 0.60));
+    let cleanOwnerRecs = sortedByRms.slice(0, keepCount);
+    const highClarity = cleanOwnerRecs.filter(r => (r.harmonicity || 0) >= 0.40);
+    if (highClarity.length >= 4) cleanOwnerRecs = highClarity;
+
+    const ownerVec = summarizeUtteranceBiometricVector(
+      cleanOwnerRecs.map(r => r.pitchHz),
+      cleanOwnerRecs.map(r => r.centroidHz).filter(c => c > 0),
+      cleanOwnerRecs.map(r => r.fineFeat).filter(Boolean),
+      window.AFCCVoice.calibrationPeakSnrDb || 12
+    );
+    ownerVec.environment = 'noisy';
+    ownerVec.noiseMode = 'noisy';
+    ownerVec.ambientNoiseRms = capturedAmbientProfile ? capturedAmbientProfile.ambientNoiseRms : Number((window.AFCCVoice.ambientNoiseRms || 0.008).toFixed(5));
+    ownerVec.voicedFrames = cleanOwnerRecs.length;
+    ownerVec.backgroundFramesDiscarded = Math.max(0, rawRecs.length - cleanOwnerRecs.length);
+
+    try {
+      let data = null;
+      if (window.AFCCVoice.voiceprint && Number(window.AFCCVoice.voiceprint.pitchMeanHz || 0) > 0) {
+        const res = await fetch('/api/voice/voiceprint', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            add_variant: true,
+            label: variantLabel,
+            environment: 'noisy',
+            noise_mode: 'noisy',
+            ambient_noise_profile: capturedAmbientProfile,
+            variant: ownerVec
+          })
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error((data && data.message) || `HTTP ${res.status}`);
+      } else {
+        // First-time enrollment directly in noisy conditions!
+        ownerVec.label = variantLabel;
+        ownerVec.strictnessThreshold = window.AFCCVoice.strictnessThreshold || 78;
+        ownerVec.autoRefineEnabled = window.AFCCVoice.autoRefineEnabled !== false;
+        ownerVec.ambientNoiseProfile = capturedAmbientProfile;
+        ownerVec.noiseMode = 'noisy';
+        const res = await fetch('/api/voice/voiceprint', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            profile: ownerVec,
+            stage_only: false,
+            confirmed: true
+          })
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error((data && data.message) || `HTTP ${res.status}`);
+      }
+
+      // Optionally save Stage-1 background speaker voice as a Negative Rejection Profile!
+      let negSavedNote = '';
+      if ((!saveBgChk || saveBgChk.checked) && stage1BgFrames.length >= 3) {
+        const bgVec = summarizeUtteranceBiometricVector(
+          stage1BgFrames.map(r => r.pitchHz),
+          stage1BgFrames.map(r => r.centroidHz).filter(c => c > 0),
+          stage1BgFrames.map(r => r.fineFeat).filter(Boolean),
+          8
+        );
+        // Safety check: only save as negative profile if its pitch/VTL differs meaningfully from the owner!
+        const pitchDelta = Math.abs((bgVec.pitchMeanHz || 0) - (ownerVec.pitchMeanHz || 0));
+        const vtlDelta = Math.abs((bgVec.vtlCm || 0) - (ownerVec.vtlCm || 0));
+        if (pitchDelta >= 18 || vtlDelta >= 1.2) {
+          const negRes = await fetch('/api/voice/voiceprint', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              add_negative_profile: true,
+              label: 'Room Background Voice',
+              negative_profile: bgVec,
+              ambient_noise_profile: capturedAmbientProfile
+            })
+          });
+          if (negRes.ok) {
+            const negData = await negRes.json();
+            if (negData && negData.profile) data = negData;
+            negSavedNote = ` • 🚫 Auto-enrolled background voice (${bgVec.pitchMeanHz}Hz) for active suppression!`;
+          }
+        }
+      }
+
+      if (data && data.profile) {
+        window.AFCCVoice.voiceprint = data.profile;
+        window.AFCCVoice.speakerLockEnabled = true;
+        try {
+          localStorage.setItem('afcc_jarvis_voiceprint', JSON.stringify(data.profile));
+          localStorage.setItem('afcc_voice_noise_mode', 'noisy');
+        } catch (e) {}
+      }
+      syncVoiceNoiseModeUI();
+      syncVoiceProfileSelectors();
+      renderVoiceprintVariantsStrip();
+      if (typeof renderVoiceprintSandboxPanel === 'function') renderVoiceprintSandboxPanel();
+
+      if (badgeEl) badgeEl.textContent = `✅ Trained (${ownerVec.pitchMeanHz}Hz • Noisy)`;
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color: #34d399; font-weight: 600;">✅ Noisy-Room Training Complete! Locked "${escapeHtml(variantLabel)}" (${ownerVec.pitchMeanHz}Hz • VTL ${ownerVec.vtlCm}cm • filtered ${ownerVec.backgroundFramesDiscarded} bg frames)${escapeHtml(negSavedNote)}</span>`;
+      }
+      speakAfccVoiceText(
+        `Noisy room voice training complete at ${ownerVec.pitchMeanHz} Hertz. Multi-talker noise shield is now active.`,
+        () => resumeSpeechRecognitionAfterAudioCapture(shouldResume)
+      );
+    } catch (err) {
+      if (badgeEl) badgeEl.textContent = '⚠️ Save Error';
+      if (statusEl) statusEl.innerHTML = `<span style="color: #fb7185;">⚠️ Could not save noisy voiceprint: ${escapeHtml(err.message)}</span>`;
+      resumeSpeechRecognitionAfterAudioCapture(shouldResume);
+    }
+  };
+
+  window.AFCCVoice._noisyTrainerFinishCallback = finalizeNoisyTraining;
+  window.AFCCVoice._noisyTrainerTimeoutId = setTimeout(finalizeNoisyTraining, totalMs);
+}
+
+async function quickTagRejectedAsBackgroundVoice() {
+  const sample = window.AFCCVoice && window.AFCCVoice.lastRejectedUtteranceSample;
+  if (!sample || !Number(sample.pitchMeanHz || 0)) {
+    openNoisyVoiceTrainerPanel();
+    return;
+  }
+  const label = (window.prompt('Name this background speaker / noise source to actively suppress (e.g. TV, Family, Colleague):', 'Room Background Voice') || '').trim();
+  if (!label) return;
+  const transcriptEl = document.getElementById('voiceTranscriptText');
+  try {
+    const res = await fetch('/api/voice/voiceprint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        add_negative_profile: true,
+        label,
+        negative_profile: sample
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.profile) throw new Error((data && data.message) || `HTTP ${res.status}`);
+    window.AFCCVoice.voiceprint = data.profile;
+    try { localStorage.setItem('afcc_jarvis_voiceprint', JSON.stringify(data.profile)); } catch (e) {}
+    renderVoiceprintVariantsStrip();
+    if (transcriptEl) {
+      transcriptEl.innerHTML = `<span style="color: #fda4af; font-weight: 600;">🚫 Tagged "${escapeHtml(label)}" (${Math.round(sample.pitchMeanHz)}Hz) as a Background Speaker — Mahadev will actively reject this voice!</span>`;
+    }
+  } catch (err) {
+    if (transcriptEl) {
+      transcriptEl.innerHTML = `<span style="color: #fb7185;">⚠️ Could not save background voice profile: ${escapeHtml(err.message)}</span>`;
+    }
+  }
+}
+
+async function removeNegativeBackgroundProfile(negId) {
+  if (!negId) return;
+  try {
+    const res = await fetch('/api/voice/voiceprint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ remove_negative_profile_id: negId })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.profile) {
+        window.AFCCVoice.voiceprint = data.profile;
+        try { localStorage.setItem('afcc_jarvis_voiceprint', JSON.stringify(data.profile)); } catch (e) {}
+      }
+      renderVoiceprintVariantsStrip();
+    }
+  } catch (e) {}
+}
+
+window.syncVoiceNoiseModeUI = syncVoiceNoiseModeUI;
+window.setVoiceNoiseMode = setVoiceNoiseMode;
+window.cycleVoiceNoiseMode = cycleVoiceNoiseMode;
+window.openNoisyVoiceTrainerPanel = openNoisyVoiceTrainerPanel;
+window.closeNoisyVoiceTrainerPanel = closeNoisyVoiceTrainerPanel;
+window.startNoisyRoomMultiConditionTraining = startNoisyRoomMultiConditionTraining;
+window.finishNoisyRoomTrainingNow = finishNoisyRoomTrainingNow;
+window.quickTagRejectedAsBackgroundVoice = quickTagRejectedAsBackgroundVoice;
+window.removeNegativeBackgroundProfile = removeNegativeBackgroundProfile;
+window.setNoisyTrainerScenario = setNoisyTrainerScenario;
+window.analyzeAcousticFrameHazards = analyzeAcousticFrameHazards;
+window.updateDynamicNotchFilterBank = updateDynamicNotchFilterBank;
+window.extractForegroundOwnerUtteranceVector = extractForegroundOwnerUtteranceVector;
+window.trimBackgroundChatterBeforeWakeWord = trimBackgroundChatterBeforeWakeWord;
+
+setTimeout(() => { try { syncVoiceNoiseModeUI(); } catch (e) {} }, 350);
 
 // [MV-03] Lifecycle battery & hardware microphone guards across hidden tabs & page unload
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {

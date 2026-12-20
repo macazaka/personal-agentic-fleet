@@ -1,3 +1,14 @@
 # Global repository code owner
 * @macazaka
 
+# Spec-Driven Development (SDD) Constitution, Specs, CPG/GNN/RL & Rust Micro-Kernel Governance
+/specs/ @macazaka
+/fleet/sdd/ @macazaka
+/rust/paf_sdd_core/ @macazaka
+/.agents/ @macazaka
+
+# Multi-Developer Backlog Manifest, Workflows & 6-Surface Legal Indemnification Protection
+/.github/projects/ @macazaka
+/.github/workflows/ @macazaka
+/DISCLAIMER.md @macazaka
+/LICENSE @macazaka

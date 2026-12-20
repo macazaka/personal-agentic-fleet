@@ -51,10 +51,12 @@ JS_LOAD_ORDER = [
     "tests.js",
     "backlog.js",
     "optimizer.js",
+    "skydive.js",
     "health.js",
     "settings.js",
     "create_agent.js",
     "fleet_navigator.js",
+    "sdd.js",
     "app.js",
 ]
 

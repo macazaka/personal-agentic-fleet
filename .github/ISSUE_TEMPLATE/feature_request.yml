@@ -1,16 +1,22 @@
 name: 💡 Feature Request
-description: Propose a new feature, enhancement, or tool integration for Personal Agentic Fleet.
-title: "[FEATURE]: "
-labels: ["enhancement"]
+description: Propose a new feature, enhancement, or tool integration for Personal Agentic Fleet (auto-synced with Multi-Developer Backlog & SDD).
+title: "[FEATURE][BKL-MZ-macazaka-0000]: "
+labels: ["enhancement", "backlog", "sdd:tracked"]
 body:
   - type: markdown
     attributes:
       value: |
-        We welcome proposals for new features! Please describe your idea and how it aligns with the zero-token microkernel architecture.
+        We welcome proposals for new features! Items are synchronized bidirectionally with the **Multi-Developer Backlog (`BKL-<INITIALS>-<GITHUB_USER>-<NNNN>`)** and executed via **Spec-Driven Development (SDD)**.
+  - type: input
+    id: developer_owner
+    attributes:
+      label: Developer GitHub User ID / Initials (Optional)
+      description: "Who is proposing or working on this item? (e.g., @macazaka / MZ)"
+      placeholder: "@macazaka (MZ)"
   - type: textarea
     id: problem
     attributes:
-      label: Problem Statement
+      label: Problem Statement (HLR Context)
       description: Is your feature request related to a problem or limitation?
       placeholder: I'm always frustrated when...
     validations:
@@ -18,20 +24,19 @@ body:
   - type: textarea
     id: solution
     attributes:
-      label: Proposed Solution / Enhancement
-      description: Describe the solution you'd like to see implemented.
+      label: Proposed Solution / Acceptance Criteria (REQ-*)
+      description: Describe the solution and verifiable acceptance criteria.
       placeholder: Add support for...
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternative Solutions Considered
-      description: Any alternative approaches or workarounds you have considered.
+      label: Alternative Solutions & Tier-0 Resource Impact
+      description: Any alternative approaches considered and zero-token / low-RAM considerations.
   - type: checkboxes
     id: contribution
     attributes:
-      label: Contribution
+      label: Contribution & SDD Track
       options:
-        - label: I would be willing to submit a pull request implementing this feature.
-
+        - label: I would be willing to submit a pull request following PAF's Spec-Driven Development (SDD) workflow.

@@ -29,16 +29,65 @@ def get_models(handler: Any, parsed_url: urllib.parse.ParseResult):
     handler._send_json({
         "models": srv.get_available_models(),
         "active_model": srv.get_active_model(),
+        "active_effort": srv.get_active_thinking_effort(),
+        "ide_sync": srv.get_ide_model_sync_status(),
+        "sync_state": srv.get_antigravity_model_sync_state(),
     })
 
 
 @router.post("/api/antigravity/models")
 def post_models(handler: Any, body: Dict[str, Any]):
-    model_name = body.get("model", "")
-    success = srv.set_active_model(model_name)
+    if "follow_ide_model" in body and not body.get("model") and not body.get("effort"):
+        ide_status = srv.set_follow_ide_model_enabled(bool(body.get("follow_ide_model")))
+        handler._send_json({
+            "status": "success",
+            "model": srv.get_active_model(),
+            "active_effort": srv.get_active_thinking_effort(),
+            "ide_sync": ide_status,
+        })
+        return
+
+    model_name = str(body.get("model") or "").strip()
+    effort_val = str(body.get("effort") or "").strip() or None
+    if "follow_ide_model" in body:
+        srv.set_follow_ide_model_enabled(bool(body.get("follow_ide_model")))
+
+    if model_name:
+        success = srv.set_active_model(model_name, effort=effort_val)
+        resolved = srv.resolve_model_and_effort(srv.get_active_model(), srv.get_active_thinking_effort())
+    elif effort_val:
+        resolved = srv.set_active_thinking_effort(effort_val)
+        success = True
+    else:
+        success = False
+        resolved = srv.resolve_model_and_effort(srv.get_active_model(), srv.get_active_thinking_effort())
+
     handler._send_json({
         "status": "success" if success else "error",
-        "model": srv.get_active_model()
+        "model": srv.get_active_model(),
+        "active_effort": srv.get_active_thinking_effort(),
+        "resolved": resolved,
+        "ide_sync": srv.get_ide_model_sync_status(),
+    })
+
+
+@router.post("/api/antigravity/models/sync")
+def post_models_sync(handler: Any, body: Dict[str, Any]):
+    raw_interval = body.get("sync_interval_hours")
+    if raw_interval is not None and raw_interval != "":
+        try:
+            srv.set_antigravity_model_sync_interval(float(raw_interval))
+        except (TypeError, ValueError):
+            pass
+    run_sync = bool(body.get("sync_now", True))
+    if run_sync:
+        srv.sync_antigravity_cli_models(blocking=True, force=True, trigger="manual_ui")
+    sync_state = srv.get_antigravity_model_sync_state()
+    handler._send_json({
+        "status": "success" if not sync_state.get("last_error") else "warning",
+        "active_model": srv.get_active_model(),
+        "models": srv.get_available_models(),
+        "sync_state": sync_state,
     })
 
 
@@ -99,6 +148,8 @@ def post_command(handler: Any, body: Dict[str, Any]):
     cmd = body.get("command", "")
     images = body.get("images", [])
     model = body.get("model", None)
+    effort = body.get("effort", None)
+    thread_id = str(body.get("thread_id") or "main").strip() or "main"
     voice_origin = bool(body.get("voice_origin", False))
     request_id = str(body.get("request_id") or "").strip()
     try:
@@ -108,10 +159,69 @@ def post_command(handler: Any, body: Dict[str, Any]):
             model=model,
             voice_origin=voice_origin,
             request_id=request_id,
+            thread_id=thread_id,
+            effort=effort,
         )
     except TypeError:
         # Preserve compatibility if a unit test monkeypatches execute_dashboard_command with old signature
         res = srv.execute_dashboard_command(cmd, images=images, model=model)
+    handler._send_json(res)
+
+
+@router.get("/api/antigravity/threads")
+def get_threads(handler: Any, parsed_url: urllib.parse.ParseResult):
+    handler._send_json(srv.list_parallel_threads())
+
+
+@router.post("/api/antigravity/threads")
+def post_threads(handler: Any, body: Dict[str, Any]):
+    action = str(body.get("action") or "create").strip().lower()
+    tid = str(body.get("thread_id") or "").strip()
+    if action == "create":
+        created = srv.create_parallel_thread(
+            title=str(body.get("title") or ""),
+            model=body.get("model"),
+            effort=body.get("effort"),
+            select=bool(body.get("select", True)),
+        )
+        handler._send_json({"status": "success", "thread": created, "threads_state": srv.list_parallel_threads()})
+        return
+    if action == "select":
+        handler._send_json(srv.select_parallel_thread(tid or "main"))
+        return
+    if action == "update":
+        updated = srv.update_parallel_thread(
+            tid or "main",
+            title=body.get("title"),
+            model=body.get("model"),
+            effort=body.get("effort"),
+        )
+        handler._send_json({
+            "status": "success" if updated else "not_found",
+            "thread": updated,
+            "threads_state": srv.list_parallel_threads(),
+        })
+        return
+    if action == "clear":
+        ok = srv.clear_parallel_thread(tid or "main")
+        handler._send_json({"status": "success" if ok else "not_found", "threads_state": srv.list_parallel_threads()})
+        return
+    if action == "delete":
+        ok = srv.delete_parallel_thread(tid)
+        handler._send_json({"status": "success" if ok else "error", "threads_state": srv.list_parallel_threads()})
+        return
+    handler._send_json({"status": "error", "message": f"Unsupported thread action '{action}'"}, 400)
+
+
+@router.post("/api/antigravity/parallel_dispatch")
+def post_parallel_dispatch(handler: Any, body: Dict[str, Any]):
+    res = srv.dispatch_parallel_fanout(
+        prompt=str(body.get("prompt") or ""),
+        models=body.get("models") if isinstance(body.get("models"), list) else None,
+        tasks=body.get("tasks") if isinstance(body.get("tasks"), list) else None,
+        images=body.get("images") if isinstance(body.get("images"), list) else None,
+        select_first_thread=bool(body.get("select_first_thread", True)),
+    )
     handler._send_json(res)
 
 

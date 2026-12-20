@@ -1,0 +1,31 @@
+{
+  "spec_id": "SDD-AUTO-004",
+  "title": "Zero-HITL Autonomous SDD Execution (Auto Deep-Research, HLR-to-Verified Automation & Single Pre-Commit Sign-Off Before GitHub Go-Live)",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "version": "1.0.0",
+  "created_at": "2026-12-20T15:13:39+05:30",
+  "updated_at": "2026-12-20T15:13:39+05:30",
+  "requirements": [
+    "REQ-AUTO-001",
+    "REQ-AUTO-002",
+    "REQ-AUTO-003",
+    "REQ-AUTO-004",
+    "REQ-AUTO-005"
+  ],
+  "planned_files": [
+    "specs/CONSTITUTION.md",
+    ".agents/rules/sdd-constitution.md",
+    ".agents/skills/sdd-workflow/SKILL.md",
+    "fleet/sdd/spec_engine.py",
+    "fleet/sdd/autonomous_pipeline.py",
+    "fleet/sdd/intelligent_systems.py",
+    "fleet/sdd/hook_runner.py",
+    "fleet/sdd/github_devops_gate.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/static/js/sdd.js",
+    "tests/test_sdd_engine_tdd.py",
+    "tests/test_mandatory_fleet_integrations.py"
+  ]
+}

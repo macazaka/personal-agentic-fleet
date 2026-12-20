@@ -628,6 +628,13 @@ def enforce_all_user_data_encrypted_at_rest(target_data_dir: Optional[Path] = No
         if tok_path.is_file():
             candidate_json_files.append(tok_path)
 
+    # Auto-migrate any plaintext per-laptop Google OAuth credentials.json into DPAPI-encrypted user vault
+    try:
+        from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
+        GoogleOAuthClientVault(data_dir=root_dir).load_decrypted_client_config(allow_auto_migrate=True)
+    except Exception:
+        pass
+
     for jpath in candidate_json_files:
         rel_label = str(jpath.relative_to(root_dir)).replace("\\", "/")
         if is_json_file_encrypted_at_rest(jpath):

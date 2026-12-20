@@ -80,6 +80,8 @@
       const tabBacklog = document.getElementById('tabBtnBacklog');
       const tabOptimizer = document.getElementById('tabBtnOptimizer');
       const tabObservability = document.getElementById('tabBtnObservability');
+      const tabSkydive = document.getElementById('tabBtnSkydive');
+      const tabSdd = document.getElementById('tabBtnSdd');
       const viewOverview = document.getElementById('viewOverview');
       const viewAg = document.getElementById('viewAntigravity');
       const viewHealth = document.getElementById('viewHealth');
@@ -87,6 +89,8 @@
       const viewBacklog = document.getElementById('viewBacklog');
       const viewOptimizer = document.getElementById('viewOptimizer');
       const viewObservability = document.getElementById('viewObservability');
+      const viewSkydive = document.getElementById('viewSkydive');
+      const viewSdd = document.getElementById('tab-sdd');
       const viewStage = document.getElementById('viewActiveAgentStage');
 
       // Reset tabs
@@ -101,6 +105,11 @@
       if (viewBacklog) viewBacklog.style.display = 'none';
       if (viewOptimizer) viewOptimizer.style.display = 'none';
       if (viewObservability) viewObservability.style.display = 'none';
+      if (viewSkydive) viewSkydive.style.display = 'none';
+      if (viewSdd) viewSdd.style.display = 'none';
+      if (tab !== 'skydive' && typeof SkydiveUI !== 'undefined' && typeof SkydiveUI.stopPolling === 'function') {
+        SkydiveUI.stopPolling();
+      }
       if (viewStage) viewStage.style.display = 'none';
 
       if (agInterval && tab !== 'antigravity' && !window.isAgRightDocked) {
@@ -157,6 +166,14 @@
         if (tabObservability) tabObservability.classList.add('active');
         if (viewObservability) viewObservability.style.display = 'flex';
         if (typeof fetchObservabilityDashboard === 'function') fetchObservabilityDashboard(false);
+      } else if (tab === 'skydive') {
+        if (tabSkydive) tabSkydive.classList.add('active');
+        if (viewSkydive) viewSkydive.style.display = 'flex';
+        if (typeof SkydiveUI !== 'undefined' && typeof SkydiveUI.startPolling === 'function') SkydiveUI.startPolling();
+      } else if (tab === 'sdd') {
+        if (tabSdd) tabSdd.classList.add('active');
+        if (viewSdd) viewSdd.style.display = 'flex';
+        if (window.AFCC_SDD && typeof window.AFCC_SDD.loadSddCockpit === 'function') window.AFCC_SDD.loadSddCockpit();
       }
       if (typeof FleetNavigator !== 'undefined' && typeof FleetNavigator.syncActiveTabUI === 'function') {
         FleetNavigator.syncActiveTabUI(tab);
@@ -430,3 +447,86 @@ window.fetchVersion = fetchVersion;
 window.openReleaseNotesModal = openReleaseNotesModal;
 window.closeReleaseNotesModal = closeReleaseNotesModal;
 window.renderReleaseNotesMarkdown = renderReleaseNotesMarkdown;
+
+function renderProactiveGuardianReport(rep) {
+  const badge = document.getElementById('guardianScoreBadge');
+  const meta = document.getElementById('guardianSummaryMeta');
+  const details = document.getElementById('guardianDetailsRow');
+  if (!rep || !badge) return;
+  const score = Number(rep.overall_health_score ?? 100);
+  const fixedCnt = Number(rep.auto_fixes_applied_count ?? 0);
+  const hitlCnt = Number(rep.hitl_proposals_count ?? 0);
+  const ps = rep.pillar_scores || {};
+  badge.textContent = `4-Pillar Health: ${score}/100 • ${fixedCnt} Auto-Fixed • ${hitlCnt} HITL`;
+  badge.style.color = score >= 85 ? '#34d399' : (score >= 65 ? '#fbbf24' : '#fb7185');
+  if (meta) {
+    meta.textContent = `PAF ${ps.paf_core ?? 100}% • Agents ${ps.agents_and_integrations ?? 100}% • Outcomes ${ps.agent_outcomes ?? 100}% • Laptop ${ps.laptop_health ?? 100}%`;
+  }
+  if (details) {
+    const fixes = Array.isArray(rep.auto_fixes_applied) ? rep.auto_fixes_applied : [];
+    const hitls = Array.isArray(rep.hitl_proposals) ? rep.hitl_proposals : [];
+    if (fixes.length === 0 && hitls.length === 0) {
+      details.style.display = 'none';
+      details.innerHTML = '';
+      return;
+    }
+    const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+    const fixChips = fixes.map(f => `<span class="badge" style="background: rgba(16,185,129,0.16); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.35); font-size: 10px;">✅ ${esc(f.action)} (${esc(f.before)} → ${esc(f.after)})</span>`).join(' ');
+    const hitlChips = hitls.map(h => {
+      if (h.action_type === 'reauthorize_gmail') {
+        return `<button type="button" class="btn" title="${esc(h.recommendation)}" onclick="if(typeof reauthorizeGmailInBrowser==='function'){reauthorizeGmailInBrowser();}" style="font-size: 10px; padding: 2px 8px; border-color: rgba(251,191,36,0.55); color: #fde68a;">${esc(h.title)}</button>`;
+      }
+      if (h.action_type === 'open_optimizer_startup' || h.action_type === 'open_optimizer_power') {
+        return `<button type="button" class="btn" title="${esc(h.recommendation)}" onclick="if(typeof switchView==='function'){switchView('optimizer');}" style="font-size: 10px; padding: 2px 8px; border-color: rgba(56,189,248,0.5); color: #7dd3fc;">${esc(h.title)}</button>`;
+      }
+      return `<span class="badge" title="${esc(h.recommendation)}" style="background: rgba(245,158,11,0.16); color: #fde68a; border: 1px solid rgba(251,191,36,0.35); font-size: 10px;">⚠️ ${esc(h.title)}</span>`;
+    }).join(' ');
+    details.style.display = 'flex';
+    details.style.flexWrap = 'wrap';
+    details.style.gap = '6px';
+    details.innerHTML = `${fixChips} ${hitlChips}`;
+  }
+}
+
+async function refreshProactiveGuardianBanner() {
+  try {
+    const res = await fetch('/api/guardian/status');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.latest_report) {
+      renderProactiveGuardianReport(data.latest_report);
+    }
+  } catch (e) {}
+}
+
+async function runProactiveGuardianSweepFromUI() {
+  const btn = document.getElementById('btnRunGuardianSweep');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Auto-Healing...';
+  }
+  try {
+    const res = await fetch('/api/guardian/sweep', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ auto_fix_low_risk: true, trigger: 'dashboard_ui' })
+    });
+    if (res.ok) {
+      const rep = await res.json();
+      renderProactiveGuardianReport(rep);
+      if (typeof showToast === 'function') {
+        showToast(`🤖 Guardian Sweep: ${rep.overall_health_score}/100 • ${rep.auto_fixes_applied_count} Low-Risk Auto-Fixed • ${rep.hitl_proposals_count} HITL`, 'success');
+      }
+    }
+  } catch (e) {
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '⚡ Auto-Heal Sweep Now';
+    }
+  }
+}
+
+window.refreshProactiveGuardianBanner = refreshProactiveGuardianBanner;
+window.runProactiveGuardianSweepFromUI = runProactiveGuardianSweepFromUI;
+setTimeout(() => { try { refreshProactiveGuardianBanner(); } catch (e) {} }, 1200);

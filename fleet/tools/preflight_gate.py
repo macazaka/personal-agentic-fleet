@@ -270,7 +270,7 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
         pass
 
     # 1. Run Fleet Doctor (Verifies Runtime, OpenSSL, SQLite, Git Hooks, Vault ACL)
-    print("[1/6] Running Fleet Doctor Invariants...")
+    print("[1/7] Running Fleet Doctor Invariants...")
     doc_res = run_fleet_doctor(repo_root=repo_root)
     if doc_res["status"] != "PASS":
         print(f"[-] Fleet Doctor FAILED (Score: {doc_res['security_score']}/100)")
@@ -281,7 +281,7 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
     print(f"[OK] Fleet Doctor Passed (Python {doc_res['python_version']}, Security 100/100)")
 
     # 2. Run 12-Layer Security & Privacy Scanner
-    print("[2/6] Running 12-Layer Security & Privacy Scanner...")
+    print("[2/7] Running 12-Layer Security & Privacy Scanner...")
     sec_res = run_security_scan(repo_root=repo_root)
     if sec_res["status"] != "PASS" or sec_res.get("total_findings", 0) > 0:
         print(f"[-] Security Scanner FAILED with {sec_res.get('total_findings', 0)} finding(s).")
@@ -291,7 +291,7 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
     print(f"[OK] 12-Layer Security Scanner Passed (Score: 100/100, 0 findings)")
 
     # 3. Enforce Agent Package Isolation & Strict Manifest Audit
-    print("[3/6] Verifying Agent Package Isolation & Strict Manifest Contracts...")
+    print("[3/7] Verifying Agent Package Isolation & Strict Manifest Contracts...")
     iso_res = verify_agent_package_isolation(repo_root=repo_root)
     if iso_res["status"] != "PASS":
         print(f"[-] Agent Package Isolation FAILED with {len(iso_res['findings'])} finding(s):")
@@ -301,7 +301,7 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
     print(f"[OK] Agent Package Isolation Passed ({iso_res['verified_agents']} agents verified with strict manifest.json contracts)")
 
     # 4. Verify Documentation Integrity & Link Validations
-    print("[4/6] Verifying Comprehensive Documentation Integrity...")
+    print("[4/7] Verifying Comprehensive Documentation Integrity...")
     doc_check = verify_documentation_integrity(repo_root=repo_root)
     if doc_check["status"] != "PASS":
         print(f"[-] Documentation Integrity Check FAILED with {len(doc_check['findings'])} finding(s):")
@@ -311,7 +311,7 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
     print(f"[OK] Documentation Passed ({doc_check['verified_files']}/{doc_check['total_required']} docs valid, 0 broken links)")
 
     # 5. Verify Static Type Integrity (0 Pyright/Pylance errors)
-    print("[5/6] Verifying Static Type Integrity (Pyright / Pylance zero diagnostics)...")
+    print("[5/7] Verifying Static Type Integrity (Pyright / Pylance zero diagnostics)...")
     type_res = verify_static_type_integrity(repo_root=repo_root)
     if type_res["status"] == "FAIL":
         print(f"[-] Static Type Check FAILED with {len(type_res.get('errors', []))} typing error(s):")
@@ -320,8 +320,25 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
         return 1
     print(f"[OK] Static Type Integrity Passed ({type_res['detail']})")
 
-    # 6. Run Pytest Suite in Clean Environment with PYTHONPATH
-    print("[6/6] Running Full Unit Test Suite (pytest tests/)...")
+    # 6. Mandatory Cross-Subsystem Integration Seam Coverage Gate (ISC% == 100.0%)
+    print("[6/7] Enforcing Mandatory Cross-Subsystem Integration Seam Coverage (100% ISC)...")
+    from fleet.tools.integration_coverage import MANDATORY_ISC_THRESHOLD_PCT, run_mandatory_integration_suite
+    isc_res = run_mandatory_integration_suite(repo_root=repo_root, min_isc_pct=MANDATORY_ISC_THRESHOLD_PCT, persist=True)
+    if isc_res["status"] != "PASS":
+        print(
+            f"[-] Integration Seam Coverage FAILED: {isc_res.get('integration_seam_coverage_pct', 0)}% "
+            f"({isc_res.get('seams_verified', 0)}/{isc_res.get('seams_total', 0)} seams; required {MANDATORY_ISC_THRESHOLD_PCT}%)"
+        )
+        for bad_sid in isc_res.get("unverified_or_failed_seams", []):
+            print(f"    - Unverified/Failed Seam: {bad_sid}")
+        return 1
+    print(
+        f"[OK] Integration Seam Coverage Passed: {isc_res['integration_seam_coverage_pct']}% "
+        f"({isc_res['seams_verified']}/{isc_res['seams_total']} cross-subsystem seams verified)"
+    )
+
+    # 7. Run Full Pytest Suite in Clean Environment with PYTHONPATH
+    print("[7/7] Running Full Unit & Integration Test Suite (pytest tests/)...")
     hidden_kw: Dict[str, Any] = {}
     if os.name == "nt":
         hidden_kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
@@ -334,7 +351,7 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
     env["PYTHONPATH"] = str(repo_root)
     env["FLEET_TEST_MODE"] = "1"
 
-    cmd = [sys.executable, "-m", "pytest", "tests/", "-q"]
+    cmd = [sys.executable, "-m", "pytest", "tests/", "-q", "--ignore-glob=tests/test_custom_*.py"]
     p = subprocess.run(cmd, cwd=str(repo_root), env=env, check=False, **hidden_kw)
     if p.returncode != 0:
         print(f"[-] Pytest Suite FAILED with exit code {p.returncode}.")

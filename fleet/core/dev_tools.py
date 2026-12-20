@@ -468,6 +468,14 @@ _SHARED_ARCHITECTURAL_RULES = """## 1. Fleet Rule 1: Tier 0 Cost & Token Governa
 - **Hidden-Tab & Idle Suspension**: Any periodic background timer or WebAudio `AudioContext` MUST check `document.hidden` and auto-suspend (`audioCtx.suspend()`, `clearInterval`) when idle or when its panel/dock is closed (`0.0%` idle CPU).
 - **Silence & No-Op Short-Circuiting**: Real-time DSP, canvas visualizers, and telemetry loops MUST short-circuit on silence/unchanged state before running FFTs, autocorrelation, or DOM/canvas repaints, and deduplicate DOM text writes.
 - **Zero-GC Hot Loops & Strictly Bounded Ring Buffers**: Pre-allocate reusable `Float32Array` / scratch buffers at module scope instead of allocating inside timers, and cap all client/server history arrays (e.g., `MAX_UTTERANCE_FRAMES = 80`, chat turns `<= 40`) to prevent RAM growth over long sessions.
+
+## 5. Spec-Driven Development (SDD) Constitution, PII/PCI/PHI Privacy & 12-Pillar Testing Matrix
+- Follow PAF's 16-Stage **Spec-Driven Development (`fleet/sdd/`)** lifecycle (`DEEP_RESEARCH -> HLR -> LLR -> HLD -> LLD -> TDD_RED -> CODING_GREEN -> VERIFIED -> PRE_COMMIT_SIGNOFF -> GIT_COMMITTED -> GITHUB_PUSHED -> GITHUB_CI_GREEN -> GITHUB_ISSUES_CLEAR -> GO_LIVE`).
+- Author `@req("REQ-...")` Stage-5 TDD Red failing tests first, enforce `0` PII / PCI-DSS (Luhn PAN, Track-1/2, CVV) / HIPAA PHI leaks (`fleet/sdd/compliance_and_testing.py`), and satisfy all 12 testing pillars including `100.0%` Mandatory Integration Seam Coverage (`python -m fleet.tools.integration_coverage --enforce`).
+
+## 6. Multi-Developer GitHub Backlog IDs, Polar-Obsidian Design System & Weekly Legal Gate
+- **Multi-Developer Backlog IDs**: Every backlog item uses `BKL-<INITIALS>-<GITHUB_USER>-<NNNN>` (e.g., `BKL-MZ-macazaka-0001`, `BKL-DA-dev-alex-0042`) across `feature_backlog`, `.github/projects/paf-master-backlog.json`, GitHub Issues, Milestones, and PRs.
+- **Polar-Obsidian Design System & Legal Gate**: Consume CSS tokens from `fleet/web/design_tokens.json` (`0` raw hex drift, 5 UI states) and preserve permissive OSI licenses + `DISCLAIMER.md` across all 6 surfaces + the `<= 7-day` click-wrap acknowledgment gate.
 """
 
 

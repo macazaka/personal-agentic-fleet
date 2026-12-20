@@ -1215,8 +1215,10 @@ def _load_encrypted_youtube_credentials(token_file: Path, scopes: list[str]) -> 
 @router.get("/api/health/youtube/oauth/status")
 def get_youtube_oauth_status(handler: Any, parsed_url: urllib.parse.ParseResult):
     from fleet.integrations.gmail_client import get_credentials_file
+    from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
     from fleet.core.crypto_vault import get_encryption_posture_summary
     creds_file = get_credentials_file()
+    oauth_st = GoogleOAuthClientVault().get_oauth_isolation_status()
     token_file = _get_youtube_token_file()
     # Auto-encrypt token file if it exists on disk in plaintext
     if token_file.exists():
@@ -1226,7 +1228,9 @@ def get_youtube_oauth_status(handler: Any, parsed_url: urllib.parse.ParseResult)
             pass
     handler._send_json({
         "status": "ok",
-        "credentials_file_present": creds_file.exists(),
+        "credentials_file_present": bool(oauth_st["configured"] or creds_file.exists()),
+        "per_laptop_isolated": True,
+        "masked_client_id": oauth_st.get("masked_client_id", ""),
         "youtube_token_present": token_file.exists(),
         "scopes": YOUTUBE_OAUTH_SCOPES,
         "encryption": get_encryption_posture_summary(),
@@ -1257,13 +1261,22 @@ def youtube_oauth_callback_endpoint(handler: Any, parsed_url: urllib.parse.Parse
 
     try:
         from google_auth_oauthlib.flow import InstalledAppFlow
+        from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
         creds_file = get_credentials_file()
         token_file = _get_youtube_token_file()
-        flow = InstalledAppFlow.from_client_secrets_file(
-            str(creds_file),
-            YOUTUBE_OAUTH_SCOPES,
-            redirect_uri=YOUTUBE_OAUTH_CALLBACK_URI,
-        )
+        vault_cfg = GoogleOAuthClientVault().load_decrypted_client_config()
+        if isinstance(vault_cfg, dict):
+            flow = InstalledAppFlow.from_client_config(
+                vault_cfg,
+                YOUTUBE_OAUTH_SCOPES,
+                redirect_uri=YOUTUBE_OAUTH_CALLBACK_URI,
+            )
+        else:
+            flow = InstalledAppFlow.from_client_secrets_file(
+                str(creds_file),
+                YOUTUBE_OAUTH_SCOPES,
+                redirect_uri=YOUTUBE_OAUTH_CALLBACK_URI,
+            )
         code_verifier = _PENDING_YOUTUBE_OAUTH.get("code_verifier")
         if code_verifier:
             flow.code_verifier = code_verifier
@@ -1380,19 +1393,21 @@ def sync_personal_youtube_playlists_oauth(handler: Any, body: Dict[str, Any]):
     """
     from datetime import datetime
     from fleet.integrations.gmail_client import get_credentials_file
+    from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
     from fleet.core.exercise_manager import get_video_type_and_category
     from fleet.core.crypto_vault import fpe_encrypt_identifier, get_encryption_posture_summary
 
     creds_file = get_credentials_file()
+    vault_cfg = GoogleOAuthClientVault().load_decrypted_client_config()
     token_file = _get_youtube_token_file()
     interactive_auth = bool(body.get("authorize", True))
     target_playlist_id = str(body.get("playlist_id") or "").strip()
 
-    if not creds_file.exists():
+    if not isinstance(vault_cfg, dict) and not creds_file.exists():
         handler._send_json({
             "error": (
-                f"Google OAuth client credentials file not found at {creds_file}. "
-                "Place your Google Cloud Desktop OAuth credentials.json in fleet/data/credentials.json."
+                "No Google OAuth Client configured on this laptop yet. "
+                "Open AFCC -> Email Intelligence -> '🔑 BYO Google OAuth' to configure your own Google Cloud Desktop Client."
             )
         }, 400)
         return
@@ -1428,11 +1443,18 @@ def sync_personal_youtube_playlists_oauth(handler: Any, body: Dict[str, Any]):
                 }, 401)
                 return
 
-            flow = InstalledAppFlow.from_client_secrets_file(
-                str(creds_file),
-                YOUTUBE_OAUTH_SCOPES,
-                redirect_uri=YOUTUBE_OAUTH_CALLBACK_URI,
-            )
+            if isinstance(vault_cfg, dict):
+                flow = InstalledAppFlow.from_client_config(
+                    vault_cfg,
+                    YOUTUBE_OAUTH_SCOPES,
+                    redirect_uri=YOUTUBE_OAUTH_CALLBACK_URI,
+                )
+            else:
+                flow = InstalledAppFlow.from_client_secrets_file(
+                    str(creds_file),
+                    YOUTUBE_OAUTH_SCOPES,
+                    redirect_uri=YOUTUBE_OAUTH_CALLBACK_URI,
+                )
             auth_url, state = flow.authorization_url(
                 access_type="offline",
                 prompt="consent",

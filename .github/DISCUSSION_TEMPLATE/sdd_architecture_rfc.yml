@@ -1,0 +1,27 @@
+title: "[SDD-RFC]: "
+labels: ["sdd:rfc", "architecture"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 🏛️ Spec-Driven Development (SDD) Architecture & Research RFC
+        Use this Discussion template to propose High-Level Requirements (`HLR`), High-Level Designs (`HLD`), 6-Layer Code Property Graph (`CPG`) extensions, GraphSAGE `GNN` risk features, or Recursive Learning (`RL`) reward shaping updates.
+  - type: input
+    id: spec_and_backlog_id
+    attributes:
+      label: Target SDD Spec-ID & Multi-Developer Backlog-ID
+      placeholder: "SDD-FEAT-010 / BKL-MZ-macazaka-0042"
+    validations:
+      required: true
+  - type: textarea
+    id: hlr_and_hld
+    attributes:
+      label: High-Level Requirements (HLR) & Architecture Proposal (HLD)
+      description: Summarize user journeys, system boundaries, and i3-4005U CPU/RAM constraints.
+    validations:
+      required: true
+  - type: textarea
+    id: cpg_gnn_rl_impact
+    attributes:
+      label: CPG Blast Radius, GNN Defect Risk & RL Strategy Impact
+      description: How does this RFC interact with the 6-Layer CPG, 2-Layer GraphSAGE GNN, and UCB1 RL Bandit?

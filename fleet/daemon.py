@@ -77,6 +77,9 @@ class FleetDaemon:
         # Multi-Day Quota-Paced Gmail Backfill Pulse (Every 5 minutes when backfill job is active)
         self.last_gmail_backfill_check = time.time()
         self.gmail_backfill_check_interval_sec = 300  # 5 minutes
+        # Antigravity CLI Live Model Auto-Sync Pulse (fast os.stat check every 5m; full CLI sync on binary update or 4h TTL)
+        self.last_agy_model_check_time = 0.0
+        self.agy_model_check_interval_sec = 300  # 5 minutes (0 subprocesses unless binary updated or 4h TTL expired)
 
     def _get_db(self) -> FleetDatabase:
         """Returns the shared FleetDatabase instance without redundant constructor/migration overhead."""
@@ -398,6 +401,12 @@ class FleetDaemon:
                 from fleet.core.db.base import is_test_environment
                 if not is_test_environment():
                     from fleet.integrations.gmail_client import gmail_manager
+                    # 12d. Proactive Pre-Expiry Gmail OAuth Keep-Alive Pulse (every 45 mins)
+                    if (now_ts - getattr(self, "last_gmail_keepalive_check", 0.0)) >= 2700:
+                        ka = gmail_manager.proactive_health_and_keepalive(dry_check=False)
+                        if ka.get("action_taken") != "none":
+                            logger.info("[FleetDaemon] Gmail OAuth proactive keepalive: %s", ka.get("action_taken"))
+                        self.last_gmail_keepalive_check = now_ts
                     if gmail_manager.should_daemon_resume_backfill(now):
                         bf_res = gmail_manager.run_backfill_batch()
                         logger.info(
@@ -412,6 +421,30 @@ class FleetDaemon:
             except Exception as e:
                 logger.debug("Gmail backfill daemon note: %s", e)
             self.last_gmail_backfill_check = now_ts
+
+        # 12e. Autonomous 4-Pillar Proactive Fleet Guardian (PAF, Agents, Outcomes & Laptop Self-Healing)
+        try:
+            from fleet.core.db.base import is_test_environment
+            if not is_test_environment():
+                from fleet.core.proactive_guardian import proactive_guardian
+                g_pol = proactive_guardian.get_policy()
+                g_interval = max(120, int(g_pol.get("interval_minutes", 10)) * 60)
+                if g_pol.get("enabled", True) and (now_ts - getattr(self, "last_proactive_guardian_check", 0.0)) >= g_interval:
+                    g_rep = proactive_guardian.run_autonomous_sweep(
+                        db=self._get_db(),
+                        auto_fix_low_risk=bool(g_pol.get("auto_fix_low_risk", True)),
+                        trigger="daemon",
+                    )
+                    logger.info(
+                        "[FleetDaemon] ProactiveGuardian 4-Pillar Sweep: score=%s/100 issues=%s auto_fixed=%s hitl=%s",
+                        g_rep.get("overall_health_score"),
+                        g_rep.get("issues_detected_count"),
+                        g_rep.get("auto_fixes_applied_count"),
+                        g_rep.get("hitl_proposals_count"),
+                    )
+                    self.last_proactive_guardian_check = now_ts
+        except Exception as e:
+            logger.debug("ProactiveGuardian daemon note: %s", e)
 
         # 13. Observability Brain: Low-Overhead Ring-Buffer Harvest & Batched DB Flush (Every 5 mins)
         if (now_ts - getattr(self, "last_obs_harvest_time", 0.0)) >= getattr(self, "obs_harvest_interval_sec", 300):
@@ -498,6 +531,16 @@ class FleetDaemon:
                 self.last_proc_opt_time = now_ts
             except Exception as e:
                 logger.debug("CPU/RAM risk-gated monitor note: %s", e)
+
+        # 18. Antigravity CLI Live Model Auto-Sync (Boot + Binary-Update Watcher + Configurable 4h Periodic Refresh)
+        if (now_ts - getattr(self, "last_agy_model_check_time", 0.0)) >= getattr(self, "agy_model_check_interval_sec", 300):
+            try:
+                from fleet.core.antigravity_mirror import sync_antigravity_cli_models
+                if not self._should_defer_heavy_pulse("agy_models_sync", ram_threshold_pct=90.0):
+                    sync_antigravity_cli_models(blocking=False, trigger="daemon_schedule")
+                self.last_agy_model_check_time = now_ts
+            except Exception as e:
+                logger.debug("Antigravity CLI model auto-sync pulse note: %s", e)
 
     def run_scheduled_log_scan_and_heal(self, now: Optional[datetime] = None):
         """Proactively scans logs, ring buffer and crash dumps, executing autonomous improvements."""

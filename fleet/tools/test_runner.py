@@ -162,6 +162,8 @@ def run_test_suite(db: Optional[FleetDatabase] = None) -> Dict[str, Any]:
 
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+        from fleet.tools.integration_coverage import REGISTERED_INTEGRATION_SEAMS, seam_tracker
+        isc_snap = seam_tracker.build_report()
         results: Dict[str, Any] = {
             "timestamp": now_str,
             "total_tests": total_tests,
@@ -170,11 +172,18 @@ def run_test_suite(db: Optional[FleetDatabase] = None) -> Dict[str, Any]:
             "skipped_tests": plugin.skipped,
             "pass_pct": pass_pct,
             "coverage_pct": coverage_pct,
+            "integration_seam_coverage_pct": isc_snap["integration_seam_coverage_pct"],
+            "integration_seams_verified": isc_snap["seams_verified"],
+            "integration_seams_total": len(REGISTERED_INTEGRATION_SEAMS),
+            "integration_status": isc_snap["status"],
             "duration_sec": duration,
-            "status": status,
+            "status": "PASS" if (status == "PASS" and isc_snap["status"] == "PASS") else "FAIL",
             "exit_code": int(exit_code),
             "tests": plugin.tests[:60],
         }
+        if not in_nested_pytest and total_tests > 0:
+            from fleet.tools.integration_coverage import persist_integration_coverage_report
+            persist_integration_coverage_report(isc_snap)
 
         # Save to database
         try:

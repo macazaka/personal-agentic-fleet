@@ -1,0 +1,22 @@
+[package]
+name = "paf_sdd_core"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Ultra-lightweight CPU-native CPG, Edge-Conditioned GraphSAGE GNN, Diff Mutator & Design Token Scanner for Personal Agentic Fleet SDD"
+
+[lib]
+name = "paf_sdd_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.24", features = ["extension-module", "abi3-py310"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

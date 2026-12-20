@@ -64,6 +64,16 @@ VOICE_BEST_PRACTICES_CATALOG: List[Dict[str, Any]] = [
     {"id": 18, "name": "SpeechSynthesis Voice Selector Cache", "inspired_by": "KoljaB/RealtimeTTS", "spdx": "Apache-2.0"},
     {"id": 19, "name": "Explicit Conversational Finite State Machine (FSM)", "inspired_by": "livekit/agents", "spdx": "Apache-2.0"},
     {"id": 20, "name": "Read-Only Speculation Firewall & Offline sherpa-onnx Probe", "inspired_by": "k2-fsa/sherpa-onnx", "spdx": "Apache-2.0"},
+    {"id": 21, "name": "Online Bark Noise-Floor & Per-Band Wiener Spectral Subtraction", "inspired_by": "xiph/rnnoise", "spdx": "BSD-3-Clause"},
+    {"id": 22, "name": "Near-Field Foreground Isolation & Personalized VAD (pVAD) Owner Clustering", "inspired_by": "tuya/nomo-pvad", "spdx": "Apache-2.0"},
+    {"id": 23, "name": "Multi-Condition Noisy-Room Voiceprint Training & Noise-Resilient Weighting", "inspired_by": "speechbrain/speechbrain + clovaai/voxceleb_trainer", "spdx": "Apache-2.0 / MIT"},
+    {"id": 24, "name": "Positive-Negative Background Voice & Room Noise Contrastive Rejection", "inspired_by": "speechbrain/speechbrain", "spdx": "Apache-2.0"},
+    {"id": 25, "name": "Mid-Utterance Wake-Anchored Background Chatter Trimming", "inspired_by": "pipecat-ai/smart-turn + livekit/agents", "spdx": "BSD-2-Clause / Apache-2.0"},
+    {"id": 26, "name": "Auto-Tracking Narrowband Notch Bank & Stationary Motor-Hum Exclusion", "inspired_by": "webrtc/chromium APM", "spdx": "BSD-3-Clause"},
+    {"id": 27, "name": "Berouti Oversubtraction & 3-8 Hz Syllabic Modulation Detector (Grinder/Machinery)", "inspired_by": "speechbrain/speechbrain + Berouti 1979", "spdx": "Apache-2.0"},
+    {"id": 28, "name": "Cascaded 24 dB/oct Wind-Cut HPF & Sub-Bass Gust Rejection", "inspired_by": "webrtc/chromium APM", "spdx": "BSD-3-Clause"},
+    {"id": 29, "name": "Transient Thunder/Bang Impulse Limiter & p75 Shout-Spike Immunity", "inspired_by": "webrtc/chromium APM + tuya/nomo-pvad", "spdx": "BSD-3-Clause / Apache-2.0"},
+    {"id": 30, "name": "Spectral Flatness (Wiener Entropy) Rain Discriminator & Multi-Alt Fuzzy Recovery", "inspired_by": "xiph/rnnoise + KoljaB/RealtimeSTT", "spdx": "BSD-3-Clause / Apache-2.0"},
 ]
 
 
@@ -72,7 +82,7 @@ VOICE_BEST_PRACTICES_CATALOG: List[Dict[str, Any]] = [
 # ---------------------------------------------------------------------------
 
 _DOMAIN_ASR_CORRECTIONS: Tuple[Tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b(?:maha\s+dev|mahadeva|mahadevan|maha\s+dave)\b", re.IGNORECASE), "Mahadev"),
+    (re.compile(r"\b(?:maha\s+dev|mahadeva|mahadevan|maha\s+dave|ma\s+ha\s+dev|mahad\s+ev|mahade|maha\s+the|my\s+dev|mahadave)\b", re.IGNORECASE), "Mahadev"),
     (re.compile(r"\banti[\s-]+gravity\b", re.IGNORECASE), "Antigravity"),
     (re.compile(r"\bdell\s+tech\s+hub\b", re.IGNORECASE), "DellTechHub"),
     (re.compile(r"\bsupport\s+assist\b", re.IGNORECASE), "SupportAssist"),
@@ -87,6 +97,11 @@ _DOMAIN_ASR_CORRECTIONS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bg\s+mail\b", re.IGNORECASE), "Gmail"),
     (re.compile(r"\bp\s*c\s+optimizer\b", re.IGNORECASE), "PC Optimizer"),
     (re.compile(r"\bs\s*q\s*l\s+light\b", re.IGNORECASE), "SQLite"),
+    (re.compile(r"\bsky\s+dive\b", re.IGNORECASE), "Skydive"),
+    (re.compile(r"\b(?:extra\s+high|x[\s-]+high)\b", re.IGNORECASE), "XHigh"),
+    (re.compile(r"\b(?:cloud|clod)\s+sonnet\b", re.IGNORECASE), "Claude Sonnet"),
+    (re.compile(r"\b(?:cloud|clod)\s+opus\b", re.IGNORECASE), "Claude Opus"),
+    (re.compile(r"\b(?:o\s+llama|olama)\b", re.IGNORECASE), "Ollama"),
 )
 
 
@@ -98,6 +113,97 @@ def apply_domain_asr_corrections(transcript: str) -> str:
     for pat, repl in _DOMAIN_ASR_CORRECTIONS:
         text = pat.sub(repl, text)
     return text
+
+
+def extract_wake_anchored_command(transcript: str, wake_word: str = "Mahadev") -> Tuple[str, bool]:
+    """
+    Practice #25 (Multi-Talker Cocktail-Party Guard):
+    When background voices precede the owner's wake word in a single Web Speech transcript
+    (e.g. "hey pass me the water Mahadev check my emails"), strips the preceding background
+    chatter and returns ("Mahadev check my emails", True) so background talk never pollutes
+    the owner's command intent.
+    """
+    cleaned = apply_domain_asr_corrections(transcript)
+    if not cleaned:
+        return "", False
+    ww = str(wake_word or "Mahadev").strip()
+    if not ww:
+        return cleaned, False
+    # Build case-insensitive boundary match for configured wake word (plus common Mahadev phonetic variants)
+    ww_escaped = re.escape(ww)
+    pat = re.compile(rf"(?i)\b(?:har\s+har\s+)?{ww_escaped}\b")
+    matches = list(pat.finditer(cleaned))
+    if not matches:
+        return cleaned, False
+    # Pick the LAST wake-word occurrence that still has command tokens after it, or the last match if standalone
+    chosen = matches[-1]
+    for m in reversed(matches):
+        tail = cleaned[m.end():].strip(" ,.!?;:-")
+        if tail:
+            chosen = m
+            break
+    prefix = cleaned[:chosen.start()].strip(" ,.!?;:-")
+    # Preserve brief polite lead-ins ("hey", "ok", "hi", "please") without flagging chatter trim
+    if not prefix or re.fullmatch(r"(?i)(?:hey|hi|ok|okay|hello|please|ji|shri|om|har\s+har)", prefix):
+        return cleaned, False
+    anchored = cleaned[chosen.start():].strip()
+    return anchored, True
+
+
+_NOISY_COMMAND_ANCHORS_RE = re.compile(
+    r"\b(?:mahadev|antigravity|skydive|briefing|action\s+items?|emails?|water|workout|ram|memory|pc|optimizer|"
+    r"model|thinking\s+effort|parallel|threads?|security|scan|news|pune|backlog|noisy|extreme|quiet|adaptive|"
+    r"train|approve|reject|stop|start|close\s+it|next\s+item|good\s+morning|wrap\s+up)\b",
+    re.IGNORECASE,
+)
+
+
+def select_best_noisy_alternative(
+    primary_transcript: str,
+    alternatives: Optional[List[str]] = None,
+    wake_word: str = "Mahadev",
+) -> Tuple[str, bool]:
+    """
+    Practice #30 (Multi-Alternative Fuzzy Command Recovery under Grinder/Rain/Thunder):
+    When extreme noise corrupts Web Speech API alternative #0, evaluates all N-best alternatives
+    and picks the candidate with the strongest wake-word + domain-command anchor score.
+    """
+    primary = apply_domain_asr_corrections(primary_transcript)
+    alts = [apply_domain_asr_corrections(a) for a in (alternatives or []) if str(a or "").strip()]
+    candidates: List[str] = []
+    if primary:
+        candidates.append(primary)
+    for a in alts:
+        if a and a not in candidates:
+            candidates.append(a)
+    if len(candidates) <= 1:
+        return primary, False
+
+    ww_pat = re.compile(rf"(?i)\b{re.escape(str(wake_word or 'Mahadev').strip() or 'Mahadev')}\b")
+
+    def _score(cand: str, is_primary: bool) -> float:
+        anchored, _ = extract_wake_anchored_command(cand, wake_word=wake_word)
+        score = 1.5 if is_primary else 0.0
+        if ww_pat.search(anchored):
+            score += 8.0
+        hits = len(_NOISY_COMMAND_ANCHORS_RE.findall(anchored))
+        score += hits * 3.5
+        # Slight bonus for concise, non-fragmented command phrases (2-18 words)
+        wc = len(anchored.split())
+        if 2 <= wc <= 18:
+            score += 1.0
+        return score
+
+    best_cand = primary
+    best_score = _score(primary, True)
+    switched = False
+    for alt in candidates[1:]:
+        sc = _score(alt, False)
+        if sc > best_score + 1.5:
+            best_score = sc
+            best_cand = alt
+            switched = True
+    return best_cand, switched
 
 
 # ---------------------------------------------------------------------------
@@ -367,7 +473,8 @@ def is_text_echo_of_recent_speech(
 
 _MUTATING_OR_SIDE_EFFECT_RE = re.compile(
     r"\b(?:add|create|new|delete|remove|drop|close|complete|done|finish|mark|update|edit|change|"
-    r"set|send|reply|draft|email\s+to|message|whatsapp|telegram|kill|stop|pause|resume|disable|"
+    r"set|switch|sync|launch|fan\s*out|run\s+in\s+parallel|compare\s+across|"
+    r"send|reply|draft|email\s+to|message|whatsapp|telegram|kill|stop|pause|resume|disable|"
     r"enable|restart|reboot|shutdown|clean|flush|purge|trim|upgrade|install|rollback|restore|"
     r"approve|reject|dismiss|snooze|ignore|log\s+water|log\s+med|take\s+med|schedule|book|remind)\b",
     re.IGNORECASE,
@@ -377,7 +484,8 @@ _SAFE_READ_ONLY_SPECULATE_RE = re.compile(
     r"\b(?:tasks?|action\s+items?|briefing|summary|schedule|calendar|meetings?|emails?|inbox|"
     r"health|hydration|water|meds?|medicines?|battery|power|charger|throttl|cpu|ram|memory|"
     r"disk|services?|startup|boot|status|diagnostics?|time|date|weather|backlog|alerts?|observability|"
-    r"how\s+many|what\s+are|what\s+is|show\s+me|list\s+my|check\s+my|check\s+the)\b",
+    r"models?|llm|effort|threads?|parallel|skydive|"
+    r"how\s+many|what\s+are|what\s+is|which\s+model|show\s+me|list\s+my|check\s+my|check\s+the)\b",
     re.IGNORECASE,
 )
 

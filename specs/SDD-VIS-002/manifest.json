@@ -1,0 +1,26 @@
+{
+  "spec_id": "SDD-VIS-002",
+  "title": "Interactive Polar-Obsidian Visual Intelligence Studio for 6-Layer CPG, GraphSAGE GNN, RL Bandit & 7 SDD Systems",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "low",
+  "version": "1.0.0",
+  "created_at": "2026-12-20T14:45:28+05:30",
+  "updated_at": "2026-12-20T14:45:28+05:30",
+  "requirements": [
+    "REQ-VIS-001",
+    "REQ-VIS-002",
+    "REQ-VIS-003",
+    "REQ-VIS-004",
+    "REQ-VIS-005",
+    "REQ-VIS-006"
+  ],
+  "planned_files": [
+    "fleet/api/sdd_api.py",
+    "fleet/core/omnibar_dispatcher.py",
+    "fleet/web/static/js/sdd.js",
+    "fleet/web/templates/dashboard.html",
+    "tests/test_sdd_engine_tdd.py",
+    "tests/test_mandatory_fleet_integrations.py"
+  ]
+}

@@ -567,6 +567,8 @@ def test_server_post_antigravity_command_forwards_voice_origin_and_request_id():
             bypass_tier0=True,
             voice_origin=True,
             request_id="voice_ag_12345",
+            thread_id="main",
+            effort=None,
         )
         assert handler._send_json.call_args[0][0]["request_id"] == "voice_ag_12345"
 

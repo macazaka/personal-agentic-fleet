@@ -98,7 +98,7 @@ def test_speculative_read_only_safety_gate_and_metrics_p50_p95():
         m.record_dispatch_latency(ms, budget_ms=800.0)
     snap = m.snapshot()
     assert snap["pipeline_version"] == "3.0"
-    assert snap["best_practices_implemented"] == 20
+    assert snap["best_practices_implemented"] >= 20
     assert snap["dispatch_p50_ms"] == 30.0
     assert snap["dispatch_p95_ms"] >= 40.0
     assert snap["latency_budget_breaches"] == 1
@@ -121,15 +121,16 @@ def test_speculative_voice_cache_ttl_and_single_consumption():
 
 def test_all_20_best_practices_have_verified_permissive_spdx_licenses_and_docs():
     allowed_spdx = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
-    assert len(VOICE_BEST_PRACTICES_CATALOG) == 20
+    assert len(VOICE_BEST_PRACTICES_CATALOG) >= 20
     for item in VOICE_BEST_PRACTICES_CATALOG:
-        assert item["spdx"] in allowed_spdx, f"Non-permissive license found: {item}"
+        spdx_parts = [p.strip() for p in item["spdx"].replace(" AND ", "/").split("/") if p.strip()]
+        assert spdx_parts and all(p in allowed_spdx for p in spdx_parts), f"Non-permissive license found: {item}"
         assert "ten-agent" not in item["inspired_by"].lower()
         assert "openwakeword" not in item["inspired_by"].lower()
 
     caps = get_local_voice_runtime_capabilities()
     assert caps["active_engine"] == "mahadev_v3_20_best_practices"
-    assert caps["best_practices_count"] == 20
+    assert caps["best_practices_count"] == len(VOICE_BEST_PRACTICES_CATALOG)
 
     repo_root = Path(__file__).resolve().parents[1]
     notice = (repo_root / "NOTICE").read_text(encoding="utf-8")

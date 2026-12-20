@@ -364,6 +364,83 @@ def reconnect_gmail_endpoint(handler: Any, body: Dict[str, Any]):
         handler._send_json({"status": "error", "error": str(exc)}, 500)
 
 
+@router.get("/api/emails/auth_health")
+def get_gmail_auth_health_endpoint(handler: Any, parsed_url: urllib.parse.ParseResult):
+    """Returns proactive Gmail OAuth token health, age, 7-day Testing-mode detection & re-auth status."""
+    try:
+        from fleet.integrations.gmail_client import gmail_manager
+        qs = urllib.parse.parse_qs(parsed_url.query or "")
+        run_keepalive = str((qs.get("refresh") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+        handler._send_json(gmail_manager.proactive_health_and_keepalive(dry_check=not run_keepalive))
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
+@router.post("/api/emails/reauthorize")
+def post_reauthorize_gmail_endpoint(handler: Any, body: Dict[str, Any]):
+    """1-Click Dashboard Browser OAuth Re-Authorization: opens Google Sign-In directly & auto-resumes backfill."""
+    try:
+        from fleet.integrations.gmail_client import gmail_manager
+        res = gmail_manager.start_interactive_reauth_background()
+        status_code = 200 if res.get("status") in ("launched", "in_progress", "connected") else 400
+        handler._send_json(res, status=status_code)
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
+@router.get("/api/oauth/google/status")
+def get_byo_google_oauth_status(handler: Any, parsed_url: urllib.parse.ParseResult):
+    """Returns per-laptop Bring-Your-Own Google OAuth 2.0 Client isolation & DPAPI vault status."""
+    _ = parsed_url
+    try:
+        from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
+        handler._send_json(GoogleOAuthClientVault().get_oauth_isolation_status())
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
+@router.post("/api/oauth/google/configure")
+def post_byo_google_oauth_configure(handler: Any, body: Dict[str, Any]):
+    """Saves & DPAPI-encrypts the user's own Google Cloud OAuth 2.0 Desktop Client into their local laptop vault."""
+    try:
+        from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
+        raw_json = body.get("credentials_json")
+        client_id = str(body.get("client_id") or "").strip()
+        client_secret = str(body.get("client_secret") or "").strip()
+        project_id = str(body.get("project_id") or "").strip()
+        reset_tokens = bool(body.get("reset_existing_tokens", True))
+        res = GoogleOAuthClientVault().configure_user_oauth_client(
+            raw_credentials_json=raw_json,
+            client_id=client_id,
+            client_secret=client_secret,
+            project_id=project_id,
+            reset_existing_tokens=reset_tokens,
+        )
+        srv.db.log_activity(
+            "User",
+            "byo_google_oauth_configured",
+            f"Configured per-laptop DPAPI-encrypted Google OAuth Client ({res['masked_client_id']})",
+        )
+        handler._send_json(res)
+    except ValueError as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 400)
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
+@router.post("/api/oauth/google/reset")
+def post_byo_google_oauth_reset(handler: Any, body: Dict[str, Any]):
+    """Wipes local Google OAuth Client & tokens from this laptop."""
+    try:
+        from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
+        wipe_tok = bool(body.get("wipe_tokens", True))
+        res = GoogleOAuthClientVault().reset_local_oauth_vault(wipe_tokens=wipe_tok)
+        srv.db.log_activity("User", "byo_google_oauth_reset", "Reset local Google OAuth Client & tokens on this laptop")
+        handler._send_json(res)
+    except Exception as exc:
+        handler._send_json({"status": "error", "error": str(exc)}, 500)
+
+
 @router.post("/api/emails/unsubscribe")
 def unsubscribe_email(handler: Any, body: Dict[str, Any]):
     msg_id = body.get("id")

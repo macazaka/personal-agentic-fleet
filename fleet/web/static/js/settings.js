@@ -223,8 +223,12 @@ function renderSettingsAgents() {
               </select>
             </div>
             <div class="form-group" style="grid-column: span 2;">
-              <label>LLM Model Tier / ID</label>
-              <input type="text" id="cfg_model_${agent.id}" list="antigravityModelsDatalist" class="form-control" value="${escapeHtml(agent.model || '')}" placeholder="e.g. gemini-4-argon-high, gemini-3.8-flash-high, claude-opus-5-5-medium, llama3.2">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <label>LLM Model &amp; Thinking Effort ID (Synced with Antigravity Live)</label>
+                <button type="button" class="btn" title="Sync this agent's model &amp; thinking effort to the active model selected in Antigravity Live" onclick="if(window.AntigravityModelStore){const inp=document.getElementById('cfg_model_${agent.id}');if(inp){inp.value=window.AntigravityModelStore.getActiveModel();}}" style="padding:2px 8px; font-size:10px; color:#67e8f9; border-color:rgba(34,211,238,0.35);">🔗 Use Active Live Model</button>
+              </div>
+              <input type="text" id="cfg_model_${agent.id}" list="antigravityModelsDatalist" class="form-control" value="${escapeHtml(agent.model || '')}" placeholder="Leave blank for active Antigravity Live model, or pick from dropdown">
+              ${agent.model && window.AntigravityModelStore && window.AntigravityModelStore.getAvailableModels().length > 0 && !window.AntigravityModelStore.isValidLiveModel(agent.model) ? `<div style="margin-top:4px; font-size:10.5px; color:#fbbf24;">⚠️ '${escapeHtml(agent.model)}' is retired or outside the live Antigravity catalog — AFCC auto-translates it at runtime, or click "Use Active Live Model" to update.</div>` : ''}
             </div>
             <div class="form-group" style="grid-column: span 2;">
               <label>Custom System Instruction / Prompt</label>
@@ -737,16 +741,29 @@ function populateAISettingsForm() {
   const prov = document.getElementById('aiSettingProvider');
   const model = document.getElementById('aiSettingModel');
   const ollama = document.getElementById('aiSettingOllamaUrl');
+  const liveDefault = (typeof window !== 'undefined' && window.AntigravityModelStore)
+    ? window.AntigravityModelStore.getActiveModel()
+    : 'gemini-4-carbon-medium';
 
   if (prov) prov.value = s.default_provider || 'auto';
-  if (model) model.value = s.default_model || 'gemini-2.5-flash';
+  if (model) {
+    const savedMdl = s.default_model || '';
+    const isStale = savedMdl && typeof window !== 'undefined' && window.AntigravityModelStore
+      && window.AntigravityModelStore.getAvailableModels().length > 0
+      && !window.AntigravityModelStore.isValidLiveModel(savedMdl)
+      && (savedMdl.startsWith('gemini-3.8') || savedMdl.startsWith('gemini-4-argon'));
+    model.value = (!savedMdl || isStale) ? liveDefault : savedMdl;
+  }
   if (ollama) ollama.value = s.ollama_url || 'http://localhost:11434';
 }
 
 async function saveAISettings() {
+  const fallbackModel = (typeof window !== 'undefined' && window.AntigravityModelStore)
+    ? window.AntigravityModelStore.getActiveModel()
+    : 'gemini-4-carbon-medium';
   const payload = {
     default_provider: document.getElementById('aiSettingProvider')?.value || 'auto',
-    default_model: document.getElementById('aiSettingModel')?.value || 'gemini-2.5-flash',
+    default_model: document.getElementById('aiSettingModel')?.value || fallbackModel,
     ollama_url: document.getElementById('aiSettingOllamaUrl')?.value || 'http://localhost:11434',
   };
 

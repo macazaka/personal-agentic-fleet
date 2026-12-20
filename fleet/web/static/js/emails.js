@@ -144,9 +144,22 @@ function renderGmailBackfillCard(bf) {
   const apiBudget = Number(bf.daily_api_budget || 400);
   const pct = Math.min(100, Math.round((apiToday / Math.max(1, apiBudget)) * 100));
   const authAlert = (st === 'paused_auth' || !bf.connected_to_live_gmail) ? `
-    <div style="margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.38); color: #fecdd3; font-size: 11.5px;">
-      <strong>🔐 Gmail OAuth Re-Authorization Required:</strong> ${escapeHtml(bf.last_auth_error || bf.last_error || 'Token expired or disconnected.')}<br>
-      Run <code>C:\\Python314\\python.exe setup_gmail.py</code> once in your workspace, then click <strong>🔐 Check OAuth</strong> or <strong>▶ Run / Resume Batch</strong> (FleetDaemon will also auto-continue across days).
+    <div style="margin-top: 8px; padding: 9px 11px; border-radius: 7px; background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.38); color: #fecdd3; font-size: 11.5px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+        <strong>🔐 Gmail OAuth Re-Authorization Required:</strong>
+        <div style="display: inline-flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" id="btnGmailReauthBrowser" class="btn btn-primary" onclick="reauthorizeGmailInBrowser()" title="Open Google Sign-In directly in your browser and auto-resume Email Intelligence &amp; backfill" style="font-size: 10.5px; padding: 3px 10px; background: linear-gradient(135deg, #10b981, #06b6d4); border: none; color: #0f172a; font-weight: 800;">
+            🔐 Re-Authorize in Browser (1-Click)
+          </button>
+          <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener noreferrer" class="btn" title="Switch Google Cloud OAuth Consent Screen from Testing to In Production so Google stops expiring tokens every 7 days" style="font-size: 10.5px; padding: 3px 9px; border-color: rgba(251,191,36,0.55); color: #fde68a; text-decoration: none;">
+            🚀 Stop 7-Day Expiry (Publish App)
+          </a>
+        </div>
+      </div>
+      <div style="margin-bottom: 4px;">${escapeHtml(bf.last_auth_error || bf.last_error || 'Token expired or disconnected.')}</div>
+      <div style="font-size: 10.5px; color: #cbd5e1;">
+        💡 <strong>Permanent Fix:</strong> Switch your Google Cloud OAuth Consent Screen from <em>Testing</em> → <em>In production</em> (free, no verification needed for personal use), then click <strong>🔐 Re-Authorize in Browser</strong> above (or run <code>C:\\Python314\\python.exe -m fleet.setup_gmail</code>). FleetDaemon will proactively keep your token refreshed automatically thereafter.
+      </div>
     </div>
   ` : '';
   const nextRunNote = bf.next_scheduled_run_at
@@ -236,13 +249,149 @@ async function reconnectGmailFromUI() {
     if (data.connected_to_live_gmail) {
       _emailNotify('🟢 Live Gmail OAuth connected!', 'success');
     } else {
-      _emailNotify(`🔐 Gmail needs OAuth login: run setup_gmail.py (${data.auth_status || 'reauth_required'})`, 'error');
+      _emailNotify(`🔐 Gmail needs 1-click browser sign-in (${data.auth_status || 'reauth_required'}) — click "Re-Authorize in Browser"`, 'error');
     }
     await fetchEmails();
   } catch (err) {
     console.error('Reconnect Gmail error:', err);
   }
 }
+
+async function reauthorizeGmailInBrowser() {
+  const btn = document.getElementById('btnGmailReauthBrowser');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '🌐 Opening Google Sign-In...';
+  }
+  try {
+    const res = await fetch('/api/emails/reauthorize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    const data = await res.json();
+    if (res.ok && (data.status === 'launched' || data.status === 'in_progress')) {
+      _emailNotify('🌐 Opened Google Sign-In in your browser — click Allow and Email Intelligence will auto-resume!', 'info');
+      let polls = 0;
+      const pollTimer = setInterval(async () => {
+        polls += 1;
+        try {
+          const hRes = await fetch('/api/emails/auth_health');
+          const hData = await hRes.json();
+          if (hData.connected_to_live_gmail) {
+            clearInterval(pollTimer);
+            _emailNotify('🟢 Gmail Re-Authorized & Backfill Auto-Resumed!', 'success');
+            if (btn) { btn.disabled = false; btn.textContent = '🔐 Re-Authorize in Browser (1-Click)'; }
+            await fetchEmails();
+            return;
+          }
+          if (!hData.reauth_in_progress && polls >= 3) {
+            clearInterval(pollTimer);
+            if (btn) { btn.disabled = false; btn.textContent = '🔐 Re-Authorize in Browser (1-Click)'; }
+            await fetchEmailBackfillStatus();
+          }
+        } catch (e) {}
+        if (polls >= 30) {
+          clearInterval(pollTimer);
+          if (btn) { btn.disabled = false; btn.textContent = '🔐 Re-Authorize in Browser (1-Click)'; }
+        }
+      }, 2500);
+    } else {
+      if (data && data.needs_byo_oauth_client) {
+        toggleByoGoogleOauthDrawer(true);
+      }
+      _emailNotify(`⚠️ Re-Auth error: ${data.message || data.error || 'Could not start OAuth flow'}`, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = '🔐 Re-Authorize in Browser (1-Click)'; }
+    }
+  } catch (err) {
+    console.error('Reauthorize Gmail error:', err);
+    _emailNotify('⚠️ Could not reach local AFCC server to launch Gmail OAuth', 'error');
+    if (btn) { btn.disabled = false; btn.textContent = '🔐 Re-Authorize in Browser (1-Click)'; }
+  }
+}
+
+async function loadByoGoogleOauthStatus() {
+  const box = document.getElementById('byoOauthCurrentStatusBox');
+  if (!box) return;
+  try {
+    const res = await fetch('/api/oauth/google/status');
+    const st = await res.json();
+    if (st.configured) {
+      box.innerHTML =
+        `🟢 <strong>Configured on This Laptop:</strong> Project <code>${escapeHtml(st.project_id || 'local')}</code> • ` +
+        `Client ID <code>${escapeHtml(st.masked_client_id || '')}</code> • ` +
+        `Encrypted at Rest: <strong>${st.encrypted_at_rest ? 'Yes (DPAPI + AES-256-GCM)' : 'Local'}</strong> • ` +
+        `Gmail Token: <strong>${st.gmail_token_present ? 'Present' : 'Click Authorize My Gmail'}</strong>`;
+    } else {
+      box.innerHTML =
+        `🟡 <strong>Not Configured on This Laptop Yet (Zero Shared Developer Credentials):</strong> ` +
+        `Create your own free Google Cloud <em>Desktop app</em> OAuth Client ID and paste <code>credentials.json</code> (or Client ID + Secret) below.`;
+    }
+  } catch (err) {
+    box.textContent = 'Could not read local Google OAuth vault status.';
+  }
+}
+
+function toggleByoGoogleOauthDrawer(forceOpen = null) {
+  const el = document.getElementById('gmailByoOauthDrawer');
+  if (!el) return;
+  const shouldShow = forceOpen !== null ? Boolean(forceOpen) : (el.style.display === 'none' || el.style.display === '');
+  el.style.display = shouldShow ? 'block' : 'none';
+  if (shouldShow) {
+    loadByoGoogleOauthStatus();
+  }
+}
+
+async function saveByoGoogleOauthClient() {
+  const rawJson = (document.getElementById('byoOauthRawJsonInput')?.value || '').trim();
+  const cid = (document.getElementById('byoOauthClientIdInput')?.value || '').trim();
+  const sec = (document.getElementById('byoOauthClientSecretInput')?.value || '').trim();
+  const proj = (document.getElementById('byoOauthProjectIdInput')?.value || '').trim();
+  try {
+    const res = await fetch('/api/oauth/google/configure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        credentials_json: rawJson || null,
+        client_id: cid,
+        client_secret: sec,
+        project_id: proj,
+        reset_existing_tokens: true
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.status === 'configured') {
+      if (document.getElementById('byoOauthRawJsonInput')) document.getElementById('byoOauthRawJsonInput').value = '';
+      if (document.getElementById('byoOauthClientSecretInput')) document.getElementById('byoOauthClientSecretInput').value = '';
+      _emailNotify(`🔒 Saved & DPAPI-encrypted your own Google OAuth Client (${data.masked_client_id})! Now click 'Authorize My Gmail'.`, 'success');
+      await loadByoGoogleOauthStatus();
+    } else {
+      _emailNotify(`⚠️ ${data.error || 'Invalid Google OAuth credentials'}`, 'error');
+    }
+  } catch (err) {
+    _emailNotify('⚠️ Failed to save Google OAuth credentials', 'error');
+  }
+}
+
+async function resetLocalGoogleOauth() {
+  if (!window.confirm('Wipe local Google OAuth Client credentials and tokens from this laptop?')) return;
+  try {
+    const res = await fetch('/api/oauth/google/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wipe_tokens: true })
+    });
+    if (res.ok) {
+      _emailNotify('🗑️ Cleared local Google OAuth Client & tokens from this laptop.', 'info');
+      await loadByoGoogleOauthStatus();
+    }
+  } catch (err) {
+    _emailNotify('⚠️ Failed to reset local Google OAuth vault', 'error');
+  }
+}
+window.toggleByoGoogleOauthDrawer = toggleByoGoogleOauthDrawer;
+window.saveByoGoogleOauthClient = saveByoGoogleOauthClient;
+window.resetLocalGoogleOauth = resetLocalGoogleOauth;
 
 function renderEmailHealthBar() {
   const el = document.getElementById('gmailAgentHealthBar');

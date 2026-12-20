@@ -1,4 +1,4 @@
-# Unified Fleet CLI & Proactive Automation Tools (`v2.25.0`)
+# Unified Fleet CLI & Proactive Automation Tools (`v2.26.0`)
 
 Personal Agentic Fleet provides a complete zero-token (`$0.00`) command-line interface and proactive automation suite that keeps code quality, release versions, security invariants, documentation, and the GitHub Wiki continuously synchronized.
 
@@ -33,7 +33,7 @@ Run via `fleet <command>`, `python -m fleet <command>`, or `.\fleet.bat <command
 Personal Agentic Fleet enforces a strict **Two-Tier Progressive Disclosure Model** across `README.md`, `docs/*.md`, and `wiki/*.md`:
 - **Tier 1 (`README.md`)**: Executive summary, OS compatibility table, 60-second installation, auto-synchronized What's New release box, and direct deep-dive links into the live GitHub Wiki.
 - **Tier 2 (`wiki/*.md` — 21 Deep-Dive Guides)**: Exhaustive subsystem specifications, mathematical formulas, SQL schemas, live AST-introspected REST API inventories, and operational runbooks.
-- **Automated Version Parity (`release_manager.py` & `doc_wiki_enhancer.py`)**: On every commit and release tag, `run_proactive_release_check()` and `run_proactive_doc_wiki_enhancement()` synchronize the exact semantic version (`v2.25.0`) across `fleet/__init__.py`, `fleet/config.py`, `pyproject.toml`, `dashboard.html`, `README.md`, `CHANGELOG.md`, `wiki/Home.md`, `wiki/_Sidebar.md`, `wiki/_Footer.md`, `wiki/Release-Notes.md`, and all deep-dive Wiki headers.
+- **Automated Version Parity (`release_manager.py` & `doc_wiki_enhancer.py`)**: On every commit and release tag, `run_proactive_release_check()` and `run_proactive_doc_wiki_enhancement()` synchronize the exact semantic version (`v2.26.0`) across `fleet/__init__.py`, `fleet/config.py`, `pyproject.toml`, `dashboard.html`, `README.md`, `CHANGELOG.md`, `wiki/Home.md`, `wiki/_Sidebar.md`, `wiki/_Footer.md`, `wiki/Release-Notes.md`, and all deep-dive Wiki headers.
 
 ---
 
@@ -47,7 +47,7 @@ Executed automatically on every `git commit` before code is staged:
 
 ---
 
-## 4. Proactive Automation Modules (`22` Tools)
+## 4. Proactive Automation Modules (`23` Tools)
 
 | Python Module | Source File | Purpose |
 | :--- | :--- | :--- |
@@ -64,6 +64,7 @@ Executed automatically on every `git commit` before code is staged:
 | `fleet.tools.github_project_manager` | [`fleet/tools/github_project_manager.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/tools/github_project_manager.py) | GitHub Project Governance, Milestone, Issue, Wiki & Telemetry Manager for the |
 | `fleet.tools.install_git_hooks` | [`fleet/tools/install_git_hooks.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/tools/install_git_hooks.py) | Git Pre-Commit & Pre-Push Security & CI Quality Gate Installer for Personal Agentic Fleet. |
 | `fleet.tools.install_service` | [`fleet/tools/install_service.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/tools/install_service.py) | Workstation Service Daemonization Installer for Personal Agentic Fleet. |
+| `fleet.tools.integration_coverage` | [`fleet/tools/integration_coverage.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/tools/integration_coverage.py) | Mandatory Fleet-Wide Cross-Subsystem Integration Seam Coverage (ISC%) Engine & CI Gate. |
 | `fleet.tools.preflight_gate` | [`fleet/tools/preflight_gate.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/tools/preflight_gate.py) | Pre-Push Quality Gate and Preflight Verifier for Personal Agentic Fleet. |
 | `fleet.tools.proactive_lifecycle` | [`fleet/tools/proactive_lifecycle.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/tools/proactive_lifecycle.py) | Master Proactive Zero-Intervention Lifecycle Orchestrator for Personal Agentic Fleet. |
 | `fleet.tools.release_manager` | [`fleet/tools/release_manager.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/tools/release_manager.py) | Proactive Semantic Release & Version Synchronization Engine for Personal Agentic Fleet. |

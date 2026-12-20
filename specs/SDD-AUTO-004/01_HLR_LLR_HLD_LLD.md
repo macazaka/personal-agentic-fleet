@@ -1,0 +1,15 @@
+# SDD-AUTO-004 — HLR, LLR, HLD & LLD: Fully Autonomous HLR-to-Go-Live Pipeline with Deep-Research Auto-Activation & Single Pre-Commit Sign-Off
+
+## 1. High-Level Requirements & User Experience (`01_HLR_UX`)
+- **Mandate**:
+  1. **Zero Intermediate HITL Prompts**: From `DEEP_RESEARCH` and `DRAFT_HLR` through `LLR`, `HLD`, `LLD`, `TDD_RED`, `CODING_GREEN`, and `VERIFIED` (100% local tests, `100%` ISC, `100/100` security, `0` static errors), all stages execute **100% automatically** without stopping to ask for intermediate HLR/LLR/HLD/LLD approvals.
+  2. **Automatic Deep-Research Activation**: Whenever a request touches novel algorithms/ML/DSP/Rust/OS/security, external APIs/OAuth/GitHub workflows, legal/OSI licensing, or elevated GNN/conformal epistemic uncertainty (`> 0.35`), multi-round Deep Research activates automatically and persists `00_DEEP_RESEARCH.md`.
+  3. **Single Pre-Commit Sign-Off Gate (`PRE_COMMIT_SIGNOFF`)**: Once 100% local implementation & verification (`VERIFIED`) are complete, the system presents a consolidated **Pre-Commit Sign-Off Dossier** to the user and **blocks `git commit`, `git push`, and GitHub release actions** until the user signs off.
+  4. **100% Automatic GitHub Go-Live Post-Sign-Off**: Once signed off, `GIT_COMMITTED → GITHUB_PUSHED → GITHUB_CI_GREEN → GITHUB_ISSUES_CLEAR → GO_LIVE` execute automatically end-to-end (including online GitHub Actions polling and online GitHub issue/CI failure auto-remediation).
+
+## 2. Atomic Low-Level Requirements (`02_LLR`)
+- **`REQ-AUTO-001` (16-Stage Single-Gate Autonomous State Machine)**: `SDD_STAGES` begins at `DEEP_RESEARCH`, flows autonomously (`actor="agent"`) through `DRAFT_HLR..VERIFIED`, pauses at **`HITL_REQUIRED_STAGES == frozenset({"PRE_COMMIT_SIGNOFF"})`**, and post-sign-off flows autonomously (`actor="agent"`) through `GIT_COMMITTED..GO_LIVE`.
+- **`REQ-AUTO-002` (Deterministic Deep-Research Auto-Trigger)**: `AutonomousSDDPipeline.evaluate_deep_research_need(...)` evaluates domain triggers, cross-seam count, GNN risk, and conformal uncertainty (`> 0.35`) to automatically activate and persist `00_DEEP_RESEARCH.md`.
+- **`REQ-AUTO-003` (Autonomous HLR-to-Verified Runner & Pre-Commit Sign-Off Dossier)**: `AutonomousSDDPipeline.advance_autonomously_to_pre_commit(...)` progresses a spec automatically to `VERIFIED` (halting right before `PRE_COMMIT_SIGNOFF`) and builds a complete Pre-Commit Sign-Off Dossier.
+- **`REQ-AUTO-004` (Hard Pre-Commit Hook Guard Before User Sign-Off)**: `hook_runner.py` (`PreToolUse` on `run_command`) blocks `git commit`, `git push`, and `gh release` in **both `audit_warn` and `hard_gate` modes** whenever the active spec has not yet passed `PRE_COMMIT_SIGNOFF`.
+- **`REQ-AUTO-005` (Post-Sign-Off Automatic GitHub Go-Live & Visual Studio Controls)**: `POST /api/sdd/pre_commit_signoff` records DPAPI HMAC-signed user sign-off (`VERIFIED -> PRE_COMMIT_SIGNOFF`), unlocking autonomous GitHub commit/push/CI-green/issues-clear/Go-Live execution and surfacing a 1-click **`✍️ Sign Off Verified Work`** control & Deep-Research badge in **📐 SDD Cockpit**.

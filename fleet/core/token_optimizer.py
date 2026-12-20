@@ -519,20 +519,29 @@ def select_optimal_model_tier(
 ) -> str:
     """
     Budget-aware & complexity-aware model tier selector:
-      - If token usage crosses 70% of limit, automatically routes to 'gemini-3.8-flash-high'
-        to preserve quota.
-      - Routes short/routine prompts (<600 chars without deep architectural keywords) to Flash.
+      - When live `Antigravity Live` models are synced, resolves directly against the live catalog
+        so retired static model IDs are never selected.
+      - In cold static test mode (`_DYNAMIC_AGY_MODEL_IDS` empty), preserves backwards-compatible
+        `'gemini-3.8-flash-high'` routing.
     """
+    fallback_tier = "gemini-3.8-flash-high"
+    try:
+        from fleet.core.antigravity_mirror import _DYNAMIC_AGY_MODEL_IDS, get_active_model, resolve_live_agy_model
+        if _DYNAMIC_AGY_MODEL_IDS:
+            fallback_tier = resolve_live_agy_model("gemini-4-carbon-medium") or get_active_model()
+    except Exception:
+        pass
+
     if token_usage_pct >= 70.0:
-        return "gemini-3.8-flash-high"
+        return fallback_tier
     if requested_model and requested_model != "auto":
         return requested_model
     length = len(prompt or "")
     complex_keywords = ("architect", "refactor", "security audit", "design", "deep analysis", "root cause")
     lower = (prompt or "").lower()
     if length < 600 and not any(k in lower for k in complex_keywords):
-        return "gemini-3.8-flash-high"
-    return requested_model or "gemini-3.8-flash-high"
+        return fallback_tier
+    return requested_model or fallback_tier
 
 
 def deduplicate_uploaded_image(file_bytes: bytes, metadata_producer) -> Dict[str, Any]:

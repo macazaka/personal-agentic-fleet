@@ -24,6 +24,7 @@ from fleet.core.db import (
     SystemMixin,
     AutoImprovementsMixin,
     MindMixin,
+    SDDMixin,
     is_test_environment,
     get_effective_db_path,
 )
@@ -37,6 +38,7 @@ class FleetDatabase(
     SystemMixin,
     AutoImprovementsMixin,
     MindMixin,
+    SDDMixin,
     BaseDatabase
 ):
     """

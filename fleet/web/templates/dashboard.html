@@ -33,7 +33,7 @@
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
               <h1 style="margin: 0; white-space: nowrap;">Personal Agentic Fleet</h1>
               <span class="badge" style="background: rgba(0, 242, 254, 0.15); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.35); font-size: 11px; font-weight: 700; cursor: pointer; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;" onclick="openReleaseNotesModal()" title="View Release Notes & Versions">
-                <span id="fleetHeaderVerBadge">v2.25.0</span>
+                <span id="fleetHeaderVerBadge">v2.26.0</span>
                 <span style="font-size: 9px; opacity: 0.8;">📜</span>
               </span>
             </div>
@@ -101,12 +101,16 @@
                       <div id="testRunCount" style="font-size: 16px; font-weight: 800; color: var(--accent-blue); margin-top: 2px;">501 / 501</div>
                     </div>
                     <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 8px 10px;">
-                      <div style="font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Code Coverage</div>
+                      <div style="font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Unit Line Coverage</div>
                       <div id="testCoveragePct" style="font-size: 16px; font-weight: 800; color: var(--accent-green); margin-top: 2px;">99.68%</div>
                     </div>
-                    <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 8px 10px;">
-                      <div style="font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Execution Time</div>
-                      <div id="testDuration" style="font-size: 16px; font-weight: 800; color: var(--accent-purple); margin-top: 2px;">14.2s</div>
+                    <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(0, 242, 254, 0.22); border-radius: 8px; padding: 8px 10px;" title="Mandatory Fleet-Wide Cross-Subsystem Integration Seam Coverage (ISC%) — verifies real end-to-end execution across all 29 Fleet boundaries, 13/13 API routers, and 13/13 Agent domains">
+                      <div style="font-size: 10px; font-weight: 600; color: #67e8f9; text-transform: uppercase; letter-spacing: 0.4px;">Integration ISC%</div>
+                      <div id="testIntegrationIscPct" style="font-size: 15px; font-weight: 800; color: #67e8f9; margin-top: 2px;">100% (30/30)</div>
+                    </div>
+                    <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 8px 10px; grid-column: span 2;">
+                      <div style="font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Execution Time (Mandatory Unit + Integration Gate)</div>
+                      <div id="testDuration" style="font-size: 15px; font-weight: 800; color: var(--accent-purple); margin-top: 2px;">14.2s</div>
                     </div>
                   </div>
                   <div style="font-size: 11px; color: var(--text-muted); display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; padding: 7px 9px; border-radius: 7px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255, 255, 255, 0.04);">
@@ -160,6 +164,8 @@
           <button title="📋 Feature Backlog (Alt+5 or g then b)" data-shortcut="Alt+5" class="nav-tab" id="tabBtnBacklog" onclick="switchTab('backlog')">📋 Feature Backlog</button>
           <button title="🚀 PC Optimizer (Alt+6 or g then p)" data-shortcut="Alt+6" class="nav-tab" id="tabBtnOptimizer" onclick="switchTab('optimizer')">🚀 PC Optimizer</button>
           <button title="🔭 Observability, Causation &amp; Overnight Self-Upgrade Brain (Alt+7 or g then v)" data-shortcut="g v" class="nav-tab" id="tabBtnObservability" onclick="switchTab('observability')">🔭 Observability</button>
+          <button title="🪂 Skydive Desktop Copilot — Live Vision, Visual Tutor Overlays &amp; 2-Tier Safety Stack (Alt+8 or g then k)" data-shortcut="g k" class="nav-tab" id="tabBtnSkydive" onclick="switchTab('skydive')">🪂 Skydive</button>
+          <button title="📐 Spec-Driven Development (SDD) Cockpit — 10-Stage Specs, Rust CPG/GNN/RL, Hooks &amp; Weekly Legal Gate (Alt+Shift+S)" data-shortcut="Alt+Shift+S" class="nav-tab" id="tabBtnSdd" onclick="switchTab('sdd')">📐 SDD Cockpit</button>
           <div id="pinnedAgentsNavTray" class="pinned-agents-tray" style="display: inline-flex; align-items: center; gap: 4px;"></div>
           <button class="nav-tab fleet-hub-trigger-btn" id="btnFleetNavigator" onclick="toggleFleetNavigator(true)" title="Fleet Hub: Browse & Filter 100+ Agents by Domain">
             🤖 Fleet Hub <span id="fleetAgentCountNavBadge" class="badge" style="background: rgba(0, 242, 254, 0.18); color: var(--accent-cyan); font-size: 10px; padding: 1px 6px; margin-left: 4px;">6</span>
@@ -312,6 +318,23 @@
           <div style="font-size: 24px; font-weight: 700; color: #c084fc; margin-top: 4px;">$0.00</div>
           <div style="font-size: 11px; color: var(--accent-green); margin-top: 2px;">0 Tokens (Deterministic)</div>
         </div>
+      </div>
+
+      <!-- Autonomous 4-Pillar Proactive Fleet Guardian Live Strip -->
+      <div id="proactiveGuardianBanner" style="margin-top: 12px; padding: 10px 14px; border-radius: var(--radius); background: linear-gradient(135deg, rgba(16, 185, 129, 0.11), rgba(15, 23, 42, 0.88), rgba(56, 189, 248, 0.1)); border: 1px solid rgba(16, 185, 129, 0.35);">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 12px; color: #6ee7b7;">🤖 Autonomous Proactive Fleet Guardian</strong>
+            <span id="guardianScoreBadge" class="badge" style="background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); font-size: 10.5px;">Checking 4 Pillars...</span>
+            <span id="guardianSummaryMeta" style="font-size: 11px; color: #cbd5e1;">Auto-fixes Low-Risk PAF, Agent, Outcome &amp; Laptop issues every 10 min ($0.00).</span>
+          </div>
+          <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <button type="button" id="btnRunGuardianSweep" class="btn btn-primary" onclick="runProactiveGuardianSweepFromUI()" title="Run an immediate 4-pillar autonomous diagnostic and Low-Risk self-healing sweep across PAF, all 13 agents, outcomes, and laptop health" style="font-size: 10.5px; padding: 3px 10px; background: linear-gradient(135deg, #10b981, #06b6d4); border: none; color: #0f172a; font-weight: 800;">
+              ⚡ Auto-Heal Sweep Now
+            </button>
+          </div>
+        </div>
+        <div id="guardianDetailsRow" style="display: none; margin-top: 7px; padding-top: 7px; border-top: 1px dashed rgba(255,255,255,0.1); font-size: 11px; color: #e2e8f0;"></div>
       </div>
     </div>
 
@@ -1649,6 +1672,12 @@
         <button id="btnSelfImproveIcon_backlog" title="Self-Improvement &amp; Feature Evolution (Feature Backlog) — Click to open/close panel (Shift+Click: 10 Ways to Improve)" class="btn btn-icon" onclick="if(event.shiftKey){openEvolveAgentModal('backlog');}else{FleetNavigator.toggleSelfImprovePanel('backlog');}" style="font-size: 13px; padding: 6px 10px; border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe; background: rgba(168, 85, 247, 0.14); display: inline-flex; align-items: center; gap: 4px;">
           ✨
         </button>
+        <button title="Synchronize entire PAF backlog bidirectionally with GitHub Issues, Assignees, Milestones &amp; Master Manifest" class="btn" onclick="syncEntireBacklogWithGitHub()" id="btnSyncFullBacklogGitHub" style="font-size: 12px; border-color: var(--accent-green); color: var(--accent-green);">
+          🐙 Sync Full Backlog with GitHub
+        </button>
+        <button title="Open SDD Cockpit &amp; 10-Surface GitHub Capabilities Matrix" class="btn" onclick="if(window.AFCC_SDD){window.AFCC_SDD.openVisualStudio('github');}" style="font-size: 12px; border-color: var(--accent-cyan); color: var(--accent-cyan);">
+          📐 SDD &amp; GitHub Matrix
+        </button>
         <button title="Toggle Add New Feature form" class="btn btn-primary" onclick="toggleAddBacklogCard()" id="btnToggleAddBacklog" style="font-size: 12px;">
           + Add New Feature
         </button>
@@ -1681,6 +1710,24 @@
       <div class="stat-pill" style="min-width: unset; cursor: pointer;" onclick="filterBacklogByStatus('Completed')" title="Click to toggle Completed filter">
         <span class="label">Completed</span>
         <span class="val" id="backlogStatCompleted" style="color: var(--accent-green);">0</span>
+      </div>
+    </div>
+
+    <!-- Multi-Developer GitHub Backlog Attribution & 10-Surface SDD Sync Banner -->
+    <div id="multiDevGitHubBacklogBanner" style="background: var(--ds-surface-1); border: 1px solid var(--card-border); border-radius: 10px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 15px;">🐙👥</span>
+          <strong style="font-size: 13px; color: var(--text-primary);">Multi-Developer GitHub Backlog &amp; 10-Surface SDD Governance</strong>
+          <span class="badge" style="background: var(--ds-surface-2); color: var(--accent-cyan); border: 1px solid var(--card-border); font-family: var(--ds-font-mono); font-size: 10.5px;">ID: BKL-&lt;INITIALS&gt;-&lt;GITHUB_USER&gt;-&lt;NNNN&gt;</span>
+          <span id="backlogGitHubSyncBadge" class="badge" style="background: var(--ds-surface-2); color: var(--accent-green); border: 1px solid var(--accent-green); font-size: 10.5px;">✓ 10/10 GitHub SDD Capabilities Active</span>
+        </div>
+        <div id="backlogDevWorkloadChips" style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; color: var(--text-muted);">
+          Loading multi-developer ownership...
+        </div>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <a href="/api/sdd/github/sarif" target="_blank" rel="noopener" class="btn" style="font-size: 11.5px; padding: 5px 10px; text-decoration: none;" title="Open OASIS SARIF v2.1.0 Code Scanning export">🛡️ View SARIF v2.1.0</a>
       </div>
     </div>
 
@@ -1740,7 +1787,8 @@
         <div>
           <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">TARGET RELEASE</label>
           <select id="newBacklogVersion" style="width: 100%; box-sizing: border-box; padding: 9px 10px; background: rgba(0,0,0,0.4); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); font-size: 13px;">
-            <option value="v2.15.0">v2.15.0 (Next)</option>
+            <option value="v2.26.0" selected>v2.26.0 (Next Milestone)</option>
+            <option value="v2.15.0">v2.15.0</option>
             <option value="v3.0.0">v3.0.0</option>
             <option value="v2.14.3">v2.14.3</option>
             <option value="v2.14.0">v2.14.0</option>
@@ -1749,6 +1797,16 @@
             <option value="v1.4.0">v1.4.0</option>
             <option value="Backlog">Future Backlog</option>
           </select>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+        <div>
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">GITHUB USER ID / ASSIGNEE *</label>
+          <input type="text" id="newBacklogGithubUser" value="macazaka" placeholder="e.g. macazaka or alice-dev" style="width: 100%; box-sizing: border-box; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); font-size: 13px;">
+        </div>
+        <div>
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">DEVELOPER INITIALS (2–4 CHARS)</label>
+          <input type="text" id="newBacklogDevInitials" maxlength="4" placeholder="Auto-derived (e.g. MZ, DA)" style="width: 100%; box-sizing: border-box; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); font-size: 13px; text-transform: uppercase;">
         </div>
       </div>
       <div style="margin-bottom: 14px;">
@@ -1782,7 +1840,10 @@
         </div>
       </div>
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-        <input type="text" id="backlogSearchInput" oninput="renderBacklogFromState()" placeholder="🔍 Search backlog features..." style="background: rgba(0,0,0,0.4); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); padding: 5px 10px; font-size: 12px; min-width: 190px;">
+        <input type="text" id="backlogSearchInput" oninput="renderBacklogFromState()" placeholder="🔍 Search ID (BKL-...), @user, title..." style="background: rgba(0,0,0,0.4); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); padding: 5px 10px; font-size: 12px; min-width: 190px;">
+        <select id="backlogDeveloperFilter" onchange="fetchBacklog()" title="Filter backlog by Developer GitHub User ID or Initials" style="background: rgba(0,0,0,0.4); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); padding: 5px 10px; font-size: 12px;">
+          <option value="ALL">All Developers (@GitHub)</option>
+        </select>
         <select id="backlogSortFilter" onchange="renderBacklogFromState()" style="background: rgba(0,0,0,0.4); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); padding: 5px 10px; font-size: 12px;">
           <option value="chronological_asc">Sort: Release History (v1.0 ➔ v2.14)</option>
           <option value="version_desc">Sort: Newest Release First (v2.14 ➔ v1.0)</option>
@@ -2355,6 +2416,7 @@
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="btn" id="btnObsToSddVisualizer" data-shortcut="Alt+Shift+V" onclick="window.AFCC_SDD && window.AFCC_SDD.openVisualStudio('all')" style="font-size: 11.5px; padding: 5px 10px; border-color: var(--accent-cyan); color: var(--accent-cyan);" title="🕸️ Visualize 6-Layer CPG, GraphSAGE GNN, RL Bandit &amp; 7 SDD Systems (Alt+Shift+V)">🕸️ CPG / GNN / RL Visual Studio</button>
           <button type="button" class="btn" id="btnObsRefreshDigest" onclick="window.ObservabilityUI.refresh()" style="font-size: 11.5px; padding: 5px 10px;" title="🔄 Refresh Daily Digest">🔄 Refresh Daily Digest</button>
           <button type="button" class="btn" id="btnObsRunCausalScan" onclick="window.ObservabilityUI.runCausalScanNow(true)" style="font-size: 11.5px; padding: 5px 10px; border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe;" title="🧠 Run 5-Gate Causal Scan">🧠 Run 5-Gate Causal Scan</button>
           <button type="button" class="btn" id="btnObsDryRunOvernight" onclick="window.ObservabilityUI.runOvernightUpgrade(true)" style="font-size: 11.5px; padding: 5px 10px; border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc;" title="🌙 Preview queued L1–L3 upgrades without modifying anything">🌙 Dry-Run Preview</button>
@@ -2525,6 +2587,135 @@
       <div id="obsOvernightLedger"></div>
     </div>
   </div>
+
+  <!-- AFCC Skydive Desktop Copilot View (OpenAI Skydive Best Practices for Windows) -->
+  <div id="viewSkydive" style="display: none; flex-direction: column; gap: 16px;">
+    <div class="card" style="background: linear-gradient(135deg, rgba(0, 242, 254, 0.09), rgba(168, 85, 247, 0.09), rgba(15, 23, 42, 0.88)); border-color: rgba(0, 242, 254, 0.35);">
+      <div class="card-title" style="flex-wrap: wrap; gap: 10px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 16px;">🪂 AFCC Skydive Desktop Copilot</span>
+          <span id="skydiveStatusBadge" style="font-size: 11px; font-weight: 700; color: #94a3b8; background: rgba(15,23,42,0.75); padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(148,163,184,0.25);">● IDLE</span>
+          <span style="font-size: 10.5px; color: #67e8f9; background: rgba(0,242,254,0.12); padding: 2px 8px; border-radius: 999px;">Windows Native • $0.00 Safety Probes • Esc×2 Kill Switch</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary" id="btnSkydiveStart" title="Start live differential Windows desktop vision stream (skips unchanged frames for $0.00 efficiency)" onclick="SkydiveUI.startStream()" style="padding: 6px 12px; font-size: 12px;">▶️ Start Live Vision Stream</button>
+          <button type="button" class="btn" title="Capture a single differential desktop frame right now" onclick="SkydiveUI.captureFrame()" style="padding: 6px 10px; font-size: 11.5px;">📸 Capture Frame</button>
+          <button type="button" class="btn" title="Project a click-through visual guidance overlay on screen to test Tutor Mode" onclick="SkydiveUI.triggerSampleOverlay()" style="padding: 6px 10px; font-size: 11.5px; border-color: rgba(0,242,254,0.45); color: #67e8f9;">🎯 Test Overlay</button>
+          <button type="button" class="btn" title="Emergency Stop: immediately halt Skydive, clear overlays and return full control (or press Escape twice)" onclick="SkydiveUI.emergencyStop('dashboard_emergency_stop')" style="padding: 6px 12px; font-size: 12px; font-weight: 700; background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.6); color: #fca5a5;">🛑 Emergency Stop (Esc×2)</button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px;">
+        <div style="padding: 9px 11px; border-radius: 8px; background: rgba(15,23,42,0.7); border: 1px solid rgba(148,163,184,0.18);">
+          <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Differential Vision</div>
+          <div id="skydiveKpiFrames" style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-top: 2px;">0 cap / 0 diff-skipped</div>
+        </div>
+        <div style="padding: 9px 11px; border-radius: 8px; background: rgba(15,23,42,0.7); border: 1px solid rgba(148,163,184,0.18);">
+          <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Session Budget Guardrail</div>
+          <div id="skydiveKpiActions" style="font-size: 13px; font-weight: 700; color: #34d399; margin-top: 2px;">0 / 50</div>
+        </div>
+        <div style="padding: 9px 11px; border-radius: 8px; background: rgba(15,23,42,0.7); border: 1px solid rgba(148,163,184,0.18);">
+          <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Tier-1 Probes Blocked</div>
+          <div id="skydiveKpiBlocked" style="font-size: 13px; font-weight: 700; color: #f87171; margin-top: 2px;">0</div>
+        </div>
+        <div style="padding: 9px 11px; border-radius: 8px; background: rgba(15,23,42,0.7); border: 1px solid rgba(148,163,184,0.18);">
+          <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase;">Human Takeovers / Stops</div>
+          <div id="skydiveKpiTakeovers" style="font-size: 13px; font-weight: 700; color: #fbbf24; margin-top: 2px;">0</div>
+        </div>
+      </div>
+
+      <!-- Unified Voice + Text Directive Bar -->
+      <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
+        <input type="text" id="skydiveDirectiveInput" placeholder="Tell Skydive what to guide or execute (e.g. 'guide me to Startup Settings', 'open notepad', 'scroll down', or speak 'Skydive ...' via Mahadev)..." onkeydown="if(event.key==='Enter'){SkydiveUI.submitDirective();}" style="flex: 1; min-width: 240px; padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(0,242,254,0.35); background: rgba(2,6,23,0.85); color: #f8fafc; font-size: 12.5px;">
+        <button type="button" class="btn btn-primary" title="Send directive to Skydive (interrupts and redirects any active batch mid-task)" onclick="SkydiveUI.submitDirective()" style="padding: 8px 14px; font-weight: 600;">⚡ Send / Redirect</button>
+        <button type="button" class="btn" title="Clear all active visual guidance overlays from screen and canvas" onclick="SkydiveUI.clearOverlays()" style="padding: 8px 10px; font-size: 11.5px;">🧹 Clear Overlays</button>
+      </div>
+      <div style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; font-size: 11px;">
+        <span style="color: var(--text-muted); align-self: center;">Quick Directives:</span>
+        <button type="button" class="btn" title="Demo Tutor Mode: draw an interactive visual guidance callout without touching mouse or keyboard" onclick="SkydiveUI.submitDirective('guide me to Windows Startup Apps')" style="padding: 3px 8px; font-size: 10.5px;">🎓 Guide Overlay</button>
+        <button type="button" class="btn" title="Demo Medium-risk HITL approval queue by requesting to launch allowlisted Notepad" onclick="SkydiveUI.submitDirective('open notepad')" style="padding: 3px 8px; font-size: 10.5px;">📝 Open Notepad (HITL)</button>
+        <button type="button" class="btn" title="Demo Low-risk safe scroll action" onclick="SkydiveUI.submitDirective('scroll down')" style="padding: 3px 8px; font-size: 10.5px;">⬇️ Scroll Down</button>
+        <button type="button" class="btn" title="Demo Tier-1 Critical Safety Probe blocking destructive Alt+F4 hotkey in under 1ms" onclick="SkydiveUI.submitDirective('press alt+f4')" style="padding: 3px 8px; font-size: 10.5px; border-color: rgba(239,68,68,0.4); color: #fca5a5;">🛡️ Test Critical Block</button>
+      </div>
+    </div>
+
+    <!-- Live Mirror Canvas + Speed Profiles -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px;">
+      <div class="card">
+        <div class="card-title">
+          <span>🖥️ Live Differential Vision &amp; Interactive Overlay Mirror</span>
+          <span id="skydiveForegroundBadge" style="font-size: 11px; color: var(--text-muted);">Active Window: Idle</span>
+        </div>
+        <div style="position: relative; width: 100%; aspect-ratio: 16 / 9; background: rgba(2,6,23,0.9); border-radius: 10px; overflow: hidden; border: 1px solid rgba(148,163,184,0.22);">
+          <img id="skydiveLiveFrameImg" alt="Live Windows Desktop Frame" style="display: none; width: 100%; height: 100%; object-fit: contain;">
+          <svg id="skydiveOverlaySvg" viewBox="0 0 1920 1080" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></svg>
+          <div id="skydiveFramePlaceholder" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; color: var(--text-muted); font-size: 12px;">
+            Click "Start Live Vision Stream" or "Capture Frame" to stream your Windows desktop (differential 0-token diff engine).
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>⚡ Speed Tiers, Execution Mode &amp; Safety Guardrails</span>
+          <span style="font-size: 11px; color: var(--text-muted);">i3-4005U Thermal-Aware</span>
+        </div>
+        <div id="skydiveProfileGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 12px;"></div>
+        <div style="display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px;">
+          <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+            <input type="checkbox" id="skydiveDryRunChk" checked onchange="SkydiveUI.saveConfig()">
+            <span>🧪 Dry-Run Simulation (Preview only — uncheck for live Win32 mouse/keyboard)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+            <input type="checkbox" id="skydiveNativeOverlayChk" checked onchange="SkydiveUI.saveConfig()">
+            <span>🎯 Native Windows Click-Through Overlay</span>
+          </label>
+        </div>
+        <div style="display: grid; grid-template-columns: 140px 1fr; gap: 8px; margin-bottom: 8px;">
+          <div>
+            <label for="skydiveMaxActionsInput" style="font-size: 10.5px; color: var(--text-muted);">Max Actions / Session</label>
+            <input type="number" id="skydiveMaxActionsInput" value="50" min="5" max="500" style="width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.28); background: rgba(2,6,23,0.8); color: #f8fafc; font-size: 12px;">
+          </div>
+          <div>
+            <label for="skydiveDenylistInput" style="font-size: 10.5px; color: var(--text-muted);">Protected App Denylist (comma-separated — always blocked)</label>
+            <input type="text" id="skydiveDenylistInput" value="keepass, 1password, bitwarden, netbanking" style="width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.28); background: rgba(2,6,23,0.8); color: #f8fafc; font-size: 12px;">
+          </div>
+        </div>
+        <div>
+          <label for="skydiveCustomInstructionsInput" style="font-size: 10.5px; color: var(--text-muted);">Custom Skydive Instructions (applied to every desktop plan)</label>
+          <div style="display: flex; gap: 6px; margin-top: 3px;">
+            <input type="text" id="skydiveCustomInstructionsInput" placeholder="e.g. Always prefer keyboard shortcuts; never touch Outlook or banking tabs" style="flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.28); background: rgba(2,6,23,0.8); color: #f8fafc; font-size: 12px;">
+            <button type="button" class="btn" title="Save Skydive safety guardrails, app denylist, and custom instructions" onclick="SkydiveUI.saveConfig()" style="padding: 5px 11px; font-size: 11.5px;">💾 Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pending HITL Approvals + Synchronous Safety Probe Audit Log -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px;">
+      <div class="card">
+        <div class="card-title">
+          <span>🛡️ Tier-2 Human-in-the-Loop Action Approval Queue</span>
+          <span style="font-size: 11px; color: var(--text-muted);">1-click Approve / Reject</span>
+        </div>
+        <div id="skydiveHitlQueue"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📋 Synchronous Tier-1 Safety Probe &amp; Execution Audit Trail</span>
+          <span style="font-size: 11px; color: var(--text-muted);">&lt;1ms local verification</span>
+        </div>
+        <div id="skydiveAuditLog" style="max-height: 240px; overflow-y: auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spec-Driven Development (SDD) Cockpit View (10-Stage Pipeline, Rust CPG/GNN/RL, Hooks & Lead/Lag Metrics) -->
+  <div id="tab-sdd" style="display: none; flex-direction: column; gap: var(--ds-space-4);">
+    <div id="sddCockpitMount"></div>
+  </div>
       </main>
       <!-- Right Dock Slot for Persistent Antigravity Live & Zero-Token Fleet Chat (Open by Default) -->
       <aside id="agRightDockSlot" class="ag-right-dock-panel" style="display: flex;" role="complementary" aria-label="Right Docked Antigravity &amp; Fleet Chat Panel">
@@ -2603,8 +2794,14 @@
                 <button id="btnVoiceConciseMode" title="Toggle Snappy 1-Sentence Executive Replies (cuts speech latency &amp; verbosity by 70%)" class="btn" onclick="toggleVoiceConciseMode()" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(251, 191, 36, 0.45); color: #fbbf24; background: rgba(251, 191, 36, 0.14);">
                   ⚡ Snappy: ON
                 </button>
-                <button id="btnVoiceStreamMode" title="Toggle Clause-by-Clause Audio Streaming + Early VAD Endpointing (<150ms response)" class="btn" onclick="toggleVoiceAudioStreamingMode()" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(16, 185, 129, 0.45); color: #34d399; background: rgba(16, 185, 129, 0.14);">
+                <button id="btnVoiceStreamMode" title="Toggle Clause-by-Clause Audio Streaming + Early VAD Endpointing (&lt;150ms response)" class="btn" onclick="toggleVoiceAudioStreamingMode()" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(16, 185, 129, 0.45); color: #34d399; background: rgba(16, 185, 129, 0.14);">
                   🌊 Stream: ON
+                </button>
+                <button id="btnVoiceNoiseMode" type="button" title="Cycle Acoustic Noise Shield Mode: Adaptive Auto-Noise → Noisy Room + Multi-Talker Shield (Wiener Subtraction + pVAD Foreground Owner Isolation) → Quiet Studio" class="btn" onclick="cycleVoiceNoiseMode()" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(56, 189, 248, 0.5); color: #7dd3fc; background: rgba(56, 189, 248, 0.14);">
+                  🌊 Noise: Adaptive
+                </button>
+                <button id="btnVoiceTrainInNoiseTop" type="button" title="Train Mahadev to isolate your voice in noisy rooms &amp; background voices (15s: 3s room noise fingerprint + 12s near-field voice)" class="btn" onclick="openNoisyVoiceTrainerPanel()" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(251, 191, 36, 0.5); color: #fde68a; background: rgba(245, 158, 11, 0.16);">
+                  🎙️ Train in Noise
                 </button>
                 <button id="btnVoiceStudioDrawerToggle" title="Expand or collapse Voice Profile, Biometric Calibration &amp; Wake Word Studio (Decluttered Focus HUD Mode)" class="btn" onclick="toggleVoiceStudioTuningDrawer()" style="font-size: 10.5px; padding: 4px 9px; border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe; background: rgba(168, 85, 247, 0.14);">
                   ⚙️ Studio ▾
@@ -2625,6 +2822,61 @@
                 <span id="voiceLatencyBadge" class="badge" title="Last end-to-end voice turn response time (Early VAD + Clause Audio Streaming)" style="background: rgba(251, 191, 36, 0.14); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.35); font-size: 9.5px;">⚡ &lt;150ms Stream</span>
                 <span id="voiceDspStatusBadge" class="badge" style="background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 9.5px;">DSP 85-3800Hz</span>
                 <span id="voiceBiometricMatchBadge" class="badge" style="background: rgba(56, 189, 248, 0.12); color: var(--accent-cyan); border: 1px solid rgba(56, 189, 248, 0.3); font-size: 9.5px;">Speaker: Ready</span>
+              </div>
+            </div>
+
+            <!-- Multi-Condition Noisy-Room & Multi-Talker Voice Trainer Panel (15s: 3s Ambient Noise + 12s Owner Over Noise) -->
+            <div id="voiceprintNoisyTrainerPanel" style="display: none; margin-bottom: 8px; padding: 10px 12px; border-radius: 10px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(15, 23, 42, 0.96)); border: 1px solid rgba(251, 191, 36, 0.55); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+                <strong style="font-size: 11.5px; color: #fde68a;">🔊 Train Mahadev in Noisy Room / Background Voices (15s Multi-Condition Trainer)</strong>
+                <div style="display: inline-flex; align-items: center; gap: 6px;">
+                  <span id="voiceNoisyTrainerBadge" class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); font-family: monospace; font-size: 9.5px;">Ready • 3s Noise + 12s Voice</span>
+                  <button type="button" class="btn" onclick="closeNoisyVoiceTrainerPanel()" title="Close Noisy-Room Multi-Condition Trainer" style="font-size: 9.5px; padding: 2px 7px;">✕</button>
+                </div>
+              </div>
+              <div style="width: 100%; height: 5px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; margin-bottom: 7px;">
+                <div id="voiceNoisyTrainerProgressFill" style="width: 0%; height: 100%; background: linear-gradient(90deg, #fbbf24, #10b981, #38bdf8); transition: width 0.12s linear;"></div>
+              </div>
+              <div style="font-size: 10.5px; color: #cbd5e1; margin-bottom: 7px; line-height: 1.4;">
+                <strong>6-Hazard Multi-Condition Trainer (Motor • Grinder • Shouting • Wind • Rain • Thunder):</strong>
+                <strong>Stage 1 (3s)</strong> fingerprints your room noise floor, motor hum notch frequencies, rain flatness &amp; background voices while you stay silent, then
+                <strong>Stage 2 (12s)</strong> locks onto your near-field voice over that exact hazard — keeping your clean Primary Baseline intact.
+              </div>
+              <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 7px;">
+                <span style="font-size: 10px; color: #fde68a; font-weight: 700;">Scenario:</span>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setNoisyTrainerScenario('Background Voices / Shouting', 'multi_talker')" title="Train with people talking or shouting in the background">🗣️ Voices / Shouting</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setNoisyTrainerScenario('Motor / Fan / AC Hum', 'motor_hum')" title="Train with a running motor, water pump, ceiling fan, or AC compressor (locks auto-notch filter)">⚙️ Motor / Fan</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setNoisyTrainerScenario('Kitchen Grinder / Mixer', 'grinder_machinery')" title="Train with a roaring kitchen mixer, grinder, or vacuum cleaner">🌀 Kitchen Grinder</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setNoisyTrainerScenario('Wind Blowing / Fan Gusts', 'wind_gust')" title="Train with wind blowing on the microphone (24 dB/oct Wind-Cut HPF)">💨 Wind</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px;" onclick="setNoisyTrainerScenario('Heavy Rain / Thunder', 'rain_broadband')" title="Train during heavy rain, water, and thunderclaps">🌧️ Rain / Thunder</button>
+                <button type="button" class="quick-chip" style="font-size: 9.5px; padding: 2px 7px; border-color: rgba(244,63,94,0.5); color: #fda4af;" onclick="setNoisyTrainerScenario('Extreme Mixed Noise', 'extreme_mixed')" title="Train under extreme combined noise hazards">🌪️ Extreme All</button>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 5px; margin-bottom: 8px; font-size: 10.5px;">
+                <div style="padding: 5px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(251, 191, 36, 0.35); color: #f8fafc;">
+                  1. &ldquo;<span class="vp-wake-word-token">Mahadev</span>, check my action items and daily briefing right now.&rdquo;
+                </div>
+                <div style="padding: 5px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.35); color: #f8fafc;">
+                  2. &ldquo;<span class="vp-wake-word-token">Mahadev</span>, what model and thinking effort am I using today?&rdquo;
+                </div>
+                <div style="padding: 5px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(16, 185, 129, 0.35); color: #f8fafc;">
+                  3. &ldquo;<span class="vp-wake-word-token">Mahadev</span>, log a glass of water and keep listening over background noise.&rdquo;
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
+                <input id="voiceNoisyTrainerLabelInput" type="text" value="Noisy Room / Background Voices" placeholder="Environment label (e.g. Living Room TV, Office Chatter)" style="flex: 1; min-width: 170px; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(251, 191, 36, 0.45); color: #f8fafc; border-radius: 6px; padding: 4px 8px; font-size: 10.5px;" />
+                <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: #cbd5e1; cursor: pointer;">
+                  <input id="chkSaveStage1BackgroundAsNegative" type="checkbox" checked />
+                  🚫 Auto-suppress Stage 1 background speaker
+                </label>
+                <button type="button" id="btnStartNoisyRoomTraining" class="btn btn-primary" onclick="startNoisyRoomMultiConditionTraining()" title="Start 15-second 2-stage Noisy-Room training (3s silence for room noise + 12s speaking over background noise)" style="font-size: 10.5px; padding: 4px 11px; background: linear-gradient(135deg, #f59e0b, #10b981); border: none; color: #0f172a; font-weight: 800;">
+                  🎙️ Start 15s Noisy Training
+                </button>
+                <button type="button" id="btnFinishNoisyRoomTrainingNow" class="btn" onclick="finishNoisyRoomTrainingNow()" title="Stop training early and save captured noisy-room voice frames" style="display: none; font-size: 10px; padding: 4px 9px; border-color: rgba(16, 185, 129, 0.55); color: #34d399;">
+                  ✅ Finish &amp; Save Now
+                </button>
+              </div>
+              <div id="voiceNoisyTrainerStatus" style="font-size: 10px; color: #94a3b8;">
+                Keep your normal background noise / TV / conversation running during training so Mahadev learns to separate your near-field voice from it.
               </div>
             </div>
 
@@ -2934,7 +3186,7 @@
             <!-- Linked Activities You Can Trigger While Speaking -->
             <div style="font-size: 10.5px; color: var(--text-muted); margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center;">
               <span>⚡ <strong>Mahadev Voice Commands</strong> (say aloud or click — $0.00 Zero-Token or Direct Antigravity):</span>
-              <span style="color: #34d399;">🛡️ Noise Shield Active</span>
+              <span id="voiceNoiseShieldModeBadge" style="color: #34d399;">🌊 Adaptive Noise Shield</span>
             </div>
             <div id="voiceQuickActivitiesGrid" style="display: flex; gap: 5px; flex-wrap: wrap;">
               <button title="1-Phrase Morning Macro: Logs +250ml morning water, focuses top P1 action item, and reads today's workout" type="button" class="quick-chip" style="border-color: rgba(251, 191, 36, 0.6); color: #fbbf24; font-weight: 700;" onclick="executeVoiceTurnText('Good morning')">🌅 Good Morning</button>
@@ -3013,24 +3265,59 @@
               <button title="Launch all queued agent tasks in parallel slots immediately" id="agFastTrackBtn" class="btn btn-primary" style="font-size: 11px; padding: 4px 10px; display: none;" onclick="fastTrackAgentQueue()">
                 🚀 Fast-Track
               </button>
-              <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted);">
-                <span>Limit:</span>
-                <select id="agConcurrencySelect" onchange="changeConcurrencyLimit(this.value)" style="background: #131a2a; border: 1px solid var(--card-border); color: var(--accent-cyan); border-radius: 6px; padding: 3px 6px; font-size: 11px; cursor: pointer;">
-                  <option value="2">2 Agents</option>
-                  <option value="4" selected>4 Agents</option>
-                  <option value="6">6 Agents</option>
-                  <option value="8">8 Agents</option>
-                </select>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <button type="button" title="Create a new isolated conversation thread pinned to any Antigravity or Hyperscaler LLM" class="btn" style="font-size: 10.5px; padding: 3px 8px; border-color: rgba(56, 189, 248, 0.4); color: #7dd3fc;" onclick="createNewAgParallelThread()">➕ Thread</button>
+                <button type="button" title="Open Parallel Multi-LLM Arena &amp; Sub-Task Fan-Out Launcher" class="btn" id="btnToggleAgFanoutDrawer" style="font-size: 10.5px; padding: 3px 8px; border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe; background: rgba(168, 85, 247, 0.12);" onclick="toggleAgParallelFanoutDrawer()">⚡ Fan-Out</button>
+                <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-muted);">
+                  <span>Limit:</span>
+                  <select id="agConcurrencySelect" title="Maximum concurrent parallel agent threads allowed simultaneously" onchange="changeConcurrencyLimit(this.value)" style="background: #131a2a; border: 1px solid var(--card-border); color: var(--accent-cyan); border-radius: 6px; padding: 3px 6px; font-size: 11px; cursor: pointer;">
+                    <option value="1">1 Agent</option>
+                    <option value="2">2 Agents</option>
+                    <option value="3">3 Agents</option>
+                    <option value="4" selected>4 Agents</option>
+                    <option value="6">6 Agents</option>
+                    <option value="8">8 Agents</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- Live Chat Stream Box (Antigravity 2.0 Live Mode) -->
+          <!-- Persistent Multi-Thread Tab Strip (Main IDE Stream + Isolated Parallel LLM Threads) -->
+          <div id="agThreadTabsBar" style="display: flex; align-items: center; gap: 5px; overflow-x: auto; padding: 4px 2px 6px 2px; border-bottom: 1px solid rgba(148, 163, 184, 0.14);"></div>
+
+          <!-- Collapsible Parallel Multi-LLM Arena & Multi-Task Fan-Out Drawer -->
+          <div id="agParallelFanoutDrawer" style="display: none; margin: 6px 0 8px 0; padding: 10px 12px; border-radius: 10px; background: linear-gradient(135deg, rgba(168, 85, 247, 0.11), rgba(0, 242, 254, 0.08), rgba(15, 23, 42, 0.92)); border: 1px solid rgba(168, 85, 247, 0.4);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
+              <div style="font-size: 12px; font-weight: 700; color: #f8fafc;">⚡ Parallel Multi-LLM &amp; Multi-Task Orchestrator</div>
+              <div style="display: flex; gap: 5px;">
+                <button type="button" id="btnFanoutModeArena" title="Compare one prompt simultaneously across multiple Antigravity &amp; Hyperscaler LLMs" class="btn" onclick="setAgFanoutMode('arena')" style="padding: 2px 8px; font-size: 10.5px; background: rgba(0,242,254,0.18); color: #67e8f9; border-color: rgba(0,242,254,0.45);">🤖 Multi-LLM Arena</button>
+                <button type="button" id="btnFanoutModeSwarm" title="Split multiple independent sub-tasks across parallel agent threads simultaneously" class="btn" onclick="setAgFanoutMode('swarm')" style="padding: 2px 8px; font-size: 10.5px;">🧵 Sub-Task Swarm</button>
+                <button type="button" title="Close Parallel Fan-Out Drawer" class="btn" onclick="toggleAgParallelFanoutDrawer(false)" style="padding: 2px 7px; font-size: 10.5px;">✕</button>
+              </div>
+            </div>
+            <div id="agFanoutArenaPanel">
+              <div style="font-size: 10.5px; color: var(--text-muted); margin-bottom: 5px;">Select 2–6 LLMs to run in parallel isolated threads (Antigravity CLI + Cloud Hyperscalers + $0.00 Ollama):</div>
+              <div id="agFanoutModelsChecklist" style="display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto; margin-bottom: 7px;"></div>
+            </div>
+            <div id="agFanoutSwarmPanel" style="display: none;">
+              <div style="font-size: 10.5px; color: var(--text-muted); margin-bottom: 5px;">Enter 2–6 independent sub-tasks (one per line) — each runs concurrently in its own thread on your active LLM:</div>
+            </div>
+            <div style="display: flex; gap: 7px; align-items: flex-start;">
+              <textarea id="agFanoutPromptInput" rows="2" placeholder="Enter shared prompt to run across all selected LLMs simultaneously..." style="flex: 1; padding: 7px 9px; border-radius: 7px; border: 1px solid rgba(148,163,184,0.28); background: rgba(2,6,23,0.85); color: #f8fafc; font-size: 12px;"></textarea>
+              <button type="button" class="btn btn-primary" title="Dispatch parallel agent threads now" onclick="launchAgParallelFanout()" style="padding: 8px 12px; font-size: 11.5px; font-weight: 700; white-space: nowrap;">🚀 Run Parallel</button>
+            </div>
+          </div>
+
+          <!-- Live Chat Stream Box (Antigravity 2.0 Live Main IDE Mode) -->
           <div class="ag-chat-scroll" id="agChatScroll">
             <div style="text-align: center; color: var(--text-muted); padding: 40px; font-size: 13px;">
               Loading live Antigravity conversation stream...
             </div>
           </div>
+
+          <!-- Isolated Parallel Thread Chat Stream Box (Non-Main Threads) -->
+          <div class="ag-chat-scroll" id="agParallelThreadScroll" style="display: none;"></div>
 
           <!-- Integrated Zero-Token Conversational Fleet Chat Box ($0.00 Mode) -->
           <div class="ag-chat-scroll" id="agFleetZeroChatScroll" style="display: none;">
@@ -3071,6 +3358,7 @@
                 <span class="quick-chip" onclick="fillCommand('/claude ')" title="Anthropic Claude Code CLI & Direct API">🟣 /claude</span>
                 <span class="quick-chip" onclick="fillCommand('/vertex ')" title="Google Cloud Vertex AI & Gemini CLI">🟢 /vertex</span>
                 <span class="quick-chip" onclick="fillCommand('/providers')" title="Inspect All Hyperscalers & Dev Tools">☁️ /providers</span>
+                <span class="quick-chip" onclick="toggleAgParallelFanoutDrawer()" title="Launch multiple LLMs or sub-tasks concurrently in isolated threads" style="border-color: rgba(168, 85, 247, 0.45); color: #d8b4fe;">⚡ /parallel</span>
                 <span class="quick-chip" style="border-color: rgba(16, 185, 129, 0.4); color: var(--accent-green);" onclick="setAgChatEngineMode('fleet_zero_token')">⚡ $0.00 Fleet Chat</span>
               </div>
               <div class="ag-quick-chips" id="agFleetZeroQuickChips" style="display: none; flex-wrap: wrap;">
@@ -3102,14 +3390,30 @@
                     <span id="agInputMicIcon" style="font-size: 14px;">🎙️</span>
                   </button>
 
-                  <!-- Model Selector Dropdown Popover -->
-                  <div style="position: relative;">
-                    <button title="Select active model or inspect usage" class="ag-model-select-btn" id="agModelDropdownBtn" type="button" onclick="toggleModelMenu(event)">
-                      <span id="agActiveModelLabel">Gemini 3.8 Flash (High)</span>
+                  <!-- Model & Thinking Effort Selector Dropdown Popover -->
+                  <div style="position: relative; display: inline-flex; align-items: center; gap: 5px;">
+                    <button title="Select active Antigravity LLM &amp; Thinking Effort (synced live with Antigravity session)" class="ag-model-select-btn" id="agModelDropdownBtn" type="button" onclick="toggleModelMenu(event)">
+                      <span id="agActiveModelLabel">Syncing Live Model...</span>
+                      <span id="agActiveEffortPill" style="font-size: 9.5px; font-weight: 700; padding: 1px 6px; margin-left: 5px; border-radius: 999px; background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.38);">Medium</span>
                       <span style="font-size: 10px; margin-left: 4px;">⌃</span>
                     </button>
                     <div id="agModelMenu" class="ag-model-menu" style="display: none;">
-                      <div class="ag-model-menu-title">Model</div>
+                      <div class="ag-model-menu-title" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <span>Antigravity LLM &amp; Effort</span>
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                          <button type="button" id="btnAgFollowIdeToggle" onclick="toggleFollowIdeModel(event)" title="Keep AFCC automatically locked in sync when you switch LLM or Thinking Effort inside the Antigravity IDE" style="background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 6px; font-size: 10px; padding: 2px 6px; cursor: pointer; font-weight: 600;">🔗 Follow IDE</button>
+                          <select id="agModelSyncFreq" title="Auto-sync frequency for Antigravity CLI models (also triggers instantly on agy update or invalid-model error)" onchange="setAntigravityModelSyncInterval(this.value)" onclick="event.stopPropagation()" style="background: rgba(15, 23, 42, 0.85); color: var(--text-muted); border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 6px; font-size: 10px; padding: 2px 4px; cursor: pointer;">
+                            <option value="1">1h</option>
+                            <option value="4" selected>4h</option>
+                            <option value="12">12h</option>
+                            <option value="24">24h</option>
+                          </select>
+                          <button type="button" id="btnAgSyncModels" onclick="syncAntigravityModelsNow(event)" title="Fetch latest live models from Antigravity CLI (agy models) right now" style="background: rgba(34, 211, 238, 0.14); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.35); border-radius: 6px; font-size: 10px; padding: 2px 7px; cursor: pointer; font-weight: 600;">🔄 Sync</button>
+                        </div>
+                      </div>
+                      <div id="agIdeSyncBanner" style="font-size: 10px; color: #6ee7b7; padding: 0 12px 4px 12px; line-height: 1.35;">🟢 Synced with Antigravity Live session</div>
+                      <div id="agThinkingEffortBar" style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px 12px 7px 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.14);"></div>
+                      <div id="agModelSyncMeta" style="font-size: 10px; color: var(--text-muted); padding: 5px 12px 6px 12px; line-height: 1.35;">Auto-sync: every 4h, on CLI update &amp; on error</div>
                       <div id="agModelOptionsList"></div>
                       <div class="ag-model-divider"></div>
                       <div class="ag-model-menu-item" onclick="openUsageModal(); toggleModelMenu(event);">
@@ -3168,7 +3472,7 @@
           <span style="font-size: 22px;">📜</span>
           <div>
             <strong style="font-size: 16px; color: var(--text);">Fleet Release Notes & Version History</strong>
-            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.25.0</div>
+            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.26.0</div>
           </div>
         </div>
         <button title="Close Release Notes modal" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="closeReleaseNotesModal()">✕</button>
@@ -3959,8 +4263,12 @@
             </div>
 
             <div class="form-group">
-              <label style="font-size: 13px; font-weight: 600; color: var(--text);">Default Fleet Model</label>
-              <input type="text" id="aiSettingModel" list="antigravityModelsDatalist" class="form-control" value="gemini-3.8-flash-high" placeholder="e.g. gemini-4-argon-high, gemini-3.8-flash-high, claude-opus-5-5-high">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                <label style="font-size: 13px; font-weight: 600; color: var(--text);">Default Fleet Model (Synced with Antigravity Live)</label>
+                <button type="button" class="btn" title="Copy the active validated LLM &amp; Thinking Effort directly from Antigravity Live" onclick="if(window.AntigravityModelStore){const el=document.getElementById('aiSettingModel');if(el){el.value=window.AntigravityModelStore.getActiveModel();}}" style="padding: 2px 8px; font-size: 10.5px; color: #67e8f9; border-color: rgba(34,211,238,0.35);">🔗 Use Active Live Model</button>
+              </div>
+              <input type="text" id="aiSettingModel" list="antigravityModelsDatalist" class="form-control" value="" placeholder="Synced automatically from Antigravity Live (e.g. gemini-4-carbon-medium)">
+              <div id="aiSettingModelSyncHint" style="margin-top: 4px; font-size: 11px; color: var(--text-muted);">Validated against live Antigravity CLI catalog &amp; thinking effort tiers.</div>
               <datalist id="antigravityModelsDatalist"></datalist>
             </div>
 
@@ -4787,8 +5095,11 @@
                 </select>
               </div>
               <div>
-                <label style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">ANTIGRAVITY LLM MODEL</label>
-                <input type="text" id="newAgentModel" list="antigravityModelsDatalist" value="gemini-3.8-flash-low" placeholder="gemini-3.8-flash-low" style="width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text); font-size: 12.5px;" oninput="updateLiveWizardPreview()">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                  <label style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">ANTIGRAVITY LLM &amp; EFFORT</label>
+                  <button type="button" class="btn" title="Fill with the fast Low-effort variant of your active Antigravity Live LLM family" onclick="if(window.AntigravityModelStore){const el=document.getElementById('newAgentModel');if(el){el.value=window.AntigravityModelStore.getCanonicalDefaultModel('Low');updateLiveWizardPreview();}}" style="padding: 1px 6px; font-size: 9.5px; color: #67e8f9; border-color: rgba(34,211,238,0.3);">🔗 Sync Live</button>
+                </div>
+                <input type="text" id="newAgentModel" list="antigravityModelsDatalist" value="" placeholder="Synced from Antigravity Live" style="width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text); font-size: 12.5px;" oninput="updateLiveWizardPreview()">
               </div>
               <div>
                 <label style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">RUNTIME ARCHETYPE</label>
@@ -5088,6 +5399,36 @@
     </div>
   </div>
 
+  <!-- Permanent Legal Risk, AS-IS & Zero-Indemnity Footer Bar (Surface #6 of REQ-LEG-001) -->
+  <footer id="afccLegalPermanentFooter" role="contentinfo" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--ds-space-2); padding: var(--ds-space-1) var(--ds-space-4); background: var(--ds-surface-3); border-top: 1px solid var(--card-border); font-size: var(--ds-text-2xs); color: var(--text-muted);">
+    <div>⚠️ <strong>USE AT YOUR OWN RISK</strong> • Provided <strong>"AS IS" &amp; "AS AVAILABLE"</strong> with <strong>Zero Warranty, Complete Limitation of Liability &amp; Zero Indemnity</strong> (<a href="#" onclick="window.AFCC_SDD && window.AFCC_SDD.checkWeeklyLegalStatus(true); return false;" style="color: var(--accent-cyan);">DISCLAIMER.md</a>).</div>
+    <div style="display: flex; align-items: center; gap: var(--ds-space-2);">
+      <span id="legalFooterStatusPill" style="padding: 1px 8px; border-radius: var(--ds-radius-pill); border: 1px solid var(--card-border); font-family: var(--ds-font-mono);">Checking 7d Legal Ack…</span>
+      <button type="button" class="btn" onclick="window.AFCC_SDD && window.AFCC_SDD.checkWeeklyLegalStatus(true)" style="font-size: var(--ds-text-2xs); padding: 2px 8px;" title="📜 Legal Disclaimer">📜 Legal Disclaimer</button>
+    </div>
+  </footer>
+
+  <!-- Mandatory Weekly (<= 7-Day / 168h) Blocking Click-Wrap Legal Disclaimer Modal (REQ-LEG-002) -->
+  <div id="afccLegalAckModal" data-blocking="true" role="dialog" aria-modal="true" aria-labelledby="afccLegalModalTitle" class="ag-modal-overlay" style="display: none; z-index: 99999; align-items: center; justify-content: center; background: var(--ds-surface-0);">
+    <div class="ag-modal-box" style="max-width: 780px; width: 94%; max-height: 88vh; display: flex; flex-direction: column; padding: var(--ds-space-5); background: var(--ds-surface-3); border: 1px solid var(--accent-amber); border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-lg);">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: var(--ds-space-3); margin-bottom: var(--ds-space-3);">
+        <div>
+          <h3 id="afccLegalModalTitle" style="margin: 0; font-size: var(--ds-text-lg); color: var(--text-primary);">⚖️ Mandatory Legal Disclaimer — Use At Your Own Risk &amp; Zero Indemnity</h3>
+          <div id="afccLegalModalReasonBadge" style="font-size: var(--ds-text-xs); color: var(--accent-amber); margin-top: var(--ds-space-1); font-weight: 600;">Mandatory Weekly Legal Acknowledgment (&lt;= 7 Days)</div>
+        </div>
+        <button type="button" id="btnCloseVoluntaryLegalModal" class="btn" onclick="window.AFCC_SDD && window.AFCC_SDD.closeVoluntaryLegalModal()" style="display: none; font-size: var(--ds-text-xs); padding: 4px 10px;" title="✕ Close">✕ Close</button>
+      </div>
+      <div id="afccLegalModalContent" style="flex: 1; overflow-y: auto; padding: var(--ds-space-3); background: var(--ds-surface-1); border: 1px solid var(--card-border); border-radius: var(--ds-radius-md); margin-bottom: var(--ds-space-3);"></div>
+      <label for="chkAcceptFullLegalRisk" style="display: flex; align-items: flex-start; gap: var(--ds-space-2); font-size: var(--ds-text-xs); color: var(--text-primary); cursor: pointer; margin-bottom: var(--ds-space-3);">
+        <input type="checkbox" id="chkAcceptFullLegalRisk" style="margin-top: 3px;" />
+        <span>I have read the Legal Disclaimer in full, agree to use Personal Agentic Fleet <strong>100% at my sole and exclusive risk ("AS IS" / "AS AVAILABLE")</strong>, waive all warranties and liabilities to the maximum extent permitted by law, and acknowledge that the author/licensor bears <strong>zero indemnification obligation</strong> of any kind (re-acknowledged at least once every 7 days).</span>
+      </label>
+      <div style="display: flex; justify-content: flex-end; gap: var(--ds-space-2);">
+        <button type="button" id="btnConfirmLegalAck" class="btn btn-primary" disabled onclick="window.AFCC_SDD && window.AFCC_SDD.submitLegalAcknowledgment()" style="padding: var(--ds-space-2) var(--ds-space-4); font-weight: 700;" title="✓ I Accept 100% Risk &amp; Continue (Valid 7 Days)">✓ I Accept 100% Risk &amp; Continue (Valid 7 Days)</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modular Client Engines -->
   <script src="/static/js/core.js"></script>
   <script src="/static/js/briefing.js"></script>
@@ -5107,6 +5448,7 @@
   <script src="/static/js/observability.js"></script>
   <script src="/static/js/remote_chat.js"></script>
   <script src="/static/js/wiki.js"></script>
+  <script src="/static/js/sdd.js"></script>
   <script src="/static/js/app.js"></script>
 
 </body>

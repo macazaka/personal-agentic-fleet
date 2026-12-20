@@ -281,8 +281,13 @@ def configure_logging(
     ring_buffer_handler.setLevel(effective_level)
     root_logger.addHandler(ring_buffer_handler)
 
+    # Isolate pytest/test-mode log files away from production fleet_app.log & fleet_error.log
+    is_test_run = bool(os.environ.get("FLEET_TEST_MODE") == "1" or "pytest" in sys.modules)
+    default_app_target = (DATA_DIR / "test_user" / "fleet_app_test.log") if is_test_run else DEFAULT_LOG_FILE
+    default_err_target = (DATA_DIR / "test_user" / "fleet_error_test.log") if is_test_run else DEFAULT_ERROR_LOG_FILE
+
     # 2. Primary Rotating File Handler (All diagnostic telemetry)
-    target_log_file = log_file or DEFAULT_LOG_FILE
+    target_log_file = log_file or default_app_target
     target_log_file.parent.mkdir(parents=True, exist_ok=True)
     file_handler = logging.handlers.RotatingFileHandler(
         str(target_log_file),
@@ -296,7 +301,7 @@ def configure_logging(
 
     # 3. Dedicated Error & Failure Isolation Handler (fleet_error.log)
     # Strictly captures WARNING, ERROR, and CRITICAL events for post-mortem forensics
-    target_error_file = error_log_file or DEFAULT_ERROR_LOG_FILE
+    target_error_file = error_log_file or default_err_target
     target_error_file.parent.mkdir(parents=True, exist_ok=True)
     error_handler = logging.handlers.RotatingFileHandler(
         str(target_error_file),

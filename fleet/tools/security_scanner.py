@@ -35,6 +35,7 @@ SCAN_FILE_CACHE_PATH = USER_VAULT_DIR / "security_scan_cache.json"
 EXPOSURE_PATTERNS = [
     ("Google API Key", re.compile(r"AIza[0-9A-Za-z\-_]{35}")),
     ("Google OAuth Client Secret", re.compile(r"GOCSPX-[0-9A-Za-z\-_]{28}")),
+    ("Google OAuth Client ID", re.compile(r"\b\d{10,16}-[0-9a-zA-Z\-_]{24,45}\.apps\.googleusercontent\.com\b")),
     ("OpenAI API Key", re.compile(r"sk-(?:proj-)?[A-Za-z0-9]{32,}")),
     ("GitHub Personal/OAuth Token", re.compile(r"gh[pousr]_[A-Za-z0-9_]{36,}")),
     ("GitHub Fine-Grained Token", re.compile(r"github_pat_[A-Za-z0-9_]{22,}")),
@@ -48,6 +49,8 @@ FORBIDDEN_TRACKED_FILES = [
     re.compile(r".*\.db$", re.IGNORECASE),
     re.compile(r".*\.sqlite3?$", re.IGNORECASE),
     re.compile(r".*client_secret.*\.json$", re.IGNORECASE),
+    re.compile(r"(?:^|/)credentials\.json$", re.IGNORECASE),
+    re.compile(r".*google_oauth_client\.json$", re.IGNORECASE),
     re.compile(r".*gmail_token\.json$", re.IGNORECASE),
     re.compile(r".*youtube_token\.json$", re.IGNORECASE),
     re.compile(r"(?:^|/)\.env(?:\..+)?$", re.IGNORECASE),

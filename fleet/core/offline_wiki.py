@@ -31,6 +31,7 @@ DOCS_DIR = PROJECT_ROOT / "docs"
 FLEET_DOCS_DIR = PROJECT_ROOT / "fleet" / "docs"
 ROOT_GUIDE_FILES = (
     "README.md",
+    "DISCLAIMER.md",
     "INSTALL.md",
     "CHANGELOG.md",
     "SECURITY.md",

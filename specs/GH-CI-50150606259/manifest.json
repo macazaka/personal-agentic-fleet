@@ -1,0 +1,14 @@
+{
+  "spec_id": "GH-CI-50150606259",
+  "title": "[Lite-SDD] Remediate Online GitHub Actions Failure in test_remote_chat.py & CI Fallback Parity",
+  "track": "lite_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "low",
+  "requirements": [
+    "REQ-GHCI-001"
+  ],
+  "planned_files": [
+    "fleet/sdd/github_devops_gate.py",
+    "tests/test_remote_chat.py"
+  ]
+}

@@ -2222,11 +2222,19 @@ def _execute_voice_turn_request(handler: Any, body: Dict[str, Any], channel: str
         voice_pipeline_metrics,
     )
 
-    transcript = apply_domain_asr_corrections(raw_transcript)
+    from fleet.core.voice_pipeline import extract_wake_anchored_command, select_best_noisy_alternative
+
+    db_inst = getattr(srv, "db", None)
+    configured_wake = "Mahadev"
+    if db_inst and hasattr(db_inst, "get_setting"):
+        configured_wake = str(db_inst.get_setting("voice_wake_word", "Mahadev") or "Mahadev").strip() or "Mahadev"
+    raw_alts_pre = payload.get("alternatives")
+    pre_alts = [str(a).strip() for a in raw_alts_pre if str(a).strip()] if isinstance(raw_alts_pre, list) else []
+    best_raw, alt_recovered = select_best_noisy_alternative(raw_transcript, pre_alts, wake_word=configured_wake)
+    transcript, chatter_trimmed = extract_wake_anchored_command(best_raw, wake_word=configured_wake)
     if transcript != raw_transcript:
         voice_pipeline_metrics.record_asr_correction()
 
-    db_inst = getattr(srv, "db", None)
     bio_audit: Optional[Dict[str, Any]] = None
     bio_sample = payload.get("biometric_sample")
     enforce_bio = bool(payload.get("enforce_biometric", False))
@@ -2287,6 +2295,11 @@ def _execute_voice_turn_request(handler: Any, body: Dict[str, Any], channel: str
         voice_pipeline_metrics.record_dispatch_latency(float(res.get("dispatch_latency_ms") or 0.0))
     if bio_audit is not None:
         res["biometric_audit"] = bio_audit
+    if chatter_trimmed:
+        res["background_chatter_trimmed"] = True
+        res["raw_transcript_before_trim"] = raw_transcript
+    if alt_recovered:
+        res["noisy_alternative_recovered"] = True
     return {
         "res": res,
         "transcript": transcript,
@@ -2601,54 +2614,142 @@ def _score_single_voiceprint_cluster(
             "reason": "No clear voiced fundamental frequency (F0) detected in sample.",
         }
 
-    # 1. Pitch F0 Gaussian Z-score & tight dynamic envelope (30% weight)
+    # Noise-Aware Context (Multi-Condition + pVAD + 6-Hazard Extreme Noise Resilience)
+    _raw_nc = candidate_sample.get("noiseContext")
+    raw_noise_ctx: Dict[str, Any] = _raw_nc if isinstance(_raw_nc, dict) else {}
+    noise_mode = str(
+        candidate_sample.get("noiseMode")
+        or raw_noise_ctx.get("noiseMode")
+        or enrolled_profile.get("noiseMode")
+        or "adaptive"
+    ).strip().lower()
+    detected_scene = str(
+        candidate_sample.get("detectedScene")
+        or raw_noise_ctx.get("detectedScene")
+        or enrolled_profile.get("environment")
+        or ""
+    ).strip().lower()
+    ambient_rms = float(
+        candidate_sample.get("ambientNoiseRms")
+        or raw_noise_ctx.get("ambientNoiseRms")
+        or 0.0
+    )
+    bg_filtered = int(
+        candidate_sample.get("backgroundFramesFiltered")
+        or raw_noise_ctx.get("backgroundFramesFiltered")
+        or 0
+    )
+    hazards_filtered = int(
+        candidate_sample.get("hazardFramesFiltered")
+        or raw_noise_ctx.get("hazardFramesFiltered")
+        or 0
+    )
+    extreme_scenes = {
+        "grinder_machinery",
+        "rain_broadband",
+        "wind_gust",
+        "motor_hum",
+        "thunder_impulse",
+        "extreme_mixed",
+        "extreme",
+    }
+    is_extreme_hazard = bool(
+        noise_mode == "extreme"
+        or ambient_rms >= 0.045
+        or detected_scene in extreme_scenes
+        or hazards_filtered >= 2
+    )
+    is_noisy_condition = bool(
+        is_extreme_hazard
+        or noise_mode == "noisy"
+        or ambient_rms >= 0.012
+        or bg_filtered > 0
+        or bool(candidate_sample.get("noisyClusterIsolated"))
+        or str(enrolled_profile.get("environment") or "").lower() in ("noisy", "extreme", *extreme_scenes)
+    )
+    is_subbass_hazard = detected_scene in ("wind_gust", "motor_hum", "thunder_impulse", "extreme_mixed")
+
+    # 1. Pitch F0 Gaussian Z-score & tight dynamic envelope (30% quiet / 36% noisy / 40% extreme hazard)
     f0_diff = abs(cand_f0 - base_f0)
     vtl_diff_cm = abs(cand_vtl - base_vtl)
-    # If vocal tract length (<1.4cm diff) and adult chest resonance match the owner, allow natural conversational pitch inflection
-    same_vocal_tract_owner = (vtl_diff_cm <= 1.4 and cand_f0 < 195.0 and cand_chest >= 0.80)
-    effective_std = max(base_std, 22.0) if same_vocal_tract_owner else base_std
+    # If vocal tract length matches the owner and adult chest resonance holds, allow natural conversational pitch inflection
+    vtl_owner_tol = 1.65 if is_extreme_hazard else (1.55 if is_noisy_condition else 1.4)
+    chest_owner_floor = 0.68 if is_extreme_hazard else (0.72 if is_noisy_condition else 0.80)
+    same_vocal_tract_owner = (vtl_diff_cm <= vtl_owner_tol and cand_f0 < 195.0 and cand_chest >= chest_owner_floor)
+    effective_std = max(base_std, 25.0 if is_extreme_hazard else (23.0 if is_noisy_condition else 22.0)) if same_vocal_tract_owner else base_std
     z_f0 = f0_diff / effective_std
-    in_tight_envelope = (base_min - 12.0) <= cand_f0 <= (base_max + (24.0 if same_vocal_tract_owner else 12.0))
+    in_tight_envelope = (base_min - 14.0 if is_extreme_hazard else base_min - 12.0) <= cand_f0 <= (
+        base_max + (30.0 if is_extreme_hazard and same_vocal_tract_owner else (26.0 if same_vocal_tract_owner else 12.0))
+    )
     f0_score = 100.0 * math.exp(-0.32 * (z_f0 ** 1.65))
     if not in_tight_envelope:
         f0_score = max(0.0, f0_score - (10.0 if same_vocal_tract_owner else 22.0))
 
-    # 2. Formant Triad (F1, F2, F3) & Vocal Tract Length (VTL cm) Score (25% weight)
-    f1_rel = abs(cand_f1 - base_f1) / max(120.0, base_f1 * 0.22)
-    f2_rel = abs(cand_f2 - base_f2) / max(220.0, base_f2 * 0.20)
-    f3_rel = abs(cand_f3 - base_f3) / max(320.0, base_f3 * 0.18)
+    # 2. Formant Triad (F1, F2, F3) & Vocal Tract Length (VTL cm) Score (25% quiet / 30% noisy / 34% extreme)
+    f1_rel = abs(cand_f1 - base_f1) / max(120.0, base_f1 * (0.28 if is_extreme_hazard else (0.25 if is_noisy_condition else 0.22)))
+    f2_rel = abs(cand_f2 - base_f2) / max(220.0, base_f2 * (0.26 if is_extreme_hazard else (0.23 if is_noisy_condition else 0.20)))
+    f3_rel = abs(cand_f3 - base_f3) / max(320.0, base_f3 * (0.26 if is_extreme_hazard else (0.22 if is_noisy_condition else 0.18)))
     formant_dist = 0.35 * f1_rel + 0.40 * f2_rel + 0.25 * f3_rel
-    formant_score = max(0.0, min(100.0, 100.0 * math.exp(-0.55 * (formant_dist ** 1.5)) - max(0.0, (vtl_diff_cm - 0.8) * 14.0)))
+    formant_score = max(0.0, min(100.0, 100.0 * math.exp(-0.55 * (formant_dist ** 1.5)) - max(0.0, (vtl_diff_cm - 0.85) * 14.0)))
 
-    # 3. 8-Band Bark Spectral Cosine Similarity (25% weight)
+    # 3. 8-Band Bark Spectral Cosine Similarity (25% quiet / 18% noisy / 14% extreme broadband)
     if isinstance(cand_vec, list) and len(cand_vec) == 8 and isinstance(base_vec, list) and len(base_vec) == 8:
         dot = sum(float(a) * float(b) for a, b in zip(base_vec, cand_vec))
         norm_a = math.sqrt(sum(float(a) ** 2 for a in base_vec)) or 1.0
         norm_b = math.sqrt(sum(float(b) ** 2 for b in cand_vec)) or 1.0
         cos_sim = max(0.0, min(1.0, dot / (norm_a * norm_b)))
-        spectral_score = max(0.0, min(100.0, ((cos_sim - 0.55) / 0.45) * 100.0))
+        cos_floor = 0.38 if is_extreme_hazard else (0.46 if is_noisy_condition else 0.55)
+        spectral_score = max(0.0, min(100.0, ((cos_sim - cos_floor) / (1.0 - cos_floor)) * 100.0))
     else:
         c_diff = abs(cand_centroid - base_centroid)
-        spectral_score = max(0.0, min(100.0, 100.0 - (c_diff / 6.5)))
+        spectral_score = max(0.0, min(100.0, 100.0 - (c_diff / (12.0 if is_extreme_hazard else (9.5 if is_noisy_condition else 6.5)))))
 
-    # 4. Chest-to-Treble Resonance Ratio (10% weight)
-    chest_diff = abs(cand_chest - base_chest) / max(0.35, base_chest)
-    chest_score = max(0.0, min(100.0, 100.0 * math.exp(-0.9 * chest_diff)))
+    # 4. Chest-to-Treble Resonance Ratio (10% quiet/noisy / 8% extreme; soften upward wind/motor sub-bass boost only)
+    raw_chest_delta = abs(cand_chest - base_chest)
+    if is_subbass_hazard and cand_chest > base_chest:
+        raw_chest_delta *= 0.45
+    chest_diff = raw_chest_delta / max(0.35, base_chest)
+    chest_score = max(0.0, min(100.0, 100.0 * math.exp(-(0.65 if is_extreme_hazard else (0.75 if is_noisy_condition else 0.9)) * chest_diff)))
 
-    # 5. Centroid & Rolloff Proximity (10% weight)
+    # 5. Centroid & Rolloff Proximity (10% quiet / 6% noisy / 4% extreme — grinder/rain dominate upper bands)
     centroid_diff = abs(cand_centroid - base_centroid)
     rolloff_diff = abs(cand_rolloff - base_rolloff)
-    timbre_score = max(0.0, min(100.0, 100.0 - (centroid_diff / 8.0) - (rolloff_diff / 18.0)))
-
-    raw_composite = (
-        0.30 * f0_score
-        + 0.25 * formant_score
-        + 0.25 * spectral_score
-        + 0.10 * chest_score
-        + 0.10 * timbre_score
+    timbre_score = max(
+        0.0,
+        min(
+            100.0,
+            100.0
+            - (centroid_diff / (18.0 if is_extreme_hazard else (13.0 if is_noisy_condition else 8.0)))
+            - (rolloff_diff / (36.0 if is_extreme_hazard else (28.0 if is_noisy_condition else 18.0))),
+        ),
     )
 
-    # Explicit Child / High-Pitch / Short Vocal-Tract Impostor Guard
+    if is_extreme_hazard:
+        raw_composite = (
+            0.40 * f0_score
+            + 0.34 * formant_score
+            + 0.14 * spectral_score
+            + 0.08 * chest_score
+            + 0.04 * timbre_score
+        )
+    elif is_noisy_condition:
+        raw_composite = (
+            0.36 * f0_score
+            + 0.30 * formant_score
+            + 0.18 * spectral_score
+            + 0.10 * chest_score
+            + 0.06 * timbre_score
+        )
+    else:
+        raw_composite = (
+            0.30 * f0_score
+            + 0.25 * formant_score
+            + 0.25 * spectral_score
+            + 0.10 * chest_score
+            + 0.10 * timbre_score
+        )
+
+    # Explicit Child / High-Pitch / Short Vocal-Tract Impostor Guard (NEVER relaxed in any noise level!)
     impostor_flags: List[str] = []
     penalty = 0.0
     if base_f0 < 185.0 and cand_f0 >= max(205.0, base_max + 22.0):
@@ -2660,29 +2761,41 @@ def _score_single_voiceprint_cluster(
     if base_chest >= 0.95 and cand_chest < 0.62:
         penalty += 18.0
         impostor_flags.append(f"Low adult chest resonance ({cand_chest:.2f} vs {base_chest:.2f})")
-    max_f0_dev = max(52.0, base_std * 2.9) if same_vocal_tract_owner else max(32.0, base_std * 2.1)
+    max_f0_dev = max(55.0 if is_extreme_hazard else 52.0, base_std * 3.0) if same_vocal_tract_owner else max(32.0, base_std * 2.1)
     if f0_diff > max_f0_dev:
         penalty += 22.0
         impostor_flags.append(f"F0 deviation {int(round(f0_diff))}Hz exceeds tight ±{int(round(max_f0_dev))}Hz lock")
 
+    # Bounded Noise-Aware Threshold Relief (up to -9% in Extreme Hazard / -6% in Noisy, strict floor 65%)
+    # ONLY when owner vocal tract matches AND 0 impostor flags!
+    effective_threshold = threshold
+    if is_noisy_condition and same_vocal_tract_owner and len(impostor_flags) == 0:
+        relief = 9 if is_extreme_hazard else (6 if noise_mode == "noisy" or bg_filtered > 0 else 4)
+        effective_threshold = max(65, threshold - relief)
+
     match_pct = int(round(max(1.0, min(99.0, raw_composite - penalty))))
-    allowed = bool(match_pct >= threshold and len(impostor_flags) == 0)
+    allowed = bool(match_pct >= effective_threshold and len(impostor_flags) == 0)
 
     if allowed:
         verdict = "AUTHORIZED_OWNER"
+        noise_tag = f" • Extreme Shield ({detected_scene or 'hazard'})" if is_extreme_hazard else (" • Noisy-Room Shield" if is_noisy_condition else "")
         reason = (
-            f"Verified Owner Voice ({match_pct}% ≥ {threshold}% lock) • "
+            f"Verified Owner Voice ({match_pct}% ≥ {effective_threshold}% lock{noise_tag}) • "
             f"F0 {int(round(cand_f0))}Hz (baseline {int(round(base_f0))}Hz) • VTL {cand_vtl:.1f}cm"
         )
     else:
         verdict = "REJECTED_IMPOSTOR_OR_CHILD" if impostor_flags else "REJECTED_BELOW_THRESHOLD"
-        flag_str = " • ".join(impostor_flags) if impostor_flags else f"Composite score {match_pct}% below {threshold}% strict lock"
-        reason = f"Voice Rejected ({match_pct}% < {threshold}%): {flag_str}"
+        flag_str = " • ".join(impostor_flags) if impostor_flags else f"Composite score {match_pct}% below {effective_threshold}% strict lock"
+        reason = f"Voice Rejected ({match_pct}% < {effective_threshold}%): {flag_str}"
 
     return {
         "allowed": allowed,
         "match_pct": match_pct,
-        "threshold_pct": threshold,
+        "threshold_pct": effective_threshold,
+        "base_threshold_pct": threshold,
+        "noise_adapted": is_noisy_condition,
+        "extreme_hazard_adapted": is_extreme_hazard,
+        "detected_scene": detected_scene or ("extreme" if is_extreme_hazard else ("noisy" if is_noisy_condition else "quiet")),
         "verdict": verdict,
         "reason": reason,
         "impostor_flags": impostor_flags,
@@ -2701,6 +2814,8 @@ def _score_single_voiceprint_cluster(
             "enrolled_chest_ratio": round(base_chest, 2),
             "candidate_f1_f2_f3_hz": [int(round(cand_f1)), int(round(cand_f2)), int(round(cand_f3))],
             "enrolled_f1_f2_f3_hz": [int(round(base_f1)), int(round(base_f2)), int(round(base_f3))],
+            "noise_adapted": is_noisy_condition,
+            "extreme_hazard_adapted": is_extreme_hazard,
         },
     }
 
@@ -2722,7 +2837,7 @@ def evaluate_speaker_biometric_match(
     ]
     raw_variants = enrolled_profile.get("variants")
     if isinstance(raw_variants, list):
-        for idx, var in enumerate(raw_variants[:8]):
+        for idx, var in enumerate(raw_variants[:12]):
             if isinstance(var, dict) and float(var.get("pitchMeanHz") or 0) > 0:
                 vid = str(var.get("id") or f"variant_{idx + 1}")
                 vlabel = str(var.get("label") or f"Voice Variant {idx + 1}")
@@ -2754,20 +2869,54 @@ def evaluate_speaker_biometric_match(
     final_res["variants_evaluated"] = len(clusters)
     if final_res.get("allowed") and best_id != "primary":
         final_res["reason"] = f"{final_res['reason']} [{best_label}]"
+
+    # Practice #24 (Positive-Negative Background Speaker Contrastive Check):
+    # Reject utterances that match an enrolled Negative Background Speaker profile closer than the owner.
+    raw_negatives = enrolled_profile.get("negativeProfiles")
+    best_neg_pct = 0
+    best_neg_label = ""
+    if isinstance(raw_negatives, list) and raw_negatives:
+        for idx, neg in enumerate(raw_negatives[:8]):
+            if isinstance(neg, dict) and float(neg.get("pitchMeanHz") or 0) > 0:
+                n_res = _score_single_voiceprint_cluster(neg, candidate_sample, 72)
+                n_pct = int(n_res.get("match_pct") or 0)
+                if n_pct > best_neg_pct:
+                    best_neg_pct = n_pct
+                    best_neg_label = str(neg.get("label") or f"Background Voice {idx + 1}")
+        final_res["negative_profile_max_match_pct"] = best_neg_pct
+        final_res["negative_profile_label"] = best_neg_label
+        owner_pct = int(final_res.get("match_pct") or 0)
+        if best_neg_pct >= 78 and best_neg_pct >= owner_pct + 4 and owner_pct < 86:
+            final_res["allowed"] = False
+            final_res["verdict"] = "REJECTED_NEGATIVE_BACKGROUND_PROFILE"
+            final_res["reason"] = (
+                f"Background Voice Rejected: matched enrolled negative profile '{best_neg_label}' "
+                f"({best_neg_pct}% vs owner {owner_pct}%)."
+            )
     return final_res
 
 
 def _compute_voice_range_summary(profile: Dict[str, Any]) -> Dict[str, Any]:
-    """Computes the covered vocal pitch & VTL range across Primary Baseline + all saved Owner Voice Variants."""
+    """Computes the covered vocal pitch, VTL, noisy-condition & negative-profile summary."""
     all_clusters: List[Dict[str, Any]] = [profile]
     raw_vars = profile.get("variants")
-    if isinstance(raw_vars, list):
-        all_clusters.extend([v for v in raw_vars if isinstance(v, dict) and float(v.get("pitchMeanHz") or 0) > 0])
+    var_list = [v for v in raw_vars if isinstance(v, dict) and float(v.get("pitchMeanHz") or 0) > 0] if isinstance(raw_vars, list) else []
+    all_clusters.extend(var_list)
+    noisy_vars = [
+        v for v in var_list
+        if str(v.get("environment") or "").lower() == "noisy" or "noisy" in str(v.get("label") or "").lower()
+    ]
+    raw_negs = profile.get("negativeProfiles")
+    neg_count = len([n for n in raw_negs if isinstance(n, dict)]) if isinstance(raw_negs, list) else 0
     pitches = [float(c.get("pitchMeanHz") or 0) for c in all_clusters if float(c.get("pitchMeanHz") or 0) > 0]
     vtls = [float(c.get("vtlCm") or 0) for c in all_clusters if float(c.get("vtlCm") or 0) > 0]
     return {
         "totalProfiles": len(all_clusters),
         "variantsCount": max(0, len(all_clusters) - 1),
+        "noisyVariantsCount": len(noisy_vars),
+        "negativeProfilesCount": neg_count,
+        "noiseMode": str(profile.get("noiseMode") or "adaptive"),
+        "hasAmbientNoiseProfile": isinstance(profile.get("ambientNoiseProfile"), dict),
         "minPitchHz": int(round(min(pitches))) if pitches else 0,
         "maxPitchHz": int(round(max(pitches))) if pitches else 0,
         "minVtlCm": round(min(vtls), 2) if vtls else 0.0,
@@ -3036,6 +3185,27 @@ def get_voiceprint_profile_endpoint(handler: Any, parsed_url: urllib.parse.Parse
             "supported_durations_sec": [10, 12, 15, 20, 25, 30, 45, 60],
             "sandbox_history": sandbox_history[:15],
             "sandbox_metrics": sandbox_metrics,
+            "noise_mode": str((profile or {}).get("noiseMode") or "adaptive"),
+            "ambient_noise_profile": (profile or {}).get("ambientNoiseProfile"),
+            "negative_profiles": (profile or {}).get("negativeProfiles") or [],
+            "noisy_training_script": {
+                "standard": "Multi-Condition 6-Hazard Acoustic Calibration (RNNoise / WebRTC / pVAD / SpeechBrain)",
+                "stage_1_ambient_sec": 3,
+                "stage_2_owner_sec": 12,
+                "scenarios": [
+                    {"id": "multi_talker", "label": "Background Voices / Shouting"},
+                    {"id": "motor_hum", "label": "Running Motor / Fan / AC Hum"},
+                    {"id": "grinder_machinery", "label": "Kitchen Grinder / Mixer / Vacuum"},
+                    {"id": "wind_gust", "label": "Wind Blowing / Outdoor Gusts"},
+                    {"id": "rain_broadband", "label": "Heavy Rain / Water / Thunder"},
+                    {"id": "extreme_mixed", "label": "Extreme Mixed Noise (All Hazards)"},
+                ],
+                "prompts": [
+                    f"{wake_word}, check my action items and daily briefing right now.",
+                    f"{wake_word}, what model and thinking effort am I using today?",
+                    f"{wake_word}, log a glass of water and keep listening over background noise.",
+                ],
+            },
             "calibration_script": {
                 "standard": "NIST-SRE / IEEE 5-Phase High-Precision Multi-Variation Speaker Calibration",
                 "phases": [
@@ -3178,11 +3348,16 @@ def save_voiceprint_profile_endpoint(handler: Any, body: Dict[str, Any]):
         }
         clean_var["id"] = str(raw_var.get("id") or f"vp_var_{int(datetime.now().timestamp() * 1000)}")
         clean_var["label"] = label
+        clean_var["environment"] = str(payload.get("environment") or raw_var.get("environment") or ("noisy" if "noisy" in label.lower() else "standard")).strip().lower()
         clean_var["addedAt"] = datetime.now().isoformat()
 
         updated = dict(existing_profile)
+        if isinstance(payload.get("ambient_noise_profile"), dict):
+            updated["ambientNoiseProfile"] = dict(payload["ambient_noise_profile"])
+        if payload.get("noise_mode") in ("quiet", "adaptive", "noisy", "extreme"):
+            updated["noiseMode"] = str(payload["noise_mode"])
         variants_list = [dict(v) for v in (updated.get("variants") or []) if isinstance(v, dict)]
-        # Update existing variant with identical label (case-insensitive) or append up to 8 owner voice states
+        # Update existing variant with identical label (case-insensitive) or append up to 12 owner voice states
         replaced = False
         for i, v in enumerate(variants_list):
             if str(v.get("label") or "").strip().lower() == label.lower():
@@ -3191,7 +3366,7 @@ def save_voiceprint_profile_endpoint(handler: Any, body: Dict[str, Any]):
                 replaced = True
                 break
         if not replaced:
-            if len(variants_list) >= 8:
+            if len(variants_list) >= 12:
                 variants_list.pop(0)
             variants_list.append(clean_var)
 
@@ -3244,6 +3419,127 @@ def save_voiceprint_profile_endpoint(handler: Any, body: Dict[str, Any]):
                 "voice_range": updated["voiceRangeSummary"],
                 "voiceprint": updated,
                 "profile": updated,
+            }
+        )
+        return
+
+    if payload.get("add_negative_profile"):
+        existing_profile = _get_cached_decrypted_voiceprint(db_inst, "jarvis_voiceprint_profile")
+        if not existing_profile:
+            audio_rec = _load_voiceprint_audio_record()
+            if isinstance(audio_rec.get("profile"), dict):
+                existing_profile = dict(audio_rec["profile"])
+        if not existing_profile:
+            handler._send_json(
+                {"status": "not_enrolled", "enrolled": False, "message": "Enroll your primary voiceprint first before adding background voice rejection profiles."},
+                status=400,
+            )
+            return
+        raw_neg_cand = payload.get("negative_profile") or payload.get("sample") or payload.get("profile")
+        raw_neg: Dict[str, Any] = dict(raw_neg_cand) if isinstance(raw_neg_cand, dict) else {}
+        neg_label = str(payload.get("label") or raw_neg.get("label") or "Background Voice / TV").strip()[:60] or "Background Voice / TV"
+        clean_neg: Dict[str, Any] = {
+            k: v for k, v in raw_neg.items()
+            if k not in ("audio_data_url", "variants", "negativeProfiles", "enrolledAnchor")
+        }
+        clean_neg["id"] = str(raw_neg.get("id") or f"vp_neg_{int(datetime.now().timestamp() * 1000)}")
+        clean_neg["label"] = neg_label
+        clean_neg["addedAt"] = datetime.now().isoformat()
+
+        updated = dict(existing_profile)
+        neg_list = [dict(n) for n in (updated.get("negativeProfiles") or []) if isinstance(n, dict)]
+        replaced_neg = False
+        for i, n in enumerate(neg_list):
+            if str(n.get("label") or "").strip().lower() == neg_label.lower():
+                clean_neg["id"] = str(n.get("id") or clean_neg["id"])
+                neg_list[i] = clean_neg
+                replaced_neg = True
+                break
+        if not replaced_neg:
+            if len(neg_list) >= 8:
+                neg_list.pop(0)
+            neg_list.append(clean_neg)
+        updated["negativeProfiles"] = neg_list
+        if isinstance(payload.get("ambient_noise_profile"), dict):
+            updated["ambientNoiseProfile"] = dict(payload["ambient_noise_profile"])
+        updated["voiceRangeSummary"] = _compute_voice_range_summary(updated)
+        if db_inst and hasattr(db_inst, "set_setting"):
+            from fleet.core.crypto_vault import encrypt_aes256_gcm
+            enc_val = encrypt_aes256_gcm(json.dumps(updated))
+            db_inst.set_setting("jarvis_voiceprint_profile", enc_val)
+            with _VOICEPRINT_CACHE_LOCK:
+                _VOICEPRINT_MEM_CACHE["profile_raw"] = enc_val
+                _VOICEPRINT_MEM_CACHE["profile_parsed"] = dict(updated)
+        handler._send_json(
+            {
+                "status": "negative_profile_added",
+                "enrolled": True,
+                "negative_profile": clean_neg,
+                "negative_profiles_count": len(neg_list),
+                "voice_range": updated["voiceRangeSummary"],
+                "voiceprint": updated,
+                "profile": updated,
+            }
+        )
+        return
+
+    if payload.get("remove_negative_profile_id"):
+        target_nid = str(payload.get("remove_negative_profile_id") or "").strip()
+        existing_profile = _get_cached_decrypted_voiceprint(db_inst, "jarvis_voiceprint_profile")
+        if not existing_profile:
+            handler._send_json({"status": "not_enrolled", "enrolled": False}, status=400)
+            return
+        updated = dict(existing_profile)
+        orig_negs = [dict(n) for n in (updated.get("negativeProfiles") or []) if isinstance(n, dict)]
+        new_negs = [n for n in orig_negs if str(n.get("id") or "") != target_nid]
+        updated["negativeProfiles"] = new_negs
+        updated["voiceRangeSummary"] = _compute_voice_range_summary(updated)
+        if db_inst and hasattr(db_inst, "set_setting"):
+            from fleet.core.crypto_vault import encrypt_aes256_gcm
+            enc_val = encrypt_aes256_gcm(json.dumps(updated))
+            db_inst.set_setting("jarvis_voiceprint_profile", enc_val)
+            with _VOICEPRINT_CACHE_LOCK:
+                _VOICEPRINT_MEM_CACHE["profile_raw"] = enc_val
+                _VOICEPRINT_MEM_CACHE["profile_parsed"] = dict(updated)
+        handler._send_json(
+            {
+                "status": "negative_profile_removed",
+                "enrolled": True,
+                "removed_id": target_nid,
+                "negative_profiles_count": len(new_negs),
+                "voice_range": updated["voiceRangeSummary"],
+                "voiceprint": updated,
+                "profile": updated,
+            }
+        )
+        return
+
+    if payload.get("save_noise_profile"):
+        existing_profile = _get_cached_decrypted_voiceprint(db_inst, "jarvis_voiceprint_profile")
+        updated = dict(existing_profile) if isinstance(existing_profile, dict) else {}
+        nm = str(payload.get("noise_mode") or updated.get("noiseMode") or "adaptive").strip().lower()
+        if nm not in ("quiet", "adaptive", "noisy", "extreme"):
+            nm = "adaptive"
+        updated["noiseMode"] = nm
+        if isinstance(payload.get("ambient_noise_profile"), dict):
+            updated["ambientNoiseProfile"] = dict(payload["ambient_noise_profile"])
+        if updated.get("pitchMeanHz"):
+            updated["voiceRangeSummary"] = _compute_voice_range_summary(updated)
+            if db_inst and hasattr(db_inst, "set_setting"):
+                from fleet.core.crypto_vault import encrypt_aes256_gcm
+                enc_val = encrypt_aes256_gcm(json.dumps(updated))
+                db_inst.set_setting("jarvis_voiceprint_profile", enc_val)
+                with _VOICEPRINT_CACHE_LOCK:
+                    _VOICEPRINT_MEM_CACHE["profile_raw"] = enc_val
+                    _VOICEPRINT_MEM_CACHE["profile_parsed"] = dict(updated)
+        elif db_inst and hasattr(db_inst, "set_setting"):
+            db_inst.set_setting("voice_noise_mode", nm)
+        handler._send_json(
+            {
+                "status": "noise_profile_saved",
+                "noise_mode": nm,
+                "ambient_noise_profile": updated.get("ambientNoiseProfile"),
+                "profile": updated if updated.get("pitchMeanHz") else None,
             }
         )
         return

@@ -88,6 +88,9 @@ The 12-Dimensional Speaker Biometric Engine, Child/Impostor Rejection Guard, and
 4. **Bark Critical-Band Psychoacoustic Scale**:
    - *Citation*: Eberhard Zwicker (1961), *"Subdivision of the Audible Frequency Range into Critical Bands (Frequenzgruppen)"*, Journal of the Acoustical Society of America (JASA), 33(2), p. 248.
    - *Application*: 8-band L2-normalized Bark sub-band energy vector (`80–200 Hz`, `200–350 Hz`, `350–570 Hz`, `570–840 Hz`, `840–1370 Hz`, `1370–2150 Hz`, `2150–3400 Hz`, `3400–6400 Hz`) for cosine-similarity speaker timbre matching.
+5. **Spectral Oversubtraction & Spectral Floor (`Berouti 1979`) + Minimum-Statistics Noise Estimation (`Martin 2001`)**:
+   - *Citations*: M. Berouti, R. Schwartz, and J. Makhoul (1979), *"Enhancement of Speech Corrupted by Acoustic Noise"*, IEEE ICASSP; R. Martin (2001), *"Noise Power Spectral Density Estimation Based on Optimal Smoothing and Minimum Statistics"*, IEEE TSAP, 9(5), pp. 504–512.
+   - *Application*: Per-band Bark oversubtraction (`α = 1.65`, floor `β = 0.08`) and minimum-statistics ambient floor tracking in `antigravity.js` for roaring kitchen grinders, heavy rain, and motors.
 
 ---
 
@@ -106,6 +109,11 @@ All source code in [`fleet/core/voice_pipeline.py`](fleet/core/voice_pipeline.py
 | **[`gradio-app/fastrtc`](https://github.com/gradio-app/fastrtc)** | `MIT` | https://spdx.org/licenses/MIT.html | Monotonic turn-epoch response guards, lightweight audio streaming loop |
 | **[`rhasspy/piper`](https://github.com/rhasspy/piper)**, **[`rhasspy/wyoming`](https://github.com/rhasspy/wyoming)**, **[`SYSTRAN/faster-whisper`](https://github.com/SYSTRAN/faster-whisper)**, **[`snakers4/silero-vad`](https://github.com/snakers4/silero-vad)** | `MIT` | https://spdx.org/licenses/MIT.html | TTS prosody unit/symbol normalization, zero-cloud CPU-first design |
 | **[`ricky0123/vad`](https://github.com/ricky0123/vad)** | `ISC` | https://spdx.org/licenses/ISC.html | Post-TTS acoustic tail reverb guard (`280 ms`), speaking-state DSP CPU short-circuit |
+| **[`xiph/rnnoise`](https://github.com/xiph/rnnoise)** | `BSD-3-Clause` | https://spdx.org/licenses/BSD-3-Clause.html | Bark-band ambient noise-floor tracking and per-band Wiener spectral subtraction gain masking |
+| **[`tuya/nomo-pvad`](https://github.com/tuya/nomo-pvad)** | `Apache-2.0` | https://spdx.org/licenses/Apache-2.0.html | Personalized VAD (pVAD) frame-level target-speaker clustering to isolate near-field owner frames amidst background voices |
+| **[`speechbrain/speechbrain`](https://github.com/speechbrain/speechbrain)** | `Apache-2.0` | https://spdx.org/licenses/Apache-2.0.html | Multi-condition noisy-room speaker enrollment, noise-robust feature weighting, and positive-negative contrastive background rejection |
+| **[`clovaai/voxceleb_trainer`](https://github.com/clovaai/voxceleb_trainer)** | `MIT` | https://spdx.org/licenses/MIT.html | Multi-condition acoustic augmentation and mismatched-environment speaker verification tolerance |
+| **[`webrtc` / Chromium Audio Processing Module](https://webrtc.googlesource.com/src/)** | `BSD-3-Clause` | https://spdx.org/licenses/BSD-3-Clause.html | Cascaded high-pass wind-cut, transient thunder/bang impulse suppression, and narrowband hum notch filtering architecture |
 
 ### 🚫 Explicitly Excluded Repositories (Legal Compliance Firewall)
 During the open-source license audit, the following projects were **intentionally excluded** to preserve our strict commercial-safe Apache-2.0 guarantee:
@@ -186,3 +194,15 @@ Copyright (c) 2016-2026 The Inter Project Authors (https://github.com/rsms/inter
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 Full license text: https://scripts.sil.org/OFL
 ```
+
+---
+
+### 6.5 Native Rust + PyO3 SDD Micro-Kernel Crates (`rust/paf_sdd_core`) & Legal Disclaimer
+
+All crates compiled into `paf_sdd_core` (`abi3-py310` native extension) are dual-licensed under OSI-permissive `MIT OR Apache-2.0`:
+- `pyo3` (`https://github.com/PyO3/pyo3`) — `MIT OR Apache-2.0`
+- `serde` & `serde_json` (`https://github.com/serde-rs/serde`) — `MIT OR Apache-2.0`
+- `sha2` / RustCrypto (`https://github.com/RustCrypto/hashes`) — `MIT OR Apache-2.0`
+- Build Tooling: `maturin` (`MIT OR Apache-2.0`), `ziglang` (`MIT`)
+
+See root [`DISCLAIMER.md`](DISCLAIMER.md) for the mandatory Use-At-Your-Own-Risk, AS-IS, Zero-Warranty, Limitation-of-Liability, and Zero-Indemnity terms.

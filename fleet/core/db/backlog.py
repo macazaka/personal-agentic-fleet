@@ -4,11 +4,108 @@ Feature Backlog domain repository mixin for FleetDatabase.
 
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from fleet.core.db.base import is_test_environment
+
+DEFAULT_GITHUB_USER = "macazaka"
+DEFAULT_DEVELOPER_INITIALS = "MZ"
+
+_MULTI_DEV_BKL_RE = re.compile(
+    r"\[?\bBKL-([A-Z0-9]{1,4})-([A-Za-z0-9_-]{1,39})-(\d{1,8})\b\]?"
+)
+_SHORT_DEV_BKL_RE = re.compile(
+    r"\[?\bBKL-([A-Za-z0-9_-]{1,39})-(\d{1,8})\b\]?"
+)
+
+
+def sanitize_github_user(github_user: Optional[str]) -> str:
+    """Normalizes a GitHub username / user ID handle (max 39 chars, GitHub spec)."""
+    raw = str(github_user or "").strip().lstrip("@")
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "-", raw).strip("-")[:39]
+    return cleaned or DEFAULT_GITHUB_USER
+
+
+def derive_developer_initials(github_user: Optional[str], full_name: str = "") -> str:
+    """Derives deterministic 2-4 character uppercase developer initials from full name or GitHub ID."""
+    name_clean = str(full_name or "").strip()
+    if name_clean:
+        tokens = [re.sub(r"[^A-Za-z0-9]", "", t) for t in re.split(r"[\s._-]+", name_clean)]
+        tokens = [t for t in tokens if t]
+        if len(tokens) >= 2:
+            return "".join(t[0].upper() for t in tokens[:4])
+        if len(tokens) == 1 and len(tokens[0]) >= 2:
+            return tokens[0][:2].upper()
+
+    gh = sanitize_github_user(github_user)
+    if gh.lower() == "macazaka":
+        return "MZ"
+
+    parts = [re.sub(r"[^A-Za-z0-9]", "", p) for p in re.split(r"[._-]+", gh)]
+    parts = [p for p in parts if p]
+    if len(parts) >= 2:
+        return "".join(p[0].upper() for p in parts[:4])
+
+    camel_caps = [ch for ch in gh if ch.isupper()]
+    if len(camel_caps) >= 2:
+        return "".join(camel_caps[:4])
+
+    alnum = re.sub(r"[^A-Za-z0-9]", "", gh).upper()
+    if len(alnum) >= 2:
+        return alnum[:2]
+    return (alnum + "X")[:2] if alnum else DEFAULT_DEVELOPER_INITIALS
+
+
+def format_multi_dev_backlog_code(
+    seq_id: int,
+    github_user: Optional[str] = DEFAULT_GITHUB_USER,
+    developer_initials: str = "",
+) -> str:
+    """
+    Mints a multi-developer GitHub-attributed Backlog ID:
+      BKL-<INITIALS>-<GITHUB_USER>-<NNNN>  (e.g. BKL-MZ-macazaka-0001, BKL-DA-dev-alex-0042)
+    """
+    gh = sanitize_github_user(github_user)
+    ini = re.sub(r"[^A-Z0-9]", "", str(developer_initials or "").upper())[:4]
+    if not ini:
+        ini = derive_developer_initials(gh)
+    num = max(1, int(seq_id or 1))
+    return f"BKL-{ini}-{gh}-{num:04d}"
+
+
+def parse_multi_dev_backlog_code(text: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Parses a BKL-<INITIALS>-<GITHUB_USER>-<NNNN> code from an ID string or GitHub Issue title."""
+    src = str(text or "").strip()
+    if not src:
+        return None
+    m = _MULTI_DEV_BKL_RE.search(src)
+    if m:
+        ini = m.group(1).upper()
+        gh = sanitize_github_user(m.group(2))
+        seq = int(m.group(3))
+        return {
+            "prefix": "BKL",
+            "developer_initials": ini,
+            "github_user": gh,
+            "seq_id": seq,
+            "backlog_code": format_multi_dev_backlog_code(seq, gh, ini),
+        }
+    m_short = _SHORT_DEV_BKL_RE.search(src)
+    if m_short:
+        gh = sanitize_github_user(m_short.group(1))
+        ini = derive_developer_initials(gh)
+        seq = int(m_short.group(2))
+        return {
+            "prefix": "BKL",
+            "developer_initials": ini,
+            "github_user": gh,
+            "seq_id": seq,
+            "backlog_code": format_multi_dev_backlog_code(seq, gh, ini),
+        }
+    return None
 
 _UNIT_TEST_BACKLOG_TITLES = frozenset({
     "discord integration bot",
@@ -1394,9 +1491,22 @@ class BacklogMixin(_DbBase):
             row = cursor.fetchone()
             return dict(row) if row else None
 
-    def add_feature_backlog_item(self, title: str, description: str = "",
-                                 category: str = "Core", priority: str = "P2",
-                                 status: str = "Idea", target_version: str = "v1.4.0") -> int:
+    def add_feature_backlog_item(
+        self,
+        title: str,
+        description: str = "",
+        category: str = "Core",
+        priority: str = "P2",
+        status: str = "Idea",
+        target_version: str = "v1.4.0",
+        github_user: str = DEFAULT_GITHUB_USER,
+        developer_initials: str = "",
+        github_issue_number: int = 0,
+        github_issue_url: str = "",
+        github_milestone: str = "",
+        sdd_spec_id: str = "",
+        github_sync_state: str = "local_only",
+    ) -> int:
         clean_title = (title or "").strip()
         clean_desc = (description or "").strip()
         if not is_test_environment() or os.environ.get("FLEET_PRODUCTION_SERVER") == "1":
@@ -1404,20 +1514,75 @@ class BacklogMixin(_DbBase):
             if t_low in _UNIT_TEST_BACKLOG_TITLES or t_low.startswith("unit test feature") or t_low.startswith("e2e test feature"):
                 return -1
 
+        gh_user = sanitize_github_user(github_user)
+        dev_ini = (
+            re.sub(r"[^A-Z0-9]", "", str(developer_initials or "").upper())[:4]
+            or derive_developer_initials(gh_user)
+        )
         now = datetime.now().isoformat()
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                INSERT INTO feature_backlog (title, description, category, priority, status, target_version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (clean_title, clean_desc, category, priority, status, target_version, now, now))
+            cursor.execute(
+                """
+                INSERT INTO feature_backlog (
+                    title, description, category, priority, status, target_version,
+                    github_user, developer_initials, github_issue_number, github_issue_url,
+                    github_milestone, sdd_spec_id, github_sync_state, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_title,
+                    clean_desc,
+                    category,
+                    priority,
+                    status,
+                    target_version,
+                    gh_user,
+                    dev_ini,
+                    int(github_issue_number or 0),
+                    str(github_issue_url or ""),
+                    str(github_milestone or target_version or ""),
+                    str(sdd_spec_id or ""),
+                    str(github_sync_state or "local_only"),
+                    now,
+                    now,
+                ),
+            )
+            row_id = int(cursor.lastrowid or 0)
+            if row_id > 0:
+                bkl_code = format_multi_dev_backlog_code(row_id, gh_user, dev_ini)
+                cursor.execute(
+                    "UPDATE feature_backlog SET backlog_code = ? WHERE id = ?",
+                    (bkl_code, row_id),
+                )
             conn.commit()
-            return cursor.lastrowid or 0
+            return row_id
 
-    def list_feature_backlog_items(self, status: Optional[str] = None,
-                                   category: Optional[str] = None,
-                                   target_version: Optional[str] = None,
-                                   priority: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_feature_backlog_item(self, item_id: int) -> Optional[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM feature_backlog WHERE id = ?", (int(item_id),))
+            row = cursor.fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            gh_u = sanitize_github_user(d.get("github_user") or DEFAULT_GITHUB_USER)
+            ini = str(d.get("developer_initials") or "").strip().upper() or derive_developer_initials(gh_u)
+            d["github_user"] = gh_u
+            d["developer_initials"] = ini
+            if not d.get("backlog_code"):
+                d["backlog_code"] = format_multi_dev_backlog_code(int(d["id"]), gh_u, ini)
+            return d
+
+    def list_feature_backlog_items(
+        self,
+        status: Optional[str] = None,
+        category: Optional[str] = None,
+        target_version: Optional[str] = None,
+        priority: Optional[str] = None,
+        github_user: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         query = "SELECT * FROM feature_backlog WHERE 1=1"
         params: List[Any] = []
         if not is_test_environment():
@@ -1450,12 +1615,27 @@ class BacklogMixin(_DbBase):
         if target_version and target_version.lower() != "all":
             query += " AND target_version = ?"
             params.append(target_version)
+        if github_user and github_user.strip().lower() != "all":
+            dev_filter = github_user.strip().lstrip("@")
+            query += " AND (LOWER(COALESCE(github_user, 'macazaka')) = ? OR UPPER(COALESCE(developer_initials, 'MZ')) = ?)"
+            params.append(dev_filter.lower())
+            params.append(dev_filter.upper())
 
         query += " ORDER BY CASE priority WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END, id DESC"
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(query, params)
-            return [dict(row) for row in cursor.fetchall()]
+            out: List[Dict[str, Any]] = []
+            for row in cursor.fetchall():
+                d = dict(row)
+                gh_u = sanitize_github_user(d.get("github_user") or DEFAULT_GITHUB_USER)
+                ini = str(d.get("developer_initials") or "").strip().upper() or derive_developer_initials(gh_u)
+                d["github_user"] = gh_u
+                d["developer_initials"] = ini
+                if not d.get("backlog_code"):
+                    d["backlog_code"] = format_multi_dev_backlog_code(int(d["id"]), gh_u, ini)
+                out.append(d)
+            return out
 
     def update_feature_backlog_item(self, item_id: int, **kwargs) -> bool:
         ALLOWED_FIELDS = {
@@ -1465,18 +1645,49 @@ class BacklogMixin(_DbBase):
             "priority": "priority = ?",
             "status": "status = ?",
             "target_version": "target_version = ?",
+            "backlog_code": "backlog_code = ?",
+            "github_user": "github_user = ?",
+            "developer_initials": "developer_initials = ?",
+            "github_issue_number": "github_issue_number = ?",
+            "github_issue_url": "github_issue_url = ?",
+            "github_milestone": "github_milestone = ?",
+            "github_pr_number": "github_pr_number = ?",
+            "sdd_spec_id": "sdd_spec_id = ?",
+            "github_sync_state": "github_sync_state = ?",
+            "last_github_sync_at": "last_github_sync_at = ?",
         }
-        set_clauses = []
-        params = []
+        up_kwargs = dict(kwargs)
+        if "github_user" in up_kwargs or "developer_initials" in up_kwargs:
+            existing = self.get_feature_backlog_item(int(item_id))
+            if existing:
+                next_gh = sanitize_github_user(
+                    up_kwargs.get("github_user")
+                    if up_kwargs.get("github_user") is not None
+                    else existing.get("github_user")
+                )
+                raw_ini = up_kwargs.get("developer_initials")
+                if raw_ini is not None and str(raw_ini).strip():
+                    next_ini = re.sub(r"[^A-Z0-9]", "", str(raw_ini).upper())[:4]
+                elif "github_user" in up_kwargs and up_kwargs.get("github_user") is not None:
+                    next_ini = derive_developer_initials(next_gh)
+                else:
+                    next_ini = str(existing.get("developer_initials") or derive_developer_initials(next_gh))
+                up_kwargs["github_user"] = next_gh
+                up_kwargs["developer_initials"] = next_ini
+                if "backlog_code" not in up_kwargs or not up_kwargs.get("backlog_code"):
+                    up_kwargs["backlog_code"] = format_multi_dev_backlog_code(int(item_id), next_gh, next_ini)
+
+        set_clauses: List[str] = []
+        params: List[Any] = []
         for k, clause in ALLOWED_FIELDS.items():
-            if k in kwargs and kwargs[k] is not None:
+            if k in up_kwargs and up_kwargs[k] is not None:
                 set_clauses.append(clause)
-                params.append(kwargs[k])
+                params.append(up_kwargs[k])
         if not set_clauses:
             return False
         set_clauses.append("updated_at = ?")
         params.append(datetime.now().isoformat())
-        params.append(item_id)
+        params.append(int(item_id))
         sql = "UPDATE feature_backlog SET " + ", ".join(set_clauses) + " WHERE id = ?"
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -1500,6 +1711,63 @@ class BacklogMixin(_DbBase):
             prio_counts = {row["priority"]: row["count"] for row in cursor.fetchall()}
             cursor.execute("SELECT COUNT(*) as total FROM feature_backlog")
             total = cursor.fetchone()["total"]
+
+            cursor.execute(
+                """
+                SELECT
+                    COALESCE(NULLIF(TRIM(github_user), ''), 'macazaka') AS gh_user,
+                    COALESCE(NULLIF(TRIM(developer_initials), ''), 'MZ') AS dev_ini,
+                    status,
+                    COUNT(*) AS cnt
+                FROM feature_backlog
+                GROUP BY gh_user, dev_ini, status
+                ORDER BY gh_user ASC
+                """
+            )
+            dev_map: Dict[str, Dict[str, Any]] = {}
+            for r in cursor.fetchall():
+                gh_u = sanitize_github_user(r["gh_user"])
+                ini = str(r["dev_ini"] or "").strip().upper() or derive_developer_initials(gh_u)
+                entry = dev_map.setdefault(
+                    gh_u,
+                    {
+                        "github_user": gh_u,
+                        "developer_initials": ini,
+                        "total": 0,
+                        "in_progress": 0,
+                        "planned": 0,
+                        "completed": 0,
+                        "idea": 0,
+                        "unapproved": 0,
+                    },
+                )
+                c = int(r["cnt"] or 0)
+                st = str(r["status"] or "")
+                entry["total"] += c
+                if st == "In Progress":
+                    entry["in_progress"] += c
+                elif st == "Planned":
+                    entry["planned"] += c
+                elif st == "Completed":
+                    entry["completed"] += c
+                elif st == "Idea":
+                    entry["idea"] += c
+                elif st == "Unapproved":
+                    entry["unapproved"] += c
+
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM feature_backlog WHERE COALESCE(github_issue_number, 0) > 0"
+            )
+            gh_synced = int(cursor.fetchone()["cnt"] or 0)
+            cursor.execute(
+                "SELECT COUNT(*) AS cnt FROM feature_backlog WHERE COALESCE(TRIM(sdd_spec_id), '') != ''"
+            )
+            sdd_linked = int(cursor.fetchone()["cnt"] or 0)
+
+            by_developer = sorted(
+                dev_map.values(),
+                key=lambda d: (-int(d["in_progress"]), -int(d["total"]), str(d["github_user"])),
+            )
             return {
                 "total": total,
                 "unapproved": counts.get("Unapproved", 0),
@@ -1511,5 +1779,9 @@ class BacklogMixin(_DbBase):
                 "p1": prio_counts.get("P1", 0),
                 "p2": prio_counts.get("P2", 0),
                 "p3": prio_counts.get("P3", 0),
+                "github_synced_count": gh_synced,
+                "sdd_linked_count": sdd_linked,
+                "developers_count": len(by_developer),
+                "by_developer": by_developer,
             }
 

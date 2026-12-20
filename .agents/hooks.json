@@ -1,0 +1,66 @@
+{
+  "paf-sdd-session-init": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "C:\\Python314\\python.exe -X utf8 -m fleet.sdd.hook_runner --event SessionStart",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "C:\\Python314\\python.exe -X utf8 -m fleet.sdd.hook_runner --event PreInvocation",
+        "timeout": 5
+      }
+    ]
+  },
+  "paf-sdd-tool-gatekeeper": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:\\Python314\\python.exe -X utf8 -m fleet.sdd.hook_runner --event PreToolUse",
+            "timeout": 8
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:\\Python314\\python.exe -X utf8 -m fleet.sdd.hook_runner --event PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:\\Python314\\python.exe -X utf8 -m fleet.sdd.hook_runner --event PostToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "paf-sdd-dod-stop-guard": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "C:\\Python314\\python.exe -X utf8 -m fleet.sdd.hook_runner --event Stop",
+        "timeout": 10
+      }
+    ]
+  }
+}

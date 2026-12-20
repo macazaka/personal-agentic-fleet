@@ -609,7 +609,7 @@ def test_jarvis_frontend_and_laptop_hardware_guardrails():
         "const MAX_UTTERANCE_FRAMES = 80;",
         "const MAX_CALIBRATION_PCM_CHUNKS = 120;",
         "const MAX_VOICE_AUDIO_QUEUE = 10;",
-        "if (rms < absSilenceFloor || rms < dynamicSilenceGate)",
+        "rms < absSilenceFloor || rms < dynamicSilenceGate",
         "ctx.suspend()",
         "}, 110);",
     ):

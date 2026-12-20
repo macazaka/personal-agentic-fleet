@@ -10,6 +10,7 @@ from fleet.core.db.backlog import BacklogMixin
 from fleet.core.db.system import SystemMixin
 from fleet.core.db.auto_improvements import AutoImprovementsMixin
 from fleet.core.db.mind import MindMixin
+from fleet.core.db.sdd import SDDMixin
 
 __all__ = [
     "BaseDatabase",
@@ -22,5 +23,6 @@ __all__ = [
     "SystemMixin",
     "AutoImprovementsMixin",
     "MindMixin",
+    "SDDMixin",
 ]
 

@@ -1,12 +1,18 @@
 name: 🐛 Bug Report
-description: File a reproducible bug report to help improve Personal Agentic Fleet.
-title: "[BUG]: "
-labels: ["bug", "triage"]
+description: File a reproducible bug report (auto-triaged into Multi-Developer Backlog & Lite/Full SDD Spec).
+title: "[BUG][BKL-MZ-macazaka-0000]: "
+labels: ["bug", "triage", "sdd:tracked"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for reporting a bug. Please ensure you are running the latest version of Personal Agentic Fleet and verify your issue against `docs/PREREQUISITES_AND_OS.md`.
+        Thank you for reporting a bug. Online GitHub bugs are automatically triaged by `SDDGitHubDevOpsGate` & `GitHubBacklogSyncEngine` into a Multi-Developer Backlog ID (`BKL-<INITIALS>-<GITHUB_USER>-<NNNN>`) and `GH-ISSUE-<N>` SDD Spec.
+  - type: input
+    id: developer_owner
+    attributes:
+      label: Assigned Developer GitHub User ID / Initials (Optional)
+      description: "Developer investigating or owning this fix (e.g., @macazaka / MZ)"
+      placeholder: "@macazaka (MZ)"
   - type: dropdown
     id: os
     attributes:

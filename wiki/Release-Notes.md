@@ -1,4 +1,4 @@
-# Release Notes & Version History (Current: `v2.25.0`)
+# Release Notes & Version History (Current: `v2.26.0`)
 
 This page is **automatically synchronized** from [`CHANGELOG.md`](https://github.com/macazaka/personal-agentic-fleet/blob/main/CHANGELOG.md) by `fleet.tools.doc_wiki_enhancer` whenever release versions or release notes are updated.
 
@@ -8,6 +8,31 @@ All notable changes to the **Personal Agentic Fleet** project will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.26.0] - 2026-12-20
+
+### Added
+- **16-Stage Zero-HITL Autonomous Spec-Driven Development (SDD) Engine & Native Rust + PyO3 Micro-Kernel (`SDD-PILOT-001`, `SDD-AUTO-004`, $0.00 / 0 Tokens)**:
+  - Added [`fleet/sdd/`](fleet/sdd/) (`spec_engine.py`, `cpg_store.py`, `gnn_engine.py`, `rl_engine.py`, `intelligent_systems.py`, `design_token_linter.py`, `autonomous_pipeline.py`, `hook_runner.py`, `legal_gate.py`) and native Rust + PyO3 `paf_sdd_core` ([`rust/paf_sdd_core/src/lib.rs`](rust/paf_sdd_core/src/lib.rs)) implementing a 6-Layer Code Property Graph (CPG), `13,921`-parameter 2-Layer Edge-Conditioned GraphSAGE GNN (`< 25 ms` on 1,000 LOC), UCB1 Recursive Learning Bandit with `RLSafetyGuard`, and 7 Synergistic Intelligent Systems (`SpecCodeGraphRAG`, `PropertyFuzzer`, `FSMModelChecker`, `DifferentialMutationRunner`, `CausalSDDAnalyzer`, `SemanticSpecDriftVerifier`, `ConformalCalibrator`).
+  - Enforces 100% autonomous execution from `DEEP_RESEARCH` through `VERIFIED` (`0` mid-stream HITL interruptions), pausing only at `PRE_COMMIT_SIGNOFF` via native Antigravity `.agents/hooks.json` before executing automatic GitHub Go-Live (`GIT_COMMITTED → GITHUB_PUSHED → GITHUB_CI_GREEN → GITHUB_ISSUES_CLEAR → GO_LIVE`).
+- **Pure-SVG Polar-Obsidian Visual Intelligence Studio (`SDD-VIS-002`)**:
+  - Added [`sdd.js`](fleet/web/static/js/sdd.js), [`sdd_api.py`](fleet/api/sdd_api.py), and [`design_tokens.json`](fleet/web/design_tokens.json) (`57` W3C DTCG tokens, `0` raw hex drift, `0.0%` hidden-tab CPU) visualizing live 6-Layer CPG topologies, GraphSAGE GNN risk heatmaps & online CPU calibration, RL Bandit arms & shaped reward waterfalls, 16-state Formal FSM, Causal DAG, and GraphRAG.
+- **Multi-Developer GitHub-Attributed Backlog Sync & 10-Surface Full-Spectrum GitHub SDD Integration (`SDD-GH-BACKLOG-005`)**:
+  - Added deterministic Multi-Developer Backlog IDs (`BKL-<INITIALS>-<GITHUB_USER>-<NNNN>`) across `feature_backlog`, developer filtering & inline reassignment UI in [`backlog.js`](fleet/web/static/js/backlog.js), 1-click Backlog-to-SDD Spec promotion, and bidirectional GitHub Issues/Assignees/Milestones/Manifest sync ([`github_backlog_sync.py`](fleet/sdd/github_backlog_sync.py), [`.github/projects/paf-master-backlog.json`](.github/projects/paf-master-backlog.json)).
+  - Integrated SDD across all 10 native GitHub platform capabilities ([`github_capabilities.py`](fleet/sdd/github_capabilities.py)): YAML Issue Forms, PR SDD Gate, Projects v2 & Milestones, Actions Workflows (`ci.yml` + `backlog_sdd_sync.yml`), 8-rule OASIS **SARIF v2.1.0** Code Scanning export, `CODEOWNERS`, `copilot-instructions.md`, Discussions SDD RFCs, `release-drafter.yml`, and `$GITHUB_STEP_SUMMARY` / Wiki sync.
+- **Regulated Data Privacy (`PII / PCI-DSS v4.0 / HIPAA PHI`) & 12-Pillar SDD Testing Assurance Matrix (`SDD-COMPLIANCE-006`)**:
+  - Added [`compliance_and_testing.py`](fleet/sdd/compliance_and_testing.py) (`PIICIPHIScanner` & `SDDTestingAssuranceMatrix`) enforcing `< 5 ms` zero-leak detection and redaction of PII (SSN, Aadhaar, PAN, personal contact, local blocklist), PCI-DSS v4.0 (Luhn Cardholder PANs, Track-1/2 & CVV SAD), and HIPAA PHI (MRNs & identifiable clinical biomarkers) across specs, Antigravity `PreToolUse` hooks, outbound GitHub sync, and SARIF v2.1.0 (`PAF-PRIV-005..PAF-TEST-008`), alongside all 12 testing & quality pillars (`100.0%` Mandatory ISC across `30/30` seams, `14/14` APIs & `13/13` Agents).
+- **6-Surface Use-At-Your-Own-Risk Legal Indemnification & Mandatory Weekly (`<= 7-Day`) Click-Wrap Gate**:
+  - Added [`DISCLAIMER.md`](DISCLAIMER.md) across all 6 repository/UI surfaces and DPAPI HMAC-SHA256 signed `<= 7-day` (`604,800 s`) blocking click-wrap re-acknowledgment (`LegalComplianceGate`).
+- **Per-Laptop Bring-Your-Own (BYO) Google OAuth 2.0 DPAPI Vault & In-Browser Self-Service Wizard (`SDD-BYO-OAUTH-007`)**:
+  - Added [`google_oauth_vault.py`](fleet/integrations/google_oauth_vault.py), [`credentials.json.example`](fleet/data/credentials.json.example), `/api/oauth/google/*`, and the **🔑 BYO Google OAuth** drawer in **Email Intelligence** so every user installing PAF on their own laptop configures and DPAPI-encrypts (`fleet/data/user/google_oauth_client.json`) their own Google Cloud Desktop OAuth Client with zero shared developer credentials.
+- **Proactive Fleet Guardian, Gmail Self-Heal, 6-Hazard Mahadev Noise Shield, Antigravity Parallel Threads & Skydive Copilot**:
+  - Added 4-pillar autonomous self-healing ([`proactive_guardian.py`](fleet/core/proactive_guardian.py)), proactive pre-expiry Gmail OAuth keep-alive, 6-hazard extreme background noise DSP shield & 15s trainer, Antigravity Live IDE model/effort sync & parallel thread execution, Skydive Copilot ([`skydive_engine.py`](fleet/core/skydive_engine.py)), and Mandatory Fleet-Wide Integration Seam Coverage ([`integration_coverage.py`](fleet/tools/integration_coverage.py)).
+
+### Fixed
+- **Clean-VM GitHub Actions CI Resilience (`GH-CI-50150606259`)**: Fixed optional user-vault `telethon` / `baileys` probe assertions in [`tests/test_remote_chat.py`](tests/test_remote_chat.py) and native/fallback backend parity on clean Ubuntu/Windows CI runners.
 
 ---
 

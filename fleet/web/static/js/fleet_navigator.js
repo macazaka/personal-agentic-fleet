@@ -195,11 +195,12 @@ const FleetNavigator = {
       b: 'backlog',
       p: 'optimizer',
       v: 'observability',
+      k: 'skydive',
       e: 'gmail',
       m: 'mcp_studio',
       l: 'local_llm',
     };
-    const ALT_DIGIT_TABS = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer', 'observability', 'gmail', 'pr_review'];
+    const ALT_DIGIT_TABS = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer', 'observability', 'skydive', 'gmail'];
 
     const clearAltXray = () => {
       if (this._altXrayTimer) {
@@ -1355,7 +1356,7 @@ const FleetNavigator = {
     this.closeFleetDrawer();
     this.closeCommandPalette();
 
-    const standardTabs = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer', 'observability'];
+    const standardTabs = ['overview', 'health', 'tri_device', 'antigravity', 'backlog', 'optimizer', 'observability', 'skydive'];
     if (standardTabs.includes(agentId)) {
       if (typeof switchTab === 'function') switchTab(agentId);
       this.syncActiveTabUI(agentId);
@@ -1378,7 +1379,7 @@ const FleetNavigator = {
     window.lastNonAgTab = agentId;
 
     // Hide all standard view divs (except viewAntigravity when docked to the right panel)
-    ['viewOverview', 'viewAntigravity', 'viewHealth', 'viewTriDevice', 'viewBacklog', 'viewOptimizer', 'viewObservability'].forEach(id => {
+    ['viewOverview', 'viewAntigravity', 'viewHealth', 'viewTriDevice', 'viewBacklog', 'viewOptimizer', 'viewObservability', 'viewSkydive'].forEach(id => {
       if (id === 'viewAntigravity' && window.isAgRightDocked) return;
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
@@ -3968,6 +3969,7 @@ const AFCCUI = {
       backlog: { domain: 'Governance & Roadmap', label: '📋 Feature Backlog & Evolution', status: '● SQLite WAL Synced' },
       optimizer: { domain: 'DevOps & System', label: '🚀 PC Performance Optimizer', status: '● Win32 PSAPI 0-Token' },
       observability: { domain: 'Fleet Brain & SRE', label: '🔭 Observability & Causal Upgrade Brain', status: '● Daily Digest & Idle Guard' },
+      skydive: { domain: 'Desktop Copilot', label: '🪂 AFCC Skydive Desktop Copilot', status: '● 2-Tier Safety Probes & Esc×2 Guard' },
     };
 
     let info = builtins[cleanId];

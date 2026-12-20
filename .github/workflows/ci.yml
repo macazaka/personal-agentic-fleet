@@ -37,6 +37,12 @@ jobs:
       with:
         node-version: '22'
 
+    - name: Enforce PAF 14-Stage SDD Constitution, Tokens, Traceability & Legal Surfaces
+      shell: bash
+      run: |
+        python -m fleet.sdd.github_devops_gate --ci-check
+        python -m fleet.sdd.github_capabilities --sarif-out paf-sdd-ci.sarif --step-summary --enforce
+
     - name: Run Pyright & VS Code Workspace Diagnostics
       shell: bash
       run: |
@@ -94,3 +100,13 @@ jobs:
           echo "::error title=Pytest Failure::$FAIL_MSG"
         fi
         exit $TEST_EXIT
+
+    - name: Enforce Mandatory 100% Integration Seam Coverage (ISC Gate)
+      shell: bash
+      env:
+        PYTHONPATH: .
+        SDL_VIDEODRIVER: dummy
+        SDL_AUDIODRIVER: dummy
+        FLEET_TEST_MODE: "1"
+      run: |
+        python -m fleet.tools.integration_coverage --enforce

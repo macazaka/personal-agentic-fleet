@@ -1,0 +1,87 @@
+{
+  "spec_id": "SDD-PILOT-001",
+  "title": "Spec-Driven Development (SDD) Engine, Rust+SQLite CPG/GNN/RL Core, Antigravity Hooks & Weekly Legal Gate",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "version": "1.0.0",
+  "created_at": "2026-12-20T13:36:06+05:30",
+  "updated_at": "2026-12-20T14:09:49+05:30",
+  "approved_gates": {
+    "HLR": {
+      "approved_by": "human_hitl",
+      "approved_at": "2026-12-20T13:55:20+05:30"
+    },
+    "LLR": {
+      "approved_by": "human_hitl",
+      "approved_at": "2026-12-20T14:02:13+05:30"
+    },
+    "HLD": {
+      "approved_by": "human_hitl",
+      "approved_at": "2026-12-20T14:06:21+05:30"
+    },
+    "LLD": {
+      "approved_by": "human_hitl",
+      "approved_at": "2026-12-20T14:09:49+05:30"
+    }
+  },
+  "requirements": [
+    "REQ-CORE-001",
+    "REQ-CORE-002",
+    "REQ-CORE-003",
+    "REQ-CORE-004",
+    "REQ-UX-001",
+    "REQ-UX-002",
+    "REQ-UX-003",
+    "REQ-DS-001",
+    "REQ-DS-002",
+    "REQ-RT-001",
+    "REQ-RT-002",
+    "REQ-RT-003",
+    "REQ-CPG-001",
+    "REQ-CPG-002",
+    "REQ-GNN-001",
+    "REQ-GNN-002",
+    "REQ-GNN-003",
+    "REQ-RL-001",
+    "REQ-RL-002",
+    "REQ-SYS-001",
+    "REQ-SYS-002",
+    "REQ-SYS-003",
+    "REQ-SYS-004",
+    "REQ-SYS-005",
+    "REQ-SYS-006",
+    "REQ-SYS-007",
+    "REQ-HOOK-001",
+    "REQ-HOOK-002",
+    "REQ-MET-001",
+    "REQ-MET-002",
+    "REQ-LEG-001",
+    "REQ-LEG-002",
+    "REQ-LEG-003"
+  ],
+  "planned_files": [
+    "DISCLAIMER.md",
+    "specs/CONSTITUTION.md",
+    "rust/paf_sdd_core/Cargo.toml",
+    "rust/paf_sdd_core/src/lib.rs",
+    "fleet/sdd/__init__.py",
+    "fleet/sdd/native_bridge.py",
+    "fleet/sdd/spec_engine.py",
+    "fleet/sdd/cpg_store.py",
+    "fleet/sdd/gnn_engine.py",
+    "fleet/sdd/rl_engine.py",
+    "fleet/sdd/intelligent_systems.py",
+    "fleet/sdd/design_token_linter.py",
+    "fleet/sdd/legal_gate.py",
+    "fleet/sdd/hook_runner.py",
+    "fleet/core/db/sdd.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/design_tokens.json",
+    "fleet/web/static/js/sdd.js",
+    ".agents/hooks.json",
+    ".agents/rules/sdd-constitution.md",
+    ".agents/skills/sdd-workflow/SKILL.md",
+    "tests/test_sdd_engine_tdd.py"
+  ]
+}

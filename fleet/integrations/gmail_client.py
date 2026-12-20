@@ -12,6 +12,7 @@ from email.message import EmailMessage
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -32,11 +33,14 @@ from fleet.integrations.email_classifier import (
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 
 def get_credentials_file() -> Path:
-    """Automatically find credentials.json or any client_secret*.json in DATA_DIR."""
+    """Locates the per-laptop DPAPI-encrypted OAuth vault or legacy credentials.json in DATA_DIR."""
+    vault_fp = DATA_DIR / "user" / "google_oauth_client.json"
+    if vault_fp.exists():
+        return vault_fp
     standard = DATA_DIR / "credentials.json"
     if standard.exists():
         return standard
-    client_secrets = sorted(DATA_DIR.glob("*client_secret*.json"))
+    client_secrets = [p for p in sorted(DATA_DIR.glob("*client_secret*.json")) if not p.name.endswith(".example")]
     if client_secrets:
         return client_secrets[0]
     return standard
@@ -127,13 +131,23 @@ def classify_gmail_api_error(exc: Exception) -> Dict[str, Any]:
         or "invalid credentials" in low
         or http_status == 401
     ):
+        refresh_revoked = bool(
+            "invalid_grant" in low
+            or "refresherror" in low
+            or "token has been expired or revoked" in low
+        )
         return {
             "category": "auth_expired",
             "http_status": http_status or 401,
-            "retryable": False,
+            "retryable": not refresh_revoked,
+            "refresh_revoked": refresh_revoked,
             "pause_reason": "paused_auth",
             "detail": raw,
-            "action_hint": "Gmail OAuth token expired or revoked. Run `C:\\Python314\\python.exe setup_gmail.py` to re-authorize Gmail, then click Resume Backfill.",
+            "action_hint": (
+                "Gmail OAuth refresh token expired or revoked (Google expires Testing-mode tokens every 7 days). "
+                "Click '🔐 Re-Authorize in Browser' (or run `python -m fleet.setup_gmail` / `fleet/setup_gmail.py`) and "
+                "switch your Google Cloud OAuth Consent Screen to 'In production' to stop 7-day expirations."
+            ),
         }
 
     if (
@@ -250,7 +264,219 @@ class GmailManager:
         self.is_connected = False
         self.auth_status: str = "disconnected"
         self.last_auth_error: str = ""
+        self._creds: Any = None
+        self._auth_circuit_open: bool = False
+        self._reauth_lock = threading.Lock()
+        self._reauth_in_progress: bool = False
+        self._last_keepalive_ts: float = 0.0
+        self._last_reauth_toast_ts: float = 0.0
         self._init_service()
+
+    def _get_token_age_days(self) -> Optional[float]:
+        """Returns age in days since gmail_token.json was last written (detects Google 7-day Testing-mode expiry)."""
+        try:
+            if TOKEN_FILE.exists():
+                age_sec = max(0.0, time.time() - TOKEN_FILE.stat().st_mtime)
+                return round(age_sec / 86400.0, 2)
+        except Exception:
+            pass
+        return None
+
+    def _persist_credentials_to_vault(self, creds: Any) -> None:
+        """Atomically writes refreshed OAuth credentials into the AES-256-GCM local vault."""
+        raw_json = creds.to_json()
+        try:
+            from fleet.core.crypto_vault import write_encrypted_json_file
+            write_encrypted_json_file(TOKEN_FILE, json.loads(raw_json))
+        except Exception:
+            with open(TOKEN_FILE, "w", encoding="utf-8") as token_f:
+                token_f.write(raw_json)
+        if hasattr(self.db, "set_setting"):
+            try:
+                self.db.set_setting("gmail_token_last_refreshed_at", datetime.now().isoformat())
+            except Exception:
+                pass
+
+    def _load_credentials_from_vault(self) -> Any:
+        """Loads OAuth credentials from encrypted or plaintext TOKEN_FILE."""
+        from google.oauth2.credentials import Credentials
+        from unittest.mock import Mock
+
+        if not TOKEN_FILE.exists():
+            return None
+        if isinstance(getattr(Credentials, "from_authorized_user_file", None), Mock):
+            return Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
+        from fleet.core.crypto_vault import read_encrypted_json_file
+        tok_info = read_encrypted_json_file(TOKEN_FILE)
+        if isinstance(tok_info, dict) and hasattr(Credentials, "from_authorized_user_info"):
+            return Credentials.from_authorized_user_info(tok_info, SCOPES)
+        return Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
+
+    def _attempt_silent_token_self_heal(self) -> bool:
+        """
+        Proactively refreshes an expired/expiring access token using the stored refresh_token
+        and rebuilds the Gmail API service without any user involvement.
+        """
+        if self._auth_circuit_open:
+            return False
+        try:
+            from google.auth.transport.requests import Request
+            from googleapiclient.discovery import build
+
+            creds = self._creds or self._load_credentials_from_vault()
+            if not creds or not getattr(creds, "refresh_token", None):
+                return False
+            creds.refresh(Request())
+            self._persist_credentials_to_vault(creds)
+            self._creds = creds
+            self.service = build("gmail", "v1", credentials=creds)
+            self.is_connected = True
+            self.auth_status = "connected"
+            self.last_auth_error = ""
+            self._auth_circuit_open = False
+            try:
+                self.db.log_activity("GmailManager", "oauth_silent_self_heal", "Proactively refreshed Gmail OAuth access token silently ($0.00)")
+            except Exception:
+                pass
+            return True
+        except Exception as exc:
+            err_info = classify_gmail_api_error(exc)
+            self.is_connected = False
+            if err_info.get("refresh_revoked"):
+                self._auth_circuit_open = True
+                self.auth_status = "reauth_required"
+            else:
+                self.auth_status = "error"
+            self.last_auth_error = err_info["detail"]
+            return False
+
+    def proactive_health_and_keepalive(self, dry_check: bool = False) -> Dict[str, Any]:
+        """
+        Autonomous background Gmail OAuth health monitor & pre-expiry token keep-alive:
+          1. Silently refreshes access tokens BEFORE expiry (<12 min remaining) so syncs never hit 401.
+          2. Keeps refresh_token active so Google's 6-month inactivity revocation never occurs.
+          3. Detects Google Cloud 'Testing Mode' 7-day expiry pattern & emits proactive warnings.
+          4. Auto-opens circuit breaker on revoked refresh_token so FleetDaemon never wastes CPU/battery.
+        """
+        token_age_days = self._get_token_age_days()
+        testing_7day_suspected = bool(
+            (self.auth_status == "reauth_required" or self._auth_circuit_open)
+            and token_age_days is not None
+            and token_age_days >= 6.5
+        )
+        proactive_expiry_warning = ""
+        if self.is_connected and token_age_days is not None and 5.0 <= token_age_days < 7.5:
+            proactive_expiry_warning = (
+                f"Gmail OAuth token is {token_age_days:.1f} days old. If your Google Cloud OAuth Consent Screen "
+                f"is still in 'Testing' mode, Google will expire it at Day 7 — publish to 'In production' to make it permanent."
+            )
+
+        action_taken = "none"
+        if not dry_check and not self._auth_circuit_open and TOKEN_FILE.exists():
+            try:
+                creds = self._creds or self._load_credentials_from_vault()
+                if creds is not None:
+                    self._creds = creds
+                    exp_dt = getattr(creds, "expiry", None)
+                    near_expiry = False
+                    if exp_dt is not None:
+                        now_utc = datetime.utcnow() if getattr(exp_dt, "tzinfo", None) is None else datetime.now(exp_dt.tzinfo)
+                        near_expiry = (exp_dt - now_utc).total_seconds() <= 720
+                    if (getattr(creds, "expired", False) or near_expiry or not self.is_connected) and getattr(creds, "refresh_token", None):
+                        if self._attempt_silent_token_self_heal():
+                            action_taken = "proactive_token_refreshed"
+                            self._last_keepalive_ts = time.time()
+                        else:
+                            action_taken = "refresh_failed_reauth_required"
+            except Exception as exc:
+                err_info = classify_gmail_api_error(exc)
+                self.last_auth_error = err_info["detail"]
+                if err_info.get("refresh_revoked"):
+                    self._auth_circuit_open = True
+                    self.auth_status = "reauth_required"
+                    action_taken = "circuit_opened_reauth_required"
+
+        # Deduplicated 1-per-24h Windows Toast & Observability Brain alert when human consent is truly required
+        if not dry_check and self.auth_status == "reauth_required":
+            now_ts = time.time()
+            if (now_ts - self._last_reauth_toast_ts) >= 86400:
+                self._last_reauth_toast_ts = now_ts
+                try:
+                    from fleet.tools.system_tools import send_windows_notification
+                    send_windows_notification(
+                        "Email Intelligence: 1-Click Gmail Re-Auth Needed",
+                        "Google expired your OAuth token (7-day Testing mode). Open Email Intelligence and click 'Re-Authorize in Browser'.",
+                    )
+                except Exception:
+                    pass
+
+        return {
+            "status": "connected" if self.is_connected else "reauth_required",
+            "connected_to_live_gmail": self.is_connected,
+            "auth_status": self.auth_status,
+            "last_auth_error": self.last_auth_error,
+            "circuit_open": self._auth_circuit_open,
+            "reauth_in_progress": self._reauth_in_progress,
+            "token_present": TOKEN_FILE.exists(),
+            "credentials_present": get_credentials_file().exists(),
+            "token_age_days": token_age_days,
+            "testing_mode_7day_suspected": testing_7day_suspected,
+            "proactive_expiry_warning": proactive_expiry_warning,
+            "action_taken": action_taken,
+            "reauth_command": "C:\\Python314\\python.exe -m fleet.setup_gmail" if not self.is_connected else "",
+            "google_consent_console_url": "https://console.cloud.google.com/apis/credentials/consent",
+        }
+
+    def start_interactive_reauth_background(self) -> Dict[str, Any]:
+        """
+        Zero-terminal 1-click interactive OAuth browser flow triggered from the AFCC Dashboard.
+        Opens Google Sign-In directly in the user's browser, mints a fresh refresh_token,
+        clears the auth circuit breaker, and automatically resumes any paused Gmail backfill.
+        """
+        from fleet.integrations.google_oauth_vault import GoogleOAuthClientVault
+        creds_file = get_credentials_file()
+        vault_cfg = GoogleOAuthClientVault(data_dir=DATA_DIR).load_decrypted_client_config()
+        if not vault_cfg and not creds_file.exists():
+            return {
+                "status": "error",
+                "needs_byo_oauth_client": True,
+                "message": (
+                    "No Google OAuth Client configured on this laptop yet. Click '🔑 BYO Google OAuth' in Email Intelligence "
+                    "to paste your own Google Cloud Desktop OAuth credentials (encrypted locally via DPAPI)."
+                ),
+            }
+        with self._reauth_lock:
+            if self._reauth_in_progress:
+                return {
+                    "status": "in_progress",
+                    "message": "Google OAuth browser authorization is already open — complete sign-in in your browser tab.",
+                }
+            self._reauth_in_progress = True
+
+        def _worker() -> None:
+            try:
+                self.authenticate_interactive()
+                # Automatically resume any paused_auth backfill job immediately after re-auth!
+                try:
+                    st = self.get_backfill_state()
+                    if st.get("status") == "paused_auth":
+                        self.run_backfill_batch()
+                except Exception:
+                    pass
+            except Exception as exc:
+                err_info = classify_gmail_api_error(exc)
+                self.last_auth_error = err_info["detail"]
+                self.auth_status = "reauth_required"
+            finally:
+                with self._reauth_lock:
+                    self._reauth_in_progress = False
+
+        threading.Thread(target=_worker, name="GmailInteractiveReauth", daemon=True).start()
+        return {
+            "status": "launched",
+            "reauth_in_progress": True,
+            "message": "Opened Google OAuth Sign-In in your browser. Click 'Allow' — Email Intelligence & backfill will auto-resume immediately.",
+        }
 
     def _init_service(self):
         """Attempt to initialize the official Google API Gmail service with structured auth diagnostics."""
@@ -267,41 +493,28 @@ class GmailManager:
                     self.auth_status = "test_offline"
                     return
 
-            creds = None
-            if TOKEN_FILE.exists():
-                from unittest.mock import Mock
-                if isinstance(getattr(Credentials, "from_authorized_user_file", None), Mock):
-                    creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
-                else:
-                    from fleet.core.crypto_vault import read_encrypted_json_file
-                    tok_info = read_encrypted_json_file(TOKEN_FILE)
-                    if isinstance(tok_info, dict) and hasattr(Credentials, "from_authorized_user_info"):
-                        creds = Credentials.from_authorized_user_info(tok_info, SCOPES)
-                    else:
-                        creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
-                if creds and creds.expired and creds.refresh_token:
+            creds = self._load_credentials_from_vault()
+            if creds is not None:
+                if creds.expired and creds.refresh_token:
                     creds.refresh(Request())
-                    with open(TOKEN_FILE, "w") as token:
-                        token.write(creds.to_json())
-                    try:
-                        from fleet.core.crypto_vault import write_encrypted_json_file
-                        write_encrypted_json_file(TOKEN_FILE, json.loads(creds.to_json()))
-                    except Exception:
-                        with open(TOKEN_FILE, "w") as token:
-                            token.write(creds.to_json())
+                    self._persist_credentials_to_vault(creds)
             else:
                 self.auth_status = "missing_token" if get_credentials_file().exists() else "missing_credentials"
 
             if creds and creds.valid:
+                self._creds = creds
                 self.service = build("gmail", "v1", credentials=creds)
                 self.is_connected = True
                 self.auth_status = "connected"
                 self.last_auth_error = ""
+                self._auth_circuit_open = False
                 self._ensure_labels_exist()
         except Exception as e:
             self.is_connected = False
             err_info = classify_gmail_api_error(e)
             self.auth_status = "reauth_required" if err_info["category"] == "auth_expired" else "error"
+            if err_info.get("refresh_revoked"):
+                self._auth_circuit_open = True
             self.last_auth_error = err_info["detail"]
             try:
                 self.db.log_activity("GmailManager", "auth_init_warning", err_info["detail"][:240])
@@ -312,17 +525,10 @@ class GmailManager:
         """Re-attempts non-interactive Gmail OAuth initialization / refresh and reports exact auth health."""
         self.service = None
         self.is_connected = False
+        self._auth_circuit_open = False
         self.label_ids.clear()
         self._init_service()
-        return {
-            "status": "connected" if self.is_connected else "reauth_required",
-            "connected_to_live_gmail": self.is_connected,
-            "auth_status": self.auth_status,
-            "last_auth_error": self.last_auth_error,
-            "credentials_present": get_credentials_file().exists(),
-            "token_present": TOKEN_FILE.exists(),
-            "reauth_command": "C:\\Python314\\python.exe setup_gmail.py" if not self.is_connected else "",
-        }
+        return self.proactive_health_and_keepalive(dry_check=True)
 
     def _execute_gmail_call(
         self,
@@ -332,11 +538,14 @@ class GmailManager:
         base_delay: float = 1.0,
     ) -> Tuple[Optional[Any], Optional[Dict[str, Any]]]:
         """
-        Centralized fault-tolerant Gmail API executor with exponential backoff for transient
-        network & burst 429 rate-limit errors, immediate abort on expired OAuth (`invalid_grant`),
-        and structured activity logging.
+        Centralized fault-tolerant Gmail API executor with:
+          - Automatic 1-retry silent 401 access-token self-healing when refresh_token is valid
+          - Exponential backoff for transient network/SSL & burst 429 rate-limit errors
+          - Immediate circuit-breaker abort on revoked refresh_token (`invalid_grant`)
+          - Structured activity logging
         """
         last_err_info: Optional[Dict[str, Any]] = None
+        attempted_auth_heal = False
         for attempt in range(max_retries + 1):
             try:
                 return fn(), None
@@ -344,8 +553,14 @@ class GmailManager:
                 err_info = classify_gmail_api_error(exc)
                 last_err_info = err_info
                 if err_info["category"] == "auth_expired":
+                    if not err_info.get("refresh_revoked") and not attempted_auth_heal:
+                        attempted_auth_heal = True
+                        if self._attempt_silent_token_self_heal():
+                            continue
                     self.is_connected = False
                     self.auth_status = "reauth_required"
+                    if err_info.get("refresh_revoked"):
+                        self._auth_circuit_open = True
                     self.last_auth_error = err_info["detail"]
                     self.db.log_activity("GmailManager", f"{op_name}_auth_error", err_info["detail"][:240])
                     return None, err_info
@@ -359,27 +574,33 @@ class GmailManager:
         return None, last_err_info
 
     def authenticate_interactive(self):
-        """Called interactively by setup_gmail.py to open browser and authorize."""
+        """Called interactively by fleet/setup_gmail.py or 1-click Dashboard Re-Auth to open browser and authorize."""
         from google_auth_oauthlib.flow import InstalledAppFlow
         from googleapiclient.discovery import build
+        from fleet.core.crypto_vault import is_json_file_encrypted_at_rest, read_encrypted_json_file
 
         creds_file = get_credentials_file()
         if not creds_file.exists():
-            raise FileNotFoundError(f"Credentials file not found: {creds_file}")
+            raise FileNotFoundError(
+                f"Credentials file not found: {creds_file}. Open AFCC -> Email Intelligence -> '🔑 BYO Google OAuth' to configure your own per-laptop Google Cloud Client."
+            )
 
-        flow = InstalledAppFlow.from_client_secrets_file(str(creds_file), SCOPES)
-        creds = flow.run_local_server(port=0)
-        with open(TOKEN_FILE, "w") as token:
-            token.write(creds.to_json())
-        try:
-            from fleet.core.crypto_vault import write_encrypted_json_file
-            write_encrypted_json_file(TOKEN_FILE, json.loads(creds.to_json()))
-        except Exception:
-            with open(TOKEN_FILE, "w") as token:
-                token.write(creds.to_json())
-
+        if is_json_file_encrypted_at_rest(creds_file) and hasattr(InstalledAppFlow, "from_client_config"):
+            decrypted_cfg = read_encrypted_json_file(creds_file, default=None)
+            if isinstance(decrypted_cfg, dict):
+                flow = InstalledAppFlow.from_client_config(decrypted_cfg, SCOPES)
+            else:
+                flow = InstalledAppFlow.from_client_secrets_file(str(creds_file), SCOPES)
+        else:
+            flow = InstalledAppFlow.from_client_secrets_file(str(creds_file), SCOPES)
+        creds = flow.run_local_server(port=0, access_type="offline", prompt="consent")
+        self._persist_credentials_to_vault(creds)
+        self._creds = creds
         self.service = build("gmail", "v1", credentials=creds)
         self.is_connected = True
+        self.auth_status = "connected"
+        self.last_auth_error = ""
+        self._auth_circuit_open = False
         self._ensure_labels_exist()
         return creds
 
@@ -1345,8 +1566,8 @@ class GmailManager:
             state["last_error_category"] = "auth_expired" if self.auth_status == "reauth_required" else "disconnected"
             state["last_error"] = self.last_auth_error or "Live Gmail OAuth connection is not active."
             state["action_hint"] = (
-                "Run `C:\\Python314\\python.exe setup_gmail.py` to refresh Gmail OAuth, "
-                "then click Resume Backfill (or let FleetDaemon auto-resume)."
+                "Click '🔐 Re-Authorize in Browser' (or run `python -m fleet.setup_gmail` / `fleet/setup_gmail.py`) "
+                "to refresh Gmail OAuth, then backfill will auto-resume."
             )
             self._save_backfill_state(state)
             out = self.get_backfill_state()

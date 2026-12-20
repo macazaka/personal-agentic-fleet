@@ -32,7 +32,164 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 UPLOADS_DIR = DATA_DIR / "uploads"
 
 AVAILABLE_MODELS: List[Dict[str, Any]] = [
-    # 1. Official Google Antigravity Live Models (`agy.exe models`)
+    # 1. Official Google Antigravity Live Models (`agy.exe models` — auto-synced)
+    {
+        "id": "gemini-4-neon-high",
+        "name": "Gemini 4 Neon (High)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "High",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Neon frontier reasoning (High effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-neon-xhigh",
+        "name": "Gemini 4 Neon (XHigh)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "XHigh",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Neon extended-reasoning frontier model (XHigh effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-neon-medium",
+        "name": "Gemini 4 Neon (Medium)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Medium",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Neon balanced frontier reasoning (Medium effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-neon-low",
+        "name": "Gemini 4 Neon (Low)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Low",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Neon fast frontier reasoning (Low effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-carbon-medium",
+        "name": "Gemini 4 Carbon (Medium)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Medium",
+        "badge": "Antigravity",
+        "badge_color": "green",
+        "available": True,
+        "description": "Google Gemini 4 Carbon balanced reasoning & speed (Medium effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-carbon-high",
+        "name": "Gemini 4 Carbon (High)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "High",
+        "badge": "Antigravity",
+        "badge_color": "green",
+        "available": True,
+        "description": "Google Gemini 4 Carbon high-effort reasoning (High effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-carbon-low",
+        "name": "Gemini 4 Carbon (Low)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Low",
+        "badge": "Antigravity",
+        "badge_color": "green",
+        "available": True,
+        "description": "Google Gemini 4 Carbon ultra-low-latency execution (Low effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-hydrogen-high",
+        "name": "Gemini 4 Hydrogen (High)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "High",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Hydrogen high-effort reasoning (1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-hydrogen-xhigh",
+        "name": "Gemini 4 Hydrogen (XHigh)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "XHigh",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Hydrogen extended reasoning (XHigh effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-hydrogen-medium",
+        "name": "Gemini 4 Hydrogen (Medium)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Medium",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Hydrogen balanced reasoning (Medium effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-4-hydrogen-low",
+        "name": "Gemini 4 Hydrogen (Low)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Low",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Gemini 4 Hydrogen fast reasoning (Low effort, 1M context) via Antigravity."
+    },
+    {
+        "id": "gemini-pro-orchestrator-neon",
+        "name": "Orchestrator (Neon)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Auto",
+        "badge": "Antigravity",
+        "badge_color": "cyan",
+        "available": True,
+        "description": "Google Antigravity multi-step Orchestrator (Neon) via Antigravity CLI."
+    },
+    {
+        "id": "gemini-pro-orchestrator",
+        "name": "Orchestrator (Carbon)",
+        "provider": "google",
+        "source": "antigravity",
+        "group": "Antigravity Live Models",
+        "effort": "Auto",
+        "badge": "Antigravity",
+        "badge_color": "green",
+        "available": True,
+        "description": "Google Antigravity multi-step Orchestrator (Carbon) via Antigravity CLI."
+    },
+    # Legacy static entries (auto-deprecated & hidden once live `agy.exe models` sync runs)
     {
         "id": "gemini-4-argon-high",
         "name": "Gemini 4 Argon (High)",
@@ -43,6 +200,7 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
         "badge": "Antigravity",
         "badge_color": "cyan",
         "available": True,
+        "legacy_static": True,
         "description": "Google Gemini 4 Argon frontier reasoning (High effort, 1M context) via Antigravity."
     },
     {
@@ -55,6 +213,7 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
         "badge": "Antigravity",
         "badge_color": "cyan",
         "available": True,
+        "legacy_static": True,
         "description": "Google Gemini 4 Argon balanced frontier reasoning (Medium effort, 1M context) via Antigravity."
     },
     {
@@ -67,6 +226,7 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
         "badge": "Antigravity",
         "badge_color": "cyan",
         "available": True,
+        "legacy_static": True,
         "description": "Google Gemini 4 Argon fast frontier reasoning (Low effort, 1M context) via Antigravity."
     },
     {
@@ -80,6 +240,7 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
         "badge": "Antigravity",
         "badge_color": "green",
         "available": True,
+        "legacy_static": True,
         "description": "Google Gemini 3.8 Flash high-effort multi-agent workspace reasoning via Antigravity."
     },
     {
@@ -92,6 +253,7 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
         "badge": "Antigravity",
         "badge_color": "green",
         "available": True,
+        "legacy_static": True,
         "description": "Google Gemini 3.8 Flash balanced speed and reasoning via Antigravity."
     },
     {
@@ -104,6 +266,7 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
         "badge": "Antigravity",
         "badge_color": "green",
         "available": True,
+        "legacy_static": True,
         "description": "Google Gemini 3.8 Flash ultra-low-latency execution via Antigravity."
     },
     {
@@ -567,26 +730,580 @@ def sync_agent_state():
 _AGY_MODELS_SYNC_LOCK = threading.RLock()
 _AGY_MODELS_LAST_SYNC_TS: float = 0.0
 _AGY_MODELS_SYNC_IN_PROGRESS: bool = False
-_AGY_MODELS_CACHE_TTL_SEC: float = 1800.0
+_AGY_MODELS_CACHE_TTL_SEC: float = 14400.0  # 4 hours default periodic refresh
+_AGY_MODELS_HYDRATED: bool = False
 _DYNAMIC_AGY_MODEL_IDS: Set[str] = set()
+_DYNAMIC_AGY_MODEL_ORDER: List[str] = []
+_AGY_MODELS_SYNC_STATE: Dict[str, Any] = {
+    "live_verified": False,
+    "last_synced_ts": 0.0,
+    "last_synced_at": None,
+    "last_trigger": "never",
+    "agy_exe_path": None,
+    "agy_exe_mtime": 0.0,
+    "agy_exe_size": 0,
+    "live_model_count": 0,
+    "live_model_ids": [],
+    "added_models": [],
+    "deprecated_models": [],
+    "migrated_from": None,
+    "migrated_to": None,
+    "sync_interval_hours": 4.0,
+    "last_error": None,
+    "in_progress": False,
+}
+
+
+def _get_agy_sync_interval_sec() -> float:
+    """Returns configured periodic Antigravity model sync interval in seconds (default 4h, clamped 0.5h..168h)."""
+    try:
+        raw = db.get_setting("antigravity_model_sync_interval_hours", "4")
+        hours = float(raw) if raw not in (None, "") else 4.0
+    except Exception:
+        hours = 4.0
+    hours = max(0.5, min(168.0, hours))
+    _AGY_MODELS_SYNC_STATE["sync_interval_hours"] = round(hours, 2)
+    return hours * 3600.0
+
+
+def set_antigravity_model_sync_interval(hours: float) -> float:
+    """Persists periodic Antigravity model sync frequency in hours (clamped 0.5h..168h)."""
+    clamped = round(max(0.5, min(168.0, float(hours))), 2)
+    db.set_setting("antigravity_model_sync_interval_hours", str(clamped))
+    with _AGY_MODELS_SYNC_LOCK:
+        _AGY_MODELS_SYNC_STATE["sync_interval_hours"] = clamped
+    return clamped
+
+
+def _get_agy_binary_stat() -> Tuple[Optional[Path], float, int]:
+    """Resolves the `agy` CLI executable and returns (path, mtime, size) via fast os.stat()."""
+    import shutil
+    found = shutil.which("agy") or shutil.which("agy.exe")
+    agy_exe: Optional[Path] = Path(found) if found else None
+    if agy_exe is None or not agy_exe.is_file():
+        agy_home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or ""
+        if agy_home:
+            cand = Path(agy_home) / ".gemini" / "bin" / ("agy.exe" if os.name == "nt" else "agy")
+            if cand.is_file():
+                agy_exe = cand
+    if agy_exe is None or not agy_exe.is_file():
+        return None, 0.0, 0
+    try:
+        st = agy_exe.stat()
+        return agy_exe, float(st.st_mtime), int(st.st_size)
+    except OSError:
+        return agy_exe, 0.0, 0
+
+
+def _is_agy_invalid_model_error(err_text: str) -> bool:
+    """Detects Antigravity CLI model rejection errors that should trigger immediate auto-sync & self-heal."""
+    low = (err_text or "").lower()
+    if not low:
+        return False
+    return any(
+        needle in low
+        for needle in (
+            "invalid model selection",
+            "is not recognized as a known model",
+            "not recognized as a known model",
+            "unknown model",
+            "unsupported model",
+            "model is not available",
+            "available models:",
+        )
+    )
+
+
+def _parse_agy_models_output(raw_stdout: str) -> List[Tuple[str, str]]:
+    """
+    Parses `agy.exe models` output across tab-separated lines (`id\\tDisplay Name`),
+    skipping status lines like `Fetching available models...`, and tolerating JSON formats.
+    """
+    text = (raw_stdout or "").strip()
+    if not text:
+        return []
+
+    discovered: List[Tuple[str, str]] = []
+    seen: Set[str] = set()
+
+    # 1. JSON array or object fallback (future-proofing)
+    if text.startswith("[") or text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+            items = parsed.get("models", []) if isinstance(parsed, dict) else parsed
+            if isinstance(items, list):
+                for entry in items:
+                    if isinstance(entry, str) and entry.strip():
+                        m_id = entry.strip()
+                        if m_id not in seen:
+                            seen.add(m_id)
+                            discovered.append((m_id, m_id))
+                    elif isinstance(entry, dict):
+                        m_id = str(entry.get("id") or entry.get("model") or "").strip()
+                        m_name = str(entry.get("name") or entry.get("display_name") or m_id).strip()
+                        if m_id and m_id not in seen:
+                            seen.add(m_id)
+                            discovered.append((m_id, m_name or m_id))
+                if discovered:
+                    return discovered
+        except Exception:
+            pass
+
+    # 2. Standard `agy.exe models` TSV output (`<id>\t<Display Name>`)
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        low_line = line.lower()
+        if low_line.startswith("fetching ") or low_line.startswith("available models"):
+            continue
+        if "\t" in line:
+            m_id, m_name = line.split("\t", 1)
+            m_id = m_id.strip()
+            m_name = m_name.strip()
+            if m_id and m_name and all(ch.isalnum() or ch in "._-/:@" for ch in m_id):
+                if m_id not in seen:
+                    seen.add(m_id)
+                    discovered.append((m_id, m_name))
+    return discovered
+
+
+_AGY_ALLOWED_EFFORT_FLAGS: Tuple[str, ...] = ("none", "low", "medium", "high", "xhigh", "max")
+_EFFORT_DISPLAY_ORDER: Tuple[str, ...] = ("Auto", "None", "Low", "Medium", "High", "XHigh", "Max")
+_INLINE_EFFORT_SUFFIXES: Tuple[Tuple[str, str], ...] = (
+    ("-xhigh", "XHigh"),
+    ("-high", "High"),
+    ("-medium", "Medium"),
+    ("-low", "Low"),
+    ("-max", "Max"),
+    ("-none", "None"),
+)
+
+_IDE_SESSION_SYNC_STATE: Dict[str, Any] = {
+    "ide_model_id": None,
+    "ide_model_name": None,
+    "ide_effort": None,
+    "ide_step_index": -1,
+    "ide_session_id": None,
+    "last_auto_followed_step": -1,
+    "manual_override_at_step": -1,
+    "follow_ide_model": True,
+    "last_observed_at": None,
+}
+
+
+def _canonical_effort_label(raw_effort: Optional[str], default: str = "Medium") -> str:
+    """Normalizes an effort string into one of ('Auto', 'None', 'Low', 'Medium', 'High', 'XHigh', 'Max')."""
+    val = str(raw_effort or "").strip().lower()
+    mapping = {
+        "auto": "Auto",
+        "default": "Auto",
+        "frontier": "High",
+        "none": "None",
+        "off": "None",
+        "0": "None",
+        "low": "Low",
+        "minimal": "Low",
+        "fast": "Low",
+        "medium": "Medium",
+        "med": "Medium",
+        "balanced": "Medium",
+        "high": "High",
+        "xhigh": "XHigh",
+        "x-high": "XHigh",
+        "extra-high": "XHigh",
+        "max": "Max",
+        "maximum": "Max",
+    }
+    return mapping.get(val, default)
+
+
+def _untainted_agy_effort_flag(raw_effort: Optional[str]) -> Optional[str]:
+    """Returns an untainted constant CLI `--effort` flag, or None when effort is Auto/inline."""
+    low = str(raw_effort or "").strip().lower()
+    for allowed in _AGY_ALLOWED_EFFORT_FLAGS:
+        if low == allowed:
+            return allowed
+    return None
+
+
+def _split_model_family_and_effort(model_id: str, display_name: str, fallback_effort: str = "Medium") -> Dict[str, Any]:
+    """Extracts canonical LLM base family, inline-effort flag, and effort tier from a model entry."""
+    low_id = (model_id or "").strip().lower()
+    clean_name = (display_name or model_id or "").strip()
+    for sfx, eff_label in _INLINE_EFFORT_SUFFIXES:
+        if low_id.endswith(sfx) and len(low_id) > len(sfx):
+            fam_id = model_id[: -len(sfx)]
+            fam_name = re.sub(r"\s*\((?:XHigh|High|Medium|Low|Max|None)\)\s*$", "", clean_name, flags=re.I).strip()
+            return {
+                "family_id": fam_id,
+                "family_name": fam_name or fam_id,
+                "effort": eff_label,
+                "inline_effort": True,
+            }
+    eff = "Auto" if "orchestrator" in low_id else _canonical_effort_label(fallback_effort, default="Medium")
+    return {
+        "family_id": model_id,
+        "family_name": clean_name,
+        "effort": eff,
+        "inline_effort": False,
+    }
+
+
+def _enrich_catalog_families_and_efforts() -> None:
+    """
+    Computes `family_id`, `family_name`, `inline_effort`, `supported_efforts`, and `family_variants`
+    across AVAILABLE_MODELS so every AFCC page knows the exact valid thinking efforts per LLM family.
+    """
+    with _AGY_MODELS_SYNC_LOCK:
+        family_variants_map: Dict[str, Dict[str, str]] = {}
+        for m in AVAILABLE_MODELS:
+            info = _split_model_family_and_effort(m["id"], m.get("name", m["id"]), str(m.get("effort") or "Medium"))
+            m["family_id"] = info["family_id"]
+            m["family_name"] = info["family_name"]
+            m["inline_effort"] = info["inline_effort"]
+            if info["inline_effort"]:
+                m["effort"] = info["effort"]
+                if m.get("available"):
+                    family_variants_map.setdefault(info["family_id"], {})[info["effort"]] = m["id"]
+
+        order_idx = {name: idx for idx, name in enumerate(_EFFORT_DISPLAY_ORDER)}
+        for m in AVAILABLE_MODELS:
+            fam_id = m["family_id"]
+            if m.get("inline_effort"):
+                variants = dict(family_variants_map.get(fam_id, {}))
+                if not variants:
+                    variants = {str(m.get("effort") or "Medium"): m["id"]}
+                supp = sorted(variants.keys(), key=lambda x: order_idx.get(x, 99))
+                m["family_variants"] = variants
+                m["supported_efforts"] = supp
+            elif m.get("source") == "antigravity":
+                m["family_variants"] = {}
+                m["supported_efforts"] = ["Auto", "None", "Low", "Medium", "High", "XHigh", "Max"]
+            else:
+                m["family_variants"] = {}
+                m["supported_efforts"] = [str(m.get("effort") or "High")]
+
+
+def _match_ide_human_model_label(label_or_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Matches either a canonical CLI model ID (`gemini-4-carbon-medium`) OR an Antigravity IDE
+    human-readable setting name (`Gemini Carbon (Medium)`, `Gemini Neon (High)`, `Orchestrator (Neon)`)
+    to its exact AVAILABLE_MODELS entry.
+    """
+    raw = str(label_or_id or "").strip()
+    if not raw:
+        return None
+    _enrich_catalog_families_and_efforts()
+    low = raw.lower()
+
+    for avail_only in (True, False):
+        for m in AVAILABLE_MODELS:
+            if avail_only and not m.get("available"):
+                continue
+            if (
+                m["id"].lower() == low
+                or m.get("name", "").lower() == low
+                or low in [str(a).lower() for a in m.get("aliases", [])]
+            ):
+                return m
+
+    norm_query = re.sub(r"\bgemini\s+4\s+", "gemini ", low)
+    norm_query = re.sub(r"\s+", " ", norm_query).strip()
+    for avail_only in (True, False):
+        for m in AVAILABLE_MODELS:
+            if avail_only and not m.get("available"):
+                continue
+            cand_norm = re.sub(r"\bgemini\s+4\s+", "gemini ", str(m.get("name") or "").lower())
+            cand_norm = re.sub(r"\s+", " ", cand_norm).strip()
+            if cand_norm == norm_query:
+                return m
+    return None
+
+
+def get_follow_ide_model_enabled() -> bool:
+    """Returns True when AFCC automatically follows model & thinking-effort changes from the Antigravity IDE."""
+    raw = str(db.get_setting("antigravity_follow_ide_model", "true") or "true").strip().lower()
+    enabled = raw not in ("0", "false", "no", "off")
+    _IDE_SESSION_SYNC_STATE["follow_ide_model"] = enabled
+    return enabled
+
+
+def set_follow_ide_model_enabled(enabled: bool) -> Dict[str, Any]:
+    """Enables or disables automatic real-time IDE session model/effort following."""
+    flag = bool(enabled)
+    db.set_setting("antigravity_follow_ide_model", "true" if flag else "false")
+    with _AGY_MODELS_SYNC_LOCK:
+        _IDE_SESSION_SYNC_STATE["follow_ide_model"] = flag
+        if flag and _IDE_SESSION_SYNC_STATE.get("ide_model_id"):
+            ide_mid = str(_IDE_SESSION_SYNC_STATE["ide_model_id"])
+            ide_eff = _IDE_SESSION_SYNC_STATE.get("ide_effort")
+            set_active_model(ide_mid, effort=ide_eff, manual_override=False)
+            _IDE_SESSION_SYNC_STATE["manual_override_at_step"] = -1
+    return get_ide_model_sync_status()
+
+
+def get_active_thinking_effort() -> str:
+    """
+    Returns the canonical active Thinking Effort ('Auto', 'None', 'Low', 'Medium', 'High', 'XHigh', 'Max'),
+    strictly locked to the active model's inline effort tier when inline_effort=True so drift is impossible.
+    """
+    _enrich_catalog_families_and_efforts()
+    active_id = get_active_model()
+    model_obj = next((m for m in AVAILABLE_MODELS if m["id"] == active_id), None)
+    if model_obj is None:
+        return "Medium"
+    if model_obj.get("inline_effort"):
+        return str(model_obj.get("effort") or "Medium")
+    saved_eff = db.get_setting("active_thinking_effort", "")
+    if saved_eff:
+        norm = _canonical_effort_label(saved_eff, default=str(model_obj.get("effort") or "Auto"))
+        supp = model_obj.get("supported_efforts") or []
+        if not supp or norm in supp:
+            return norm
+    return str(model_obj.get("effort") or "Auto")
+
+
+def resolve_model_and_effort(
+    model_or_name: Optional[str],
+    effort: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Single authoritative resolver for `(LLM Model, Thinking Effort)` across all AFCC pages and CLI execution:
+      - Validates against the live `Antigravity Live` catalog.
+      - Switches inline-effort families (`Gemini 4 Neon/Carbon/Hydrogen`, `Claude 5.5`) to the exact matching
+        variant ID, clamping safely to the closest supported effort if a tier (like Carbon XHigh) doesn't exist.
+      - Produces untainted `--model` and `--effort` CLI flags so invalid combinations can never reach `agy.exe`.
+    """
+    _hydrate_cached_live_agy_models()
+    _enrich_catalog_families_and_efforts()
+
+    base_entry = _match_ide_human_model_label(model_or_name or "") if model_or_name else None
+    if base_entry is not None and not base_entry.get("available"):
+        # Retired model requested -> map via live catalog while preserving effort tier!
+        migrated_id = resolve_live_agy_model(base_entry["id"])
+        if migrated_id:
+            base_entry = next((m for m in AVAILABLE_MODELS if m["id"] == migrated_id), base_entry)
+    if base_entry is None and model_or_name:
+        low_q = str(model_or_name).strip().lower()
+        base_entry = next(
+            (
+                m for m in AVAILABLE_MODELS
+                if m.get("available")
+                and (str(m.get("family_id") or "").lower() == low_q or str(m.get("family_name") or "").lower() == low_q)
+            ),
+            None,
+        )
+    if base_entry is None:
+        fallback_id = resolve_live_agy_model(model_or_name) if model_or_name else None
+        target_id = fallback_id or get_active_model()
+        base_entry = next((m for m in AVAILABLE_MODELS if m["id"] == target_id), AVAILABLE_MODELS[0])
+
+    clamped_from: Optional[str] = None
+    chosen_entry = base_entry
+
+    if base_entry.get("inline_effort"):
+        variants: Dict[str, str] = dict(base_entry.get("family_variants") or {})
+        desired_eff = (
+            _canonical_effort_label(effort, default=str(base_entry.get("effort") or "Medium"))
+            if effort
+            else str(base_entry.get("effort") or "Medium")
+        )
+        if variants:
+            if desired_eff in variants:
+                var_id = variants[desired_eff]
+            else:
+                clamped_from = desired_eff
+                fallback_chain = {
+                    "XHigh": ("High", "Medium", "Low"),
+                    "Max": ("XHigh", "High", "Medium", "Low"),
+                    "High": ("Medium", "XHigh", "Low"),
+                    "Medium": ("High", "Low", "XHigh"),
+                    "Low": ("Medium", "High"),
+                    "None": ("Low", "Medium"),
+                    "Auto": ("Medium", "High", "Low"),
+                }.get(desired_eff, ("Medium", "High", "Low"))
+                picked_eff = next((e for e in fallback_chain if e in variants), next(iter(variants.keys())))
+                var_id = variants[picked_eff]
+            chosen_entry = next((m for m in AVAILABLE_MODELS if m["id"] == var_id), base_entry)
+        resolved_effort = str(chosen_entry.get("effort") or "Medium")
+        cli_effort_flag = None
+    else:
+        supp_list: List[str] = list(base_entry.get("supported_efforts") or ["Auto"])
+        cur_saved_model = db.get_setting("active_model", "")
+        saved_eff_for_same_model = (
+            db.get_setting("active_thinking_effort", "")
+            if cur_saved_model == base_entry["id"]
+            else ""
+        )
+        raw_req_eff = effort if effort else (saved_eff_for_same_model or str(base_entry.get("effort") or "Auto"))
+        desired_eff = _canonical_effort_label(raw_req_eff, default=str(base_entry.get("effort") or "Auto"))
+        if desired_eff not in supp_list:
+            clamped_from = desired_eff
+            desired_eff = supp_list[0]
+        resolved_effort = desired_eff
+        cli_effort_flag = None if resolved_effort == "Auto" else _untainted_agy_effort_flag(resolved_effort)
+
+    cli_preview = f"--model {chosen_entry['id']}" + (f" --effort {cli_effort_flag}" if cli_effort_flag else "")
+    return {
+        "model_id": chosen_entry["id"],
+        "model_name": chosen_entry["name"],
+        "family_id": chosen_entry.get("family_id", chosen_entry["id"]),
+        "family_name": chosen_entry.get("family_name", chosen_entry["name"]),
+        "provider": chosen_entry.get("provider", "google"),
+        "source": chosen_entry.get("source", "antigravity"),
+        "effort": resolved_effort,
+        "effort_cli_flag": cli_effort_flag,
+        "inline_effort": bool(chosen_entry.get("inline_effort")),
+        "supported_efforts": list(chosen_entry.get("supported_efforts") or [resolved_effort]),
+        "family_variants": dict(chosen_entry.get("family_variants") or {}),
+        "clamped_from": clamped_from,
+        "cli_args_preview": cli_preview,
+        "available": bool(chosen_entry.get("available")),
+    }
+
+
+def get_ide_model_sync_status() -> Dict[str, Any]:
+    """Returns real-time alignment status between the Antigravity IDE live session and AFCC."""
+    active_id = get_active_model()
+    active_eff = get_active_thinking_effort()
+    resolved = resolve_model_and_effort(active_id, active_eff)
+    follow = get_follow_ide_model_enabled()
+    with _AGY_MODELS_SYNC_LOCK:
+        ide_id = _IDE_SESSION_SYNC_STATE.get("ide_model_id")
+        ide_name = _IDE_SESSION_SYNC_STATE.get("ide_model_name")
+        ide_eff = _IDE_SESSION_SYNC_STATE.get("ide_effort")
+        ide_step = int(_IDE_SESSION_SYNC_STATE.get("ide_step_index", -1))
+        ide_sess = _IDE_SESSION_SYNC_STATE.get("ide_session_id")
+        obs_at = _IDE_SESSION_SYNC_STATE.get("last_observed_at")
+    in_sync = bool(not ide_id or (ide_id == resolved["model_id"] and (not ide_eff or ide_eff == resolved["effort"])))
+    return {
+        "in_sync_with_ide": in_sync,
+        "follow_ide_model": follow,
+        "active_model_id": resolved["model_id"],
+        "active_model_name": resolved["model_name"],
+        "active_family_id": resolved["family_id"],
+        "active_family_name": resolved["family_name"],
+        "active_effort": resolved["effort"],
+        "supported_efforts": resolved["supported_efforts"],
+        "family_variants": resolved["family_variants"],
+        "inline_effort": resolved["inline_effort"],
+        "cli_args_preview": resolved["cli_args_preview"],
+        "ide_model_id": ide_id,
+        "ide_model_name": ide_name,
+        "ide_effort": ide_eff,
+        "ide_step_index": ide_step,
+        "ide_session_id": ide_sess,
+        "last_observed_at": obs_at,
+    }
+
+
+def _reconcile_ide_session_model_from_steps(session_id: str, steps: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    Extracts the latest ground-truth LLM & Thinking Effort from `transcript.jsonl` steps
+    (both `<USER_SETTINGS_CHANGE>Model Selection` events and `PLANNER_RESPONSE.model` fields)
+    and auto-syncs AFCC's active model & effort whenever `follow_ide_model` is enabled.
+    """
+    if not steps:
+        return None
+    latest_hit: Optional[Tuple[int, Dict[str, Any], Optional[str]]] = None
+    settings_re = re.compile(
+        r"<USER_SETTINGS_CHANGE>[\s\S]*?Model Selection`?\s+from\s+.+?\s+to\s+([^\.\r\n<]+)",
+        re.I,
+    )
+    for st in steps:
+        if not isinstance(st, dict):
+            continue
+        s_idx = int(st.get("step_index") or 0)
+        s_type = str(st.get("type") or "")
+        if s_type == "USER_INPUT":
+            raw_c = str(st.get("content") or "")
+            if "<USER_SETTINGS_CHANGE>" in raw_c:
+                m_set = settings_re.search(raw_c)
+                if m_set:
+                    human_target = m_set.group(1).strip()
+                    matched = _match_ide_human_model_label(human_target)
+                    if matched and matched.get("available"):
+                        latest_hit = (s_idx, matched, str(matched.get("effort") or "Medium"))
+        elif s_type == "PLANNER_RESPONSE":
+            raw_mdl = str(st.get("model") or "").strip()
+            if raw_mdl:
+                matched = _match_ide_human_model_label(raw_mdl)
+                if matched and matched.get("available"):
+                    latest_hit = (s_idx, matched, str(matched.get("effort") or "Medium"))
+
+    if latest_hit is None:
+        return None
+
+    hit_step, hit_entry, hit_eff = latest_hit
+    now_iso = datetime.now(timezone.utc).isoformat()
+    follow = get_follow_ide_model_enabled()
+
+    with _AGY_MODELS_SYNC_LOCK:
+        prev_sess = _IDE_SESSION_SYNC_STATE.get("ide_session_id")
+        prev_step = int(_IDE_SESSION_SYNC_STATE.get("ide_step_index", -1))
+        if prev_sess == session_id and hit_step < prev_step:
+            return get_ide_model_sync_status()
+
+        if prev_sess != session_id:
+            _IDE_SESSION_SYNC_STATE["manual_override_at_step"] = -1
+            _IDE_SESSION_SYNC_STATE["last_auto_followed_step"] = -1
+
+        _IDE_SESSION_SYNC_STATE.update({
+            "ide_model_id": hit_entry["id"],
+            "ide_model_name": hit_entry["name"],
+            "ide_effort": hit_eff,
+            "ide_step_index": hit_step,
+            "ide_session_id": session_id,
+            "last_observed_at": now_iso,
+        })
+
+        manual_step = int(_IDE_SESSION_SYNC_STATE.get("manual_override_at_step", -1))
+        should_follow = follow and (hit_step > manual_step) and (os.environ.get("FLEET_TEST_MODE") != "1")
+
+    if should_follow:
+        cur_active = db.get_setting("active_model", "")
+        cur_eff = db.get_setting("active_thinking_effort", "")
+        if cur_active != hit_entry["id"] or (hit_eff and cur_eff != hit_eff):
+            db.set_setting("active_model", hit_entry["id"])
+            if hit_eff:
+                db.set_setting("active_thinking_effort", hit_eff)
+            with _AGY_MODELS_SYNC_LOCK:
+                _IDE_SESSION_SYNC_STATE["last_auto_followed_step"] = hit_step
+            db.log_activity(
+                "AntigravityModels",
+                "ide_session_synced",
+                f"Synced active LLM & effort from Antigravity Live session -> {hit_entry['name']} (effort={hit_eff}, step={hit_step})",
+            )
+    return get_ide_model_sync_status()
 
 
 def _infer_agy_model_metadata(model_id: str, display_name: str) -> Dict[str, Any]:
     """Derives provider, effort, badge color, and context window for an `agy.exe models` entry."""
     low_id = model_id.lower()
     low_name = display_name.lower()
-    if "high" in low_id or "(high)" in low_name:
+    if "xhigh" in low_id or "(xhigh)" in low_name:
+        effort = "XHigh"
+    elif "max" in low_id or "(max)" in low_name:
+        effort = "Max"
+    elif "high" in low_id or "(high)" in low_name:
         effort = "High"
     elif "low" in low_id or "(low)" in low_name:
         effort = "Low"
+    elif "orchestrator" in low_id:
+        effort = "Auto"
     else:
         effort = "Medium"
 
-    if "argon" in low_id or "gemini-4" in low_id:
+    if "orchestrator" in low_id:
+        provider = "google"
+        badge_color = "cyan" if "neon" in low_id else "green"
+        limit = 1000000
+    elif "neon" in low_id or "hydrogen" in low_id or "argon" in low_id:
         provider = "google"
         badge_color = "cyan"
         limit = 1000000
-    elif "gemini" in low_id:
+    elif "carbon" in low_id or "gemini" in low_id:
         provider = "google"
         badge_color = "green"
         limit = 1000000
@@ -613,29 +1330,323 @@ def _infer_agy_model_metadata(model_id: str, display_name: str) -> Dict[str, Any
         "badge": "Antigravity",
         "badge_color": badge_color,
         "available": True,
+        "hidden_in_menu": False,
+        "deprecated": False,
+        "live_verified": True,
         "description": f"{display_name} live model via Google Antigravity CLI (`agy`).",
         "_token_limit": limit,
     }
 
 
-def sync_antigravity_cli_models(blocking: bool = False) -> List[Dict[str, Any]]:
+def _pick_closest_live_agy_model(old_model_id: Optional[str], live_ids: List[str]) -> Optional[str]:
+    """Maps a retired or generic model identifier to the closest live `agy.exe models` ID."""
+    if not live_ids:
+        return None
+    live_lower_map = {m.lower(): m for m in live_ids}
+    old_low = (old_model_id or "").strip().lower()
+    if old_low and old_low in live_lower_map:
+        return live_lower_map[old_low]
+
+    # Determine desired effort suffix
+    if "xhigh" in old_low:
+        desired_efforts = ("xhigh", "high", "medium", "low")
+    elif "low" in old_low:
+        desired_efforts = ("low", "medium", "high")
+    elif "medium" in old_low:
+        desired_efforts = ("medium", "high", "low")
+    else:
+        desired_efforts = ("high", "medium", "xhigh", "low")
+
+    def _match_family(prefixes: Tuple[str, ...]) -> Optional[str]:
+        for prefix in prefixes:
+            family_candidates = [m for m in live_ids if prefix in m.lower()]
+            if not family_candidates:
+                continue
+            for eff in desired_efforts:
+                for cand in family_candidates:
+                    if cand.lower().endswith(f"-{eff}"):
+                        return cand
+            return family_candidates[0]
+        return None
+
+    if "opus" in old_low:
+        hit = _match_family(("claude-opus", "opus"))
+        if hit:
+            return hit
+    if "sonnet" in old_low or "claude" in old_low:
+        hit = _match_family(("claude-sonnet", "sonnet", "claude"))
+        if hit:
+            return hit
+    if "orchestrator" in old_low:
+        hit = _match_family(("orchestrator",))
+        if hit:
+            return hit
+    if "hydrogen" in old_low:
+        hit = _match_family(("gemini-4-hydrogen", "hydrogen"))
+        if hit:
+            return hit
+    if "carbon" in old_low or "flash" in old_low:
+        hit = _match_family(("gemini-4-carbon", "carbon", "gemini-4-neon", "gemini-4"))
+        if hit:
+            return hit
+    # Default / Argon / Gemini-4 / unknown -> prefer Neon -> Carbon -> Hydrogen -> any Gemini -> first live
+    hit = _match_family(("gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4", "gemini"))
+    return hit or live_ids[0]
+
+
+def resolve_live_agy_model(requested_model: Optional[str]) -> Optional[str]:
+    """Returns the closest live-verified `agy.exe` model ID if live models are loaded, else None."""
+    with _AGY_MODELS_SYNC_LOCK:
+        live_list = list(_DYNAMIC_AGY_MODEL_ORDER)
+    if not live_list:
+        return None
+    return _pick_closest_live_agy_model(requested_model, live_list)
+
+
+def _apply_live_agy_models_catalog(
+    discovered: List[Tuple[str, str]],
+    *,
+    trigger: str,
+    agy_exe_path: Optional[str],
+    agy_mtime: float,
+    agy_size: int,
+    persist_cache: bool = True,
+) -> Dict[str, Any]:
     """
-    Lazily synchronizes AVAILABLE_MODELS with `agy.exe models` in the background so future
-    Google Antigravity model additions automatically appear in AFCC without blocking requests.
+    Authoritatively synchronizes AVAILABLE_MODELS with the live `agy.exe models` catalog:
+      1. Adds/updates every live model at the top of `Antigravity Live Models`.
+      2. Marks retired Antigravity-source models unavailable & hidden in menu.
+      3. Automatically migrates SQLite `active_model` if it points to a retired Antigravity model.
+      4. Persists the live catalog to SQLite for instant cold-boot hydration.
+    """
+    global _AGY_MODELS_LAST_SYNC_TS
+    now_ts = time.time()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    live_ids = [m_id for m_id, _ in discovered]
+    live_id_set = set(live_ids)
+
+    added_models: List[str] = []
+    deprecated_models: List[str] = []
+    migrated_from: Optional[str] = None
+    migrated_to: Optional[str] = None
+
+    with _AGY_MODELS_SYNC_LOCK:
+        prev_live_set = set(_DYNAMIC_AGY_MODEL_IDS)
+        _DYNAMIC_AGY_MODEL_IDS.clear()
+        _DYNAMIC_AGY_MODEL_IDS.update(live_id_set)
+        _DYNAMIC_AGY_MODEL_ORDER[:] = live_ids
+
+        existing_by_id = {m["id"]: m for m in AVAILABLE_MODELS}
+        ordered_live_entries: List[Dict[str, Any]] = []
+        for m_id, m_name in discovered:
+            if m_id not in prev_live_set and m_id not in existing_by_id:
+                added_models.append(m_id)
+            meta = _infer_agy_model_metadata(m_id, m_name)
+            tok_limit = meta.pop("_token_limit", 200000)
+            MODEL_TOKEN_LIMITS.setdefault(m_id, tok_limit)
+            if m_id in existing_by_id:
+                entry = existing_by_id[m_id]
+                entry["name"] = m_name
+                entry["available"] = True
+                entry["hidden_in_menu"] = False
+                entry["deprecated"] = False
+                entry["live_verified"] = True
+                entry["effort"] = meta["effort"]
+                entry["badge_color"] = meta["badge_color"]
+                ordered_live_entries.append(entry)
+            else:
+                ordered_live_entries.append(meta)
+
+        remaining_entries: List[Dict[str, Any]] = []
+        for entry in AVAILABLE_MODELS:
+            eid = entry["id"]
+            if eid in live_id_set:
+                continue
+            if entry.get("source") == "antigravity":
+                if entry.get("available") and not entry.get("hidden_in_menu"):
+                    deprecated_models.append(eid)
+                entry["available"] = False
+                entry["hidden_in_menu"] = True
+                entry["deprecated"] = True
+                entry["live_verified"] = False
+            remaining_entries.append(entry)
+
+        AVAILABLE_MODELS[:] = ordered_live_entries + remaining_entries
+        _enrich_catalog_families_and_efforts()
+
+        # Auto-migrate active_model in SQLite if current active_model is a deprecated Antigravity model
+        saved_active = db.get_setting("active_model", "") or ""
+        saved_entry = next((m for m in AVAILABLE_MODELS if m["id"] == saved_active), None)
+        is_non_agy_available = bool(
+            saved_entry and saved_entry.get("source") != "antigravity" and saved_entry.get("available")
+        )
+        if not is_non_agy_available and saved_active not in live_id_set:
+            replacement = _pick_closest_live_agy_model(saved_active, live_ids)
+            if replacement:
+                migrated_from = saved_active or "(unset)"
+                migrated_to = replacement
+                db.set_setting("active_model", replacement)
+
+        _AGY_MODELS_LAST_SYNC_TS = now_ts
+        _AGY_MODELS_SYNC_STATE.update({
+            "live_verified": True,
+            "last_synced_ts": now_ts,
+            "last_synced_at": now_iso,
+            "last_trigger": trigger,
+            "agy_exe_path": agy_exe_path,
+            "agy_exe_mtime": agy_mtime,
+            "agy_exe_size": agy_size,
+            "live_model_count": len(live_ids),
+            "live_model_ids": list(live_ids),
+            "added_models": added_models,
+            "deprecated_models": deprecated_models,
+            "migrated_from": migrated_from or _AGY_MODELS_SYNC_STATE.get("migrated_from"),
+            "migrated_to": migrated_to or _AGY_MODELS_SYNC_STATE.get("migrated_to"),
+            "last_error": None,
+        })
+
+    if persist_cache:
+        try:
+            cache_payload = {
+                "synced_ts": now_ts,
+                "synced_at": now_iso,
+                "trigger": trigger,
+                "agy_exe_path": agy_exe_path,
+                "agy_exe_mtime": agy_mtime,
+                "agy_exe_size": agy_size,
+                "models": [{"id": m_id, "name": m_name} for m_id, m_name in discovered],
+            }
+            db.set_setting("antigravity_live_models_cache", json.dumps(cache_payload))
+        except Exception as exc:
+            logger.debug("Could not persist Antigravity live models cache: %s", exc)
+
+    if migrated_from and migrated_to:
+        db.log_activity(
+            "AntigravityModels",
+            "auto_migrated",
+            f"Auto-migrated retired model '{migrated_from}' -> '{migrated_to}' (trigger={trigger}, live={len(live_ids)})",
+        )
+        try:
+            from fleet.core.observability import observability_brain
+            observability_brain.record_metric(
+                "antigravity_model_migrated",
+                1.0,
+                metric_type="lead",
+                unit="events",
+                agent_id="antigravity_mirror",
+                meta={"from": migrated_from, "to": migrated_to, "trigger": trigger, "live_count": len(live_ids)},
+            )
+        except Exception:
+            pass
+    elif added_models or deprecated_models:
+        db.log_activity(
+            "AntigravityModels",
+            "models_synced",
+            f"Synced {len(live_ids)} live Antigravity models (+{len(added_models)} new, -{len(deprecated_models)} retired; trigger={trigger})",
+        )
+
+    return dict(_AGY_MODELS_SYNC_STATE)
+
+
+def _hydrate_cached_live_agy_models() -> bool:
+    """Hydrates last-known live `agy.exe models` from SQLite in <1ms so startup is instantly accurate."""
+    global _AGY_MODELS_HYDRATED
+    if os.environ.get("FLEET_TEST_MODE") == "1":
+        return False
+    with _AGY_MODELS_SYNC_LOCK:
+        if _AGY_MODELS_HYDRATED:
+            return bool(_DYNAMIC_AGY_MODEL_ORDER)
+        _AGY_MODELS_HYDRATED = True
+
+    try:
+        raw = db.get_setting("antigravity_live_models_cache", "")
+        if not raw:
+            return False
+        payload = json.loads(raw)
+        models = payload.get("models") if isinstance(payload, dict) else None
+        if not isinstance(models, list) or not models:
+            return False
+        discovered = [
+            (str(m.get("id") or "").strip(), str(m.get("name") or m.get("id") or "").strip())
+            for m in models
+            if isinstance(m, dict) and str(m.get("id") or "").strip()
+        ]
+        if not discovered:
+            return False
+        _apply_live_agy_models_catalog(
+            discovered,
+            trigger=f"sqlite_cache ({payload.get('trigger', 'cached')})",
+            agy_exe_path=payload.get("agy_exe_path"),
+            agy_mtime=float(payload.get("agy_exe_mtime") or 0.0),
+            agy_size=int(payload.get("agy_exe_size") or 0),
+            persist_cache=False,
+        )
+        # Preserve original synced timestamp so TTL & binary-mtime checks still trigger fresh CLI refreshes
+        cached_ts = float(payload.get("synced_ts") or 0.0)
+        with _AGY_MODELS_SYNC_LOCK:
+            global _AGY_MODELS_LAST_SYNC_TS
+            _AGY_MODELS_LAST_SYNC_TS = cached_ts
+            _AGY_MODELS_SYNC_STATE["last_synced_ts"] = cached_ts
+            _AGY_MODELS_SYNC_STATE["last_synced_at"] = payload.get("synced_at")
+        return True
+    except Exception as exc:
+        logger.debug("Hydrating cached Antigravity models skipped: %s", exc)
+        return False
+
+
+def get_antigravity_model_sync_state() -> Dict[str, Any]:
+    """Returns live sync status metadata for dashboard UI and diagnostics."""
+    _hydrate_cached_live_agy_models()
+    _enrich_catalog_families_and_efforts()
+    _get_agy_sync_interval_sec()
+    with _AGY_MODELS_SYNC_LOCK:
+        state = dict(_AGY_MODELS_SYNC_STATE)
+        state["in_progress"] = bool(_AGY_MODELS_SYNC_IN_PROGRESS)
+        state["active_model"] = get_active_model()
+        state["active_effort"] = get_active_thinking_effort()
+        state["ide_sync"] = get_ide_model_sync_status()
+    return state
+
+
+def sync_antigravity_cli_models(
+    blocking: bool = False,
+    force: bool = False,
+    trigger: str = "ttl",
+) -> List[Dict[str, Any]]:
+    """
+    Authoritatively synchronizes AVAILABLE_MODELS with `agy.exe models`.
+    Triggers automatically on:
+      1. Startup / cold boot (after instant SQLite cache hydration)
+      2. Periodic interval expiry (default every 4 hours, configurable)
+      3. `agy.exe` binary mtime or file size change (instant trigger on Antigravity upgrade!)
+      4. Reactive self-healing on `invalid model selection` CLI error (`force=True, blocking=True`)
+      5. Manual sync from Dashboard UI / API (`POST /api/antigravity/models/sync`)
     """
     global _AGY_MODELS_LAST_SYNC_TS, _AGY_MODELS_SYNC_IN_PROGRESS
-    if os.environ.get("FLEET_TEST_MODE") == "1":
+    if os.environ.get("FLEET_TEST_MODE") == "1" and not force:
         return AVAILABLE_MODELS
 
-    import time
+    if not force:
+        _hydrate_cached_live_agy_models()
+
+    agy_exe, cur_mtime, cur_size = _get_agy_binary_stat()
+    if agy_exe is None:
+        if not force:
+            _AGY_MODELS_LAST_SYNC_TS = time.time()
+        return AVAILABLE_MODELS
+
     now = time.time()
-    if not blocking and (now - _AGY_MODELS_LAST_SYNC_TS) < _AGY_MODELS_CACHE_TTL_SEC:
-        return AVAILABLE_MODELS
+    interval_sec = _get_agy_sync_interval_sec()
+    prev_mtime = float(_AGY_MODELS_SYNC_STATE.get("agy_exe_mtime") or 0.0)
+    prev_size = int(_AGY_MODELS_SYNC_STATE.get("agy_exe_size") or 0)
+    binary_changed = bool(
+        (cur_mtime > 0 and prev_mtime > 0 and abs(cur_mtime - prev_mtime) > 1.0)
+        or (cur_size > 0 and prev_size > 0 and cur_size != prev_size)
+    )
+    effective_trigger = "binary_updated" if (binary_changed and not force) else trigger
+    ttl_expired = (now - _AGY_MODELS_LAST_SYNC_TS) >= interval_sec or _AGY_MODELS_LAST_SYNC_TS <= 0.0
 
-    agy_home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or ""
-    agy_exe = Path(agy_home) / ".gemini" / "bin" / ("agy.exe" if os.name == "nt" else "agy")
-    if not agy_exe.exists():
-        _AGY_MODELS_LAST_SYNC_TS = now
+    if not force and not binary_changed and not ttl_expired:
         return AVAILABLE_MODELS
 
     def _worker() -> None:
@@ -645,51 +1656,57 @@ def sync_antigravity_cli_models(blocking: bool = False) -> List[Dict[str, Any]]:
                 [str(agy_exe), "models"],
                 capture_output=True,
                 text=True,
-                timeout=30,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
                 stdin=subprocess.DEVNULL,
+                shell=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
-            if res.returncode == 0 and (res.stdout or "").strip():
-                discovered: List[Tuple[str, str]] = []
-                for raw_line in res.stdout.splitlines():
-                    line = raw_line.strip()
-                    if not line or "\t" not in line:
-                        continue
-                    m_id, m_name = line.split("\t", 1)
-                    m_id = m_id.strip()
-                    m_name = m_name.strip()
-                    if m_id and m_name:
-                        discovered.append((m_id, m_name))
-                if discovered:
-                    with _AGY_MODELS_SYNC_LOCK:
-                        existing_by_id = {m["id"]: m for m in AVAILABLE_MODELS}
-                        insert_idx = 0
-                        for idx, item in enumerate(AVAILABLE_MODELS):
-                            if item.get("source") == "antigravity" and not item.get("hidden_in_menu"):
-                                insert_idx = idx + 1
-                        for m_id, m_name in discovered:
-                            _DYNAMIC_AGY_MODEL_IDS.add(m_id)
-                            if m_id in existing_by_id:
-                                existing_by_id[m_id]["name"] = m_name
-                                existing_by_id[m_id]["available"] = True
-                            else:
-                                meta = _infer_agy_model_metadata(m_id, m_name)
-                                tok_limit = meta.pop("_token_limit", 200000)
-                                MODEL_TOKEN_LIMITS.setdefault(m_id, tok_limit)
-                                AVAILABLE_MODELS.insert(insert_idx, meta)
-                                insert_idx += 1
-            _AGY_MODELS_LAST_SYNC_TS = time.time()
+            discovered = _parse_agy_models_output(res.stdout or "") if res.returncode == 0 else []
+            if discovered:
+                _apply_live_agy_models_catalog(
+                    discovered,
+                    trigger=effective_trigger,
+                    agy_exe_path=str(agy_exe),
+                    agy_mtime=cur_mtime,
+                    agy_size=cur_size,
+                    persist_cache=(os.environ.get("FLEET_TEST_MODE") != "1"),
+                )
+            else:
+                err_msg = (res.stderr or res.stdout or f"exit {res.returncode}").strip()[:200]
+                with _AGY_MODELS_SYNC_LOCK:
+                    _AGY_MODELS_LAST_SYNC_TS = time.time()
+                    _AGY_MODELS_SYNC_STATE["last_error"] = err_msg or "No models returned by agy models"
+                    _AGY_MODELS_SYNC_STATE["last_trigger"] = effective_trigger
         except Exception as exc:
-            logger.debug(f"Background Antigravity model sync skipped: {exc}")
-            _AGY_MODELS_LAST_SYNC_TS = time.time()
+            logger.debug("Background Antigravity model sync skipped: %s", exc)
+            with _AGY_MODELS_SYNC_LOCK:
+                _AGY_MODELS_LAST_SYNC_TS = time.time()
+                _AGY_MODELS_SYNC_STATE["last_error"] = str(exc)[:200]
         finally:
             with _AGY_MODELS_SYNC_LOCK:
                 _AGY_MODELS_SYNC_IN_PROGRESS = False
+                _AGY_MODELS_SYNC_STATE["in_progress"] = False
 
+    we_own_sync = False
     with _AGY_MODELS_SYNC_LOCK:
-        if _AGY_MODELS_SYNC_IN_PROGRESS:
+        if not _AGY_MODELS_SYNC_IN_PROGRESS:
+            _AGY_MODELS_SYNC_IN_PROGRESS = True
+            _AGY_MODELS_SYNC_STATE["in_progress"] = True
+            we_own_sync = True
+
+    if not we_own_sync:
+        if not blocking:
             return AVAILABLE_MODELS
-        _AGY_MODELS_SYNC_IN_PROGRESS = True
+        # Wait for the already-running sync to complete (up to 45s) instead of spawning a duplicate subprocess
+        wait_deadline = time.time() + 45.0
+        while time.time() < wait_deadline:
+            with _AGY_MODELS_SYNC_LOCK:
+                if not _AGY_MODELS_SYNC_IN_PROGRESS:
+                    break
+            time.sleep(0.1)
+        return AVAILABLE_MODELS
 
     if blocking:
         _worker()
@@ -703,45 +1720,100 @@ def is_antigravity_native_model(model_id: Optional[str]) -> bool:
     if not model_id:
         return False
     low = model_id.strip().lower()
-    if low in _DYNAMIC_AGY_MODEL_IDS:
+    if low in {x.lower() for x in _DYNAMIC_AGY_MODEL_IDS}:
         return True
     found = next((m for m in AVAILABLE_MODELS if m["id"].lower() == low), None)
     return bool(found and found.get("source") == "antigravity")
 
 
 def get_available_models() -> List[Dict[str, Any]]:
+    _hydrate_cached_live_agy_models()
     sync_antigravity_cli_models(blocking=False)
+    _enrich_catalog_families_and_efforts()
     return AVAILABLE_MODELS
 
 
 def get_active_model() -> str:
+    _hydrate_cached_live_agy_models()
     saved = db.get_setting("active_model", "gemini-3.8-flash-high")
     if any(m["id"] == saved and m["available"] for m in AVAILABLE_MODELS):
         return saved or "gemini-3.8-flash-high"
-    return "gemini-3.8-flash-high"
+    # If live Antigravity models are active and saved was retired, auto-pick closest live model!
+    live_fallback = resolve_live_agy_model(saved)
+    if live_fallback:
+        db.set_setting("active_model", live_fallback)
+        return live_fallback
+    if any(m["id"] == "gemini-3.8-flash-high" and m.get("available") for m in AVAILABLE_MODELS):
+        return "gemini-3.8-flash-high"
+    first_avail = next((m["id"] for m in AVAILABLE_MODELS if m.get("available") and not m.get("hidden_in_menu")), None)
+    return first_avail or "gemini-4-neon-medium"
 
 
-def set_active_model(model_id: str) -> bool:
+def set_active_model(
+    model_id: str,
+    effort: Optional[str] = None,
+    *,
+    manual_override: bool = True,
+) -> bool:
     if not model_id:
         return False
-    needle = model_id.strip().lower()
-    found = next(
-        (
-            m for m in AVAILABLE_MODELS
-            if m["id"] == model_id
-            or m["id"].lower() == needle
-            or m["name"].lower() == needle
-            or needle in [a.lower() for a in m.get("aliases", [])]
-        ),
-        None,
-    )
-    if found and found["available"]:
-        db.set_setting("active_model", found["id"])
+    _enrich_catalog_families_and_efforts()
+    found = _match_ide_human_model_label(model_id)
+    if found is None:
+        low_q = model_id.strip().lower()
+        found = next(
+            (
+                m for m in AVAILABLE_MODELS
+                if m.get("available")
+                and (str(m.get("family_id") or "").lower() == low_q or str(m.get("family_name") or "").lower() == low_q)
+            ),
+            None,
+        )
+    if found and found.get("available"):
+        eff_to_apply = effort if effort is not None else str(found.get("effort") or "Auto")
+        resolved = resolve_model_and_effort(found["id"], effort=eff_to_apply)
+        if not resolved.get("available"):
+            return False
+        db.set_setting("active_model", resolved["model_id"])
+        db.set_setting("active_thinking_effort", resolved["effort"])
+        if manual_override:
+            with _AGY_MODELS_SYNC_LOCK:
+                _IDE_SESSION_SYNC_STATE["manual_override_at_step"] = int(_IDE_SESSION_SYNC_STATE.get("ide_step_index", -1))
         return True
     return False
 
 
+def set_active_thinking_effort(effort: str, *, manual_override: bool = True) -> Dict[str, Any]:
+    """
+    Atomically switches the active Thinking Effort while keeping `active_model` 100% consistent:
+      - For inline-effort families (Neon, Carbon, Hydrogen, Opus, Sonnet), switches `active_model`
+        to the exact variant ID for that effort (or clamps safely if that tier isn't offered).
+      - For non-inline models (Orchestrator), persists `active_thinking_effort` for `--effort`.
+    """
+    cur_model = get_active_model()
+    resolved = resolve_model_and_effort(cur_model, effort=effort)
+    db.set_setting("active_model", resolved["model_id"])
+    db.set_setting("active_thinking_effort", resolved["effort"])
+    if manual_override:
+        with _AGY_MODELS_SYNC_LOCK:
+            _IDE_SESSION_SYNC_STATE["manual_override_at_step"] = int(_IDE_SESSION_SYNC_STATE.get("ide_step_index", -1))
+    return resolved
+
+
 MODEL_TOKEN_LIMITS = {
+    "gemini-4-neon-high": 1000000,
+    "gemini-4-neon-xhigh": 1000000,
+    "gemini-4-neon-medium": 1000000,
+    "gemini-4-neon-low": 1000000,
+    "gemini-4-carbon-medium": 1000000,
+    "gemini-4-carbon-high": 1000000,
+    "gemini-4-carbon-low": 1000000,
+    "gemini-4-hydrogen-high": 1000000,
+    "gemini-4-hydrogen-xhigh": 1000000,
+    "gemini-4-hydrogen-medium": 1000000,
+    "gemini-4-hydrogen-low": 1000000,
+    "gemini-pro-orchestrator-neon": 1000000,
+    "gemini-pro-orchestrator": 1000000,
     "gemini-4-argon-high": 1000000,
     "gemini-4-argon-medium": 1000000,
     "gemini-4-argon-low": 1000000,
@@ -979,10 +2051,18 @@ def get_llm_usage_details() -> Dict[str, Any]:
         if est_cost <= 0.0 and llm_calls == 0
         else f"Tier 0 + {last_provider} Hybrid"
     )
+    active_eff = get_active_thinking_effort()
+    resolved_cfg = resolve_model_and_effort(active_id, active_eff)
     return {
         "active_model": model_obj["name"],
         "model_id": model_obj["id"],
-        "effort": model_obj.get("effort", "High"),
+        "family_id": resolved_cfg["family_id"],
+        "family_name": resolved_cfg["family_name"],
+        "effort": resolved_cfg["effort"],
+        "supported_efforts": resolved_cfg["supported_efforts"],
+        "inline_effort": resolved_cfg["inline_effort"],
+        "cli_args_preview": resolved_cfg["cli_args_preview"],
+        "ide_sync": get_ide_model_sync_status(),
         "context_window": f"{th['token_limit']:,} Tokens",
         "session_tokens": th["tokens_used"],
         "token_limit": th["token_limit"],
@@ -1406,8 +2486,17 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
                                  images: Optional[List[str]] = None,
                                  model: Optional[str] = None,
                                  voice_origin: bool = False,
-                                 request_id: str = "") -> str:
-    target_model = model or get_active_model()
+                                 request_id: str = "",
+                                 thread_id: str = "main",
+                                 effort: Optional[str] = None) -> str:
+    clean_tid = _ensure_parallel_thread_exists(thread_id, model=model, effort=effort)
+    thread_obj = _PARALLEL_THREADS.get(clean_tid, {})
+    eff_req = effort or (thread_obj.get("effort") if clean_tid != "main" else None)
+    base_mdl = model or (thread_obj.get("model") if clean_tid != "main" else None) or get_active_model()
+    resolved_target = resolve_model_and_effort(base_mdl, effort=eff_req)
+    target_model = resolved_target["model_id"]
+    target_effort = resolved_target["effort"]
+
     now_str = datetime.now().strftime("%H:%M:%S")
     started_ts = time.time()
     worker_uuid = uuid.uuid4().hex
@@ -1424,9 +2513,13 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
         ACTIVE_PARALLEL_AGENTS[agent_id] = {
             "agent_id": agent_id,
             "worker_uuid": worker_uuid,
+            "thread_id": clean_tid,
+            "thread_title": str(thread_obj.get("title") or ("Main Live Stream" if clean_tid == "main" else clean_tid)),
             "task": task_text[:120],
             "queue_id": queue_id,
             "model": target_model,
+            "model_name": resolved_target["model_name"],
+            "effort": target_effort,
             "voice_origin": bool(voice_origin),
             "request_id": str(request_id or ""),
             "status": "running",
@@ -1436,6 +2529,7 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
             "pid": None,
             "timestamp": datetime.now().isoformat()
         }
+    _set_thread_running_state(clean_tid, status="running", active_agent_id=agent_id)
     sync_agent_state()
 
     def _worker():
@@ -1449,12 +2543,25 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
                 cancel_event=cancel_event,
                 voice_origin=voice_origin,
                 request_id=request_id,
+                thread_id=clean_tid,
+                effort=target_effort,
             )
             if queue_id and not cancel_event.is_set():
                 db.update_chat_queue_status(queue_id, "completed")
         except _AgentCancelledError:
             if queue_id:
                 db.update_chat_queue_status(queue_id, "cancelled")
+            if clean_tid != "main":
+                _append_thread_message(
+                    clean_tid,
+                    "assistant",
+                    f"⏹ Cancelled {agent_id}.",
+                    model=target_model,
+                    model_name=resolved_target["model_name"],
+                    effort=target_effort,
+                    agent_id=agent_id,
+                    status="cancelled",
+                )
         except Exception as e:
             exec_ms = (time.perf_counter() - t_exec) * 1000.0
             err_msg = str(e).lower()
@@ -1479,15 +2586,40 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
                     request_id=request_id,
                     voice_origin=voice_origin,
                 )
+                if clean_tid != "main":
+                    _append_thread_message(
+                        clean_tid,
+                        "assistant",
+                        "⚠️ Token limit reached — prompt safely vaulted.",
+                        model=target_model,
+                        model_name=resolved_target["model_name"],
+                        effort=target_effort,
+                        agent_id=agent_id,
+                        latency_ms=exec_ms,
+                        status="vaulted",
+                    )
             else:
                 if queue_id:
                     db.update_chat_queue_status(queue_id, "failed")
                 db.log_activity("ParallelAgent", "error", f"{agent_id} error: {e}")
-                append_transcript_turn(
-                    "PLANNER_RESPONSE",
-                    f"⚠️ **Agent Execution Error ({agent_id})**: {e}",
-                    source="MODEL",
-                )
+                if clean_tid == "main":
+                    append_transcript_turn(
+                        "PLANNER_RESPONSE",
+                        f"⚠️ **Agent Execution Error ({agent_id})**: {e}",
+                        source="MODEL",
+                    )
+                else:
+                    _append_thread_message(
+                        clean_tid,
+                        "assistant",
+                        f"⚠️ **Agent Execution Error ({agent_id})**: {e}",
+                        model=target_model,
+                        model_name=resolved_target["model_name"],
+                        effort=target_effort,
+                        agent_id=agent_id,
+                        latency_ms=exec_ms,
+                        status="error",
+                    )
                 _record_latest_antigravity_reply(
                     command=task_text,
                     text=f"Antigravity ran into an error while answering your request: {str(e)[:140]}",
@@ -1504,10 +2636,19 @@ def _spawn_parallel_agent_worker(task_text: str, queue_id: Optional[int] = None,
                     ACTIVE_PARALLEL_AGENTS.pop(agent_id, None)
                     _ACTIVE_SUBPROCESSES.pop(agent_id, None)
                     _ACTIVE_CANCEL_EVENTS.pop(agent_id, None)
+                still_in_thread = next(
+                    (aid for aid, inf in ACTIVE_PARALLEL_AGENTS.items() if inf.get("thread_id") == clean_tid),
+                    None,
+                )
+            _set_thread_running_state(
+                clean_tid,
+                status="running" if still_in_thread else "idle",
+                active_agent_id=still_in_thread,
+            )
             sync_agent_state()
             process_next_in_queue()
 
-    threading.Thread(target=_worker, daemon=True).start()
+    threading.Thread(target=_worker, daemon=True, name=f"ag-worker-{agent_id}").start()
     return agent_id
 
 
@@ -1742,45 +2883,378 @@ def get_transcript_cache_stats() -> Dict[str, Any]:
 _AFCC_CLI_CONVERSATION_ID: Optional[str] = None
 _CLI_CONV_LOCK = threading.RLock()
 _PRIMARY_CONV_LEASE_OWNER: Optional[str] = None
+_THREAD_CONV_LEASE_OWNERS: Dict[str, Optional[str]] = {}
+_THREADS_LOCK = threading.RLock()
+_THREADS_HYDRATED: bool = False
+_ACTIVE_UI_THREAD_ID: str = "main"
+_PARALLEL_THREADS: Dict[str, Dict[str, Any]] = {}
 
 
-def _acquire_cli_conversation_lease(agent_id: str) -> Tuple[bool, Optional[str]]:
-    """Grants persisted primary conversation continuity to one active worker; siblings run ephemeral."""
+def _load_parallel_threads_if_needed() -> None:
+    global _THREADS_HYDRATED, _ACTIVE_UI_THREAD_ID
+    with _THREADS_LOCK:
+        if not _PARALLEL_THREADS:
+            act_mdl = get_active_model()
+            res_cfg = resolve_model_and_effort(act_mdl)
+            _PARALLEL_THREADS["main"] = {
+                "thread_id": "main",
+                "title": "Main IDE Stream",
+                "is_main": True,
+                "model": res_cfg["model_id"],
+                "model_name": res_cfg["model_name"],
+                "effort": res_cfg["effort"],
+                "agy_conversation_id": None,
+                "status": "idle",
+                "active_agent_id": None,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "messages": [],
+            }
+        if _THREADS_HYDRATED or os.environ.get("FLEET_TEST_MODE") == "1":
+            return
+        _THREADS_HYDRATED = True
+        try:
+            raw = db.get_setting("antigravity_parallel_threads_json", "")
+            if raw:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    saved_threads = parsed.get("threads")
+                    if isinstance(saved_threads, list):
+                        for t in saved_threads[:24]:
+                            if not isinstance(t, dict):
+                                continue
+                            tid = str(t.get("thread_id") or "").strip()
+                            if not tid or tid == "main":
+                                continue
+                            t["status"] = "idle"
+                            t["active_agent_id"] = None
+                            t["messages"] = list(t.get("messages") or [])[-60:]
+                            _PARALLEL_THREADS[tid] = t
+                    act_tid = str(parsed.get("active_thread_id") or "main")
+                    if act_tid in _PARALLEL_THREADS:
+                        _ACTIVE_UI_THREAD_ID = act_tid
+        except Exception as exc:
+            logger.debug("Loading saved parallel threads skipped: %s", exc)
+
+
+def _persist_parallel_threads() -> None:
+    if os.environ.get("FLEET_TEST_MODE") == "1":
+        return
+    try:
+        with _THREADS_LOCK:
+            non_main = [dict(t) for tid, t in _PARALLEL_THREADS.items() if tid != "main"][-23:]
+            payload = {
+                "active_thread_id": _ACTIVE_UI_THREAD_ID,
+                "threads": non_main,
+            }
+        db.set_setting("antigravity_parallel_threads_json", json.dumps(payload))
+    except Exception as exc:
+        logger.debug("Persisting parallel threads skipped: %s", exc)
+
+
+def _ensure_parallel_thread_exists(
+    thread_id: Optional[str],
+    *,
+    title: str = "",
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+) -> str:
+    _load_parallel_threads_if_needed()
+    clean_tid = re.sub(r"[^a-zA-Z0-9_-]", "", str(thread_id or "main").strip()) or "main"
+    with _THREADS_LOCK:
+        if clean_tid == "main":
+            res_cfg = resolve_model_and_effort(get_active_model(), get_active_thinking_effort())
+            _PARALLEL_THREADS["main"]["model"] = res_cfg["model_id"]
+            _PARALLEL_THREADS["main"]["model_name"] = res_cfg["model_name"]
+            _PARALLEL_THREADS["main"]["effort"] = res_cfg["effort"]
+            return "main"
+        if clean_tid not in _PARALLEL_THREADS:
+            res_cfg = resolve_model_and_effort(model or get_active_model(), effort=effort)
+            now_iso = datetime.now(timezone.utc).isoformat()
+            _PARALLEL_THREADS[clean_tid] = {
+                "thread_id": clean_tid,
+                "title": (title or f"{res_cfg['family_name']} ({res_cfg['effort']})")[:60],
+                "is_main": False,
+                "model": res_cfg["model_id"],
+                "model_name": res_cfg["model_name"],
+                "effort": res_cfg["effort"],
+                "agy_conversation_id": None,
+                "status": "idle",
+                "active_agent_id": None,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+                "messages": [],
+            }
+            _persist_parallel_threads()
+    return clean_tid
+
+
+def _set_thread_running_state(thread_id: str, *, status: str, active_agent_id: Optional[str]) -> None:
+    _load_parallel_threads_if_needed()
+    with _THREADS_LOCK:
+        t = _PARALLEL_THREADS.get(thread_id)
+        if t is not None:
+            t["status"] = status
+            t["active_agent_id"] = active_agent_id
+            t["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+
+def _append_thread_message(
+    thread_id: str,
+    role: str,
+    text: str,
+    *,
+    model: str = "",
+    model_name: str = "",
+    effort: str = "",
+    agent_id: str = "",
+    latency_ms: float = 0.0,
+    status: str = "done",
+) -> Dict[str, Any]:
+    clean_tid = _ensure_parallel_thread_exists(thread_id, model=model or None, effort=effort or None)
+    msg = {
+        "id": f"m_{uuid.uuid4().hex[:8]}",
+        "role": role,
+        "text": str(text or ""),
+        "model": model,
+        "model_name": model_name or model,
+        "effort": effort,
+        "agent_id": agent_id,
+        "latency_ms": round(float(latency_ms or 0.0), 1),
+        "status": status,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    with _THREADS_LOCK:
+        t = _PARALLEL_THREADS[clean_tid]
+        msgs = list(t.get("messages") or [])
+        msgs.append(msg)
+        if len(msgs) > 60:
+            msgs = msgs[-60:]
+        t["messages"] = msgs
+        t["updated_at"] = msg["timestamp"]
+    if clean_tid != "main":
+        _persist_parallel_threads()
+    return msg
+
+
+def list_parallel_threads() -> Dict[str, Any]:
+    """Returns all parallel threads (Main IDE Stream + isolated multi-LLM threads) and live running agents."""
+    _load_parallel_threads_if_needed()
+    _ensure_parallel_thread_exists("main")
+    running = get_parallel_agents()
+    running_by_tid: Dict[str, List[Dict[str, Any]]] = {}
+    for a in running:
+        tid = str(a.get("thread_id") or "main")
+        running_by_tid.setdefault(tid, []).append(a)
+    with _THREADS_LOCK:
+        threads_out = []
+        for tid, t in _PARALLEL_THREADS.items():
+            t_copy = dict(t)
+            t_running = running_by_tid.get(tid, [])
+            t_copy["running_agents"] = t_running
+            t_copy["status"] = "running" if t_running else "idle"
+            t_copy["active_agent_id"] = t_running[0]["agent_id"] if t_running else None
+            t_copy["message_count"] = len(t.get("messages") or [])
+            threads_out.append(t_copy)
+        act_tid = _ACTIVE_UI_THREAD_ID if _ACTIVE_UI_THREAD_ID in _PARALLEL_THREADS else "main"
+    return {
+        "status": "success",
+        "active_thread_id": act_tid,
+        "threads": threads_out,
+        "active_agents_count": len(running),
+        "max_parallel_agents": get_max_parallel_agents(),
+        "parallel_agents": running,
+    }
+
+
+def create_parallel_thread(
+    title: str = "",
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+    select: bool = True,
+) -> Dict[str, Any]:
+    """Creates a new isolated conversation thread pinned to any Antigravity or Hyperscaler LLM + Thinking Effort."""
+    global _ACTIVE_UI_THREAD_ID
+    _load_parallel_threads_if_needed()
+    res_cfg = resolve_model_and_effort(model or get_active_model(), effort=effort)
+    tid = f"thread_{uuid.uuid4().hex[:8]}"
+    with _THREADS_LOCK:
+        # Evict oldest idle thread if cap (24) reached
+        if len(_PARALLEL_THREADS) >= 24:
+            idle_non_main = [k for k, v in _PARALLEL_THREADS.items() if k != "main" and v.get("status") != "running"]
+            if idle_non_main:
+                _PARALLEL_THREADS.pop(idle_non_main[0], None)
+        idx_num = len(_PARALLEL_THREADS)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        clean_title = (title or f"Thread {idx_num} • {res_cfg['family_name']}").strip()[:60]
+        entry = {
+            "thread_id": tid,
+            "title": clean_title,
+            "is_main": False,
+            "model": res_cfg["model_id"],
+            "model_name": res_cfg["model_name"],
+            "effort": res_cfg["effort"],
+            "agy_conversation_id": None,
+            "status": "idle",
+            "active_agent_id": None,
+            "created_at": now_iso,
+            "updated_at": now_iso,
+            "messages": [],
+        }
+        _PARALLEL_THREADS[tid] = entry
+        if select:
+            _ACTIVE_UI_THREAD_ID = tid
+    _persist_parallel_threads()
+    return dict(entry)
+
+
+def select_parallel_thread(thread_id: str) -> Dict[str, Any]:
+    global _ACTIVE_UI_THREAD_ID
+    _load_parallel_threads_if_needed()
+    with _THREADS_LOCK:
+        if thread_id in _PARALLEL_THREADS:
+            _ACTIVE_UI_THREAD_ID = thread_id
+    _persist_parallel_threads()
+    return list_parallel_threads()
+
+
+def update_parallel_thread(
+    thread_id: str,
+    *,
+    title: Optional[str] = None,
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    _load_parallel_threads_if_needed()
+    if thread_id == "main":
+        if model:
+            set_active_model(model, effort=effort)
+        elif effort:
+            set_active_thinking_effort(effort)
+        _ensure_parallel_thread_exists("main")
+        return dict(_PARALLEL_THREADS["main"])
+    with _THREADS_LOCK:
+        t = _PARALLEL_THREADS.get(thread_id)
+        if t is None:
+            return None
+        if title is not None and title.strip():
+            t["title"] = title.strip()[:60]
+        if model is not None or effort is not None:
+            res_cfg = resolve_model_and_effort(model or t.get("model"), effort=effort or t.get("effort"))
+            t["model"] = res_cfg["model_id"]
+            t["model_name"] = res_cfg["model_name"]
+            t["effort"] = res_cfg["effort"]
+        t["updated_at"] = datetime.now(timezone.utc).isoformat()
+        out = dict(t)
+    _persist_parallel_threads()
+    return out
+
+
+def clear_parallel_thread(thread_id: str) -> bool:
+    _load_parallel_threads_if_needed()
+    with _THREADS_LOCK:
+        t = _PARALLEL_THREADS.get(thread_id)
+        if t is None:
+            return False
+        t["messages"] = []
+        t["agy_conversation_id"] = None
+        t["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _persist_parallel_threads()
+    return True
+
+
+def delete_parallel_thread(thread_id: str) -> bool:
+    global _ACTIVE_UI_THREAD_ID
+    _load_parallel_threads_if_needed()
+    if not thread_id or thread_id == "main":
+        return False
+    # Cancel any running worker in this thread cleanly
+    for a in get_parallel_agents():
+        if a.get("thread_id") == thread_id and a.get("agent_id"):
+            cancel_running_agent(str(a["agent_id"]))
+    with _THREADS_LOCK:
+        removed = _PARALLEL_THREADS.pop(thread_id, None)
+        if _ACTIVE_UI_THREAD_ID == thread_id:
+            _ACTIVE_UI_THREAD_ID = "main"
+    _THREAD_CONV_LEASE_OWNERS.pop(thread_id, None)
+    _persist_parallel_threads()
+    return removed is not None
+
+
+def _acquire_cli_conversation_lease(agent_id: str, thread_id: str = "main") -> Tuple[bool, Optional[str]]:
+    """
+    Grants isolated conversation continuity per parallel thread:
+      - `main` thread uses primary `_AFCC_CLI_CONVERSATION_ID` (siblings on `main` run ephemeral).
+      - Every isolated parallel thread (`thread_<id>`) maintains its OWN independent `agy_conversation_id`
+        so multiple parallel threads can converse with `agy.exe` concurrently without colliding!
+    """
     global _AFCC_CLI_CONVERSATION_ID, _PRIMARY_CONV_LEASE_OWNER
     owner_key = agent_id or f"thread-{threading.get_ident()}"
+    if not thread_id or thread_id == "main":
+        with _CLI_CONV_LOCK:
+            if _PRIMARY_CONV_LEASE_OWNER is None or _PRIMARY_CONV_LEASE_OWNER == owner_key:
+                _PRIMARY_CONV_LEASE_OWNER = owner_key
+                if not _AFCC_CLI_CONVERSATION_ID:
+                    try:
+                        saved = str(db.get_setting("antigravity_cli_conversation_id", "") or "").strip()
+                        if saved and all(ch.isalnum() or ch in "_-" for ch in saved):
+                            _AFCC_CLI_CONVERSATION_ID = saved
+                    except Exception:
+                        pass
+                return True, _AFCC_CLI_CONVERSATION_ID
+            return False, None
+
+    _load_parallel_threads_if_needed()
     with _CLI_CONV_LOCK:
-        if _PRIMARY_CONV_LEASE_OWNER is None or _PRIMARY_CONV_LEASE_OWNER == owner_key:
-            _PRIMARY_CONV_LEASE_OWNER = owner_key
-            if not _AFCC_CLI_CONVERSATION_ID:
-                try:
-                    saved = str(db.get_setting("antigravity_cli_conversation_id", "") or "").strip()
-                    if saved and all(ch.isalnum() or ch in "_-" for ch in saved):
-                        _AFCC_CLI_CONVERSATION_ID = saved
-                except Exception:
-                    pass
-            return True, _AFCC_CLI_CONVERSATION_ID
+        cur_owner = _THREAD_CONV_LEASE_OWNERS.get(thread_id)
+        if cur_owner is None or cur_owner == owner_key:
+            _THREAD_CONV_LEASE_OWNERS[thread_id] = owner_key
+            with _THREADS_LOCK:
+                t = _PARALLEL_THREADS.get(thread_id, {})
+                t_conv = str(t.get("agy_conversation_id") or "").strip() or None
+            return True, t_conv
         return False, None
 
 
-def _release_cli_conversation_lease(agent_id: str, new_conv_id: Optional[str] = None, reset: bool = False) -> None:
+def _release_cli_conversation_lease(
+    agent_id: str,
+    new_conv_id: Optional[str] = None,
+    reset: bool = False,
+    thread_id: str = "main",
+) -> None:
     global _AFCC_CLI_CONVERSATION_ID, _PRIMARY_CONV_LEASE_OWNER
     owner_key = agent_id or f"thread-{threading.get_ident()}"
+    if not thread_id or thread_id == "main":
+        with _CLI_CONV_LOCK:
+            if _PRIMARY_CONV_LEASE_OWNER != owner_key:
+                return
+            if reset:
+                _AFCC_CLI_CONVERSATION_ID = None
+                try:
+                    db.set_setting("antigravity_cli_conversation_id", "")
+                except Exception:
+                    pass
+            elif new_conv_id and all(ch.isalnum() or ch in "_-" for ch in new_conv_id):
+                _AFCC_CLI_CONVERSATION_ID = new_conv_id
+                try:
+                    db.set_setting("antigravity_cli_conversation_id", new_conv_id)
+                except Exception:
+                    pass
+            _PRIMARY_CONV_LEASE_OWNER = None
+        return
+
     with _CLI_CONV_LOCK:
-        if _PRIMARY_CONV_LEASE_OWNER != owner_key:
+        if _THREAD_CONV_LEASE_OWNERS.get(thread_id) != owner_key:
             return
-        if reset:
-            _AFCC_CLI_CONVERSATION_ID = None
-            try:
-                db.set_setting("antigravity_cli_conversation_id", "")
-            except Exception:
-                pass
-        elif new_conv_id and all(ch.isalnum() or ch in "_-" for ch in new_conv_id):
-            _AFCC_CLI_CONVERSATION_ID = new_conv_id
-            try:
-                db.set_setting("antigravity_cli_conversation_id", new_conv_id)
-            except Exception:
-                pass
-        _PRIMARY_CONV_LEASE_OWNER = None
+        with _THREADS_LOCK:
+            t = _PARALLEL_THREADS.get(thread_id)
+            if t is not None:
+                if reset:
+                    t["agy_conversation_id"] = None
+                elif new_conv_id and all(ch.isalnum() or ch in "_-" for ch in new_conv_id):
+                    t["agy_conversation_id"] = new_conv_id
+        _THREAD_CONV_LEASE_OWNERS[thread_id] = None
+    _persist_parallel_threads()
 
 
 def _read_tail_highest_step(t_path: Path, st_size: int) -> int:
@@ -2055,6 +3529,8 @@ def _execute_agy_or_fallback(
     cancel_event: Optional[threading.Event] = None,
     voice_origin: bool = False,
     request_id: str = "",
+    thread_id: str = "main",
+    effort: Optional[str] = None,
 ) -> Any:
     t_start = time.perf_counter()
     from fleet.core.token_optimizer import compress_prompt, select_optimal_model_tier
@@ -2097,8 +3573,25 @@ def _execute_agy_or_fallback(
         img_refs = "\n".join([f"- {img}" for img in images])
         full_prompt = f"{full_prompt}\n\n<ADDITIONAL_METADATA>\nThe user has uploaded {len(images)} image(s):\n{img_refs}\n</ADDITIONAL_METADATA>"
 
+    def _emit_turn_output(reply_text: str) -> None:
+        if thread_id == "main":
+            append_transcript_turn("PLANNER_RESPONSE", reply_text, source="MODEL")
+
     def _finish_reply(reply_str: str, used_model: str, ok: bool = True, input_tokens: int = 0) -> None:
         exec_ms = (time.perf_counter() - t_start) * 1000.0
+        res_used = resolve_model_and_effort(used_model, effort=effort)
+        if thread_id != "main":
+            _append_thread_message(
+                thread_id,
+                "assistant",
+                reply_str,
+                model=res_used["model_id"],
+                model_name=res_used["model_name"],
+                effort=res_used["effort"],
+                agent_id=agent_id,
+                latency_ms=exec_ms,
+                status="done" if ok else "error",
+            )
         _record_latest_antigravity_reply(
             command=prompt_text,
             text=reply_str,
@@ -2129,7 +3622,7 @@ def _execute_agy_or_fallback(
         res = execute_claude_code(full_prompt)
         record_llm_turn_usage("ClaudeCodeCLI", target_model)
         reply = res.get("output") or res.get("message") or "Executed via Claude Code CLI."
-        append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _emit_turn_output(str(reply))
         _finish_reply(str(reply), target_model, ok=True)
         return res
 
@@ -2140,7 +3633,7 @@ def _execute_agy_or_fallback(
         res = execute_github_copilot_command(full_prompt)
         record_llm_turn_usage("GitHubCopilot", target_model)
         reply = res.get("output") or res.get("message") or "Executed via GitHub Copilot."
-        append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _emit_turn_output(str(reply))
         _finish_reply(str(reply), target_model, ok=True)
         return res
 
@@ -2151,7 +3644,7 @@ def _execute_agy_or_fallback(
         res = execute_google_gemini_cli(full_prompt)
         record_llm_turn_usage("GoogleGeminiCLI", target_model)
         reply = res.get("output") or res.get("message") or "Executed via Google Gemini CLI."
-        append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _emit_turn_output(str(reply))
         _finish_reply(str(reply), target_model, ok=True)
         return res
 
@@ -2162,7 +3655,7 @@ def _execute_agy_or_fallback(
         res = execute_aws_q_developer(full_prompt)
         record_llm_turn_usage("AmazonQDeveloper", target_model)
         reply = res.get("output") or res.get("message") or "Executed via Amazon Q Developer CLI."
-        append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _emit_turn_output(str(reply))
         _finish_reply(str(reply), target_model, ok=True)
         return res
 
@@ -2193,7 +3686,7 @@ def _execute_agy_or_fallback(
             tier0=str(res_hs.get("tier") or "").startswith("TIER_0"),
         )
         reply = res_hs.get("text") or res_hs.get("response") or res_hs.get("message", "")
-        append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+        _emit_turn_output(str(reply))
         db.log_activity("HyperscalerGateway", "prompt_executed", f"[{provider}] {prompt_text[:120]}")
         _finish_reply(str(reply), str(res_hs.get("model") or target_model), ok=bool(str(reply).strip()), input_tokens=hs_tokens)
         return res_hs
@@ -2221,24 +3714,34 @@ def _execute_agy_or_fallback(
                     _normalize_agy_cli_model,
                     _parse_agy_cli_output,
                 )
-                agy_model = _normalize_agy_cli_model(target_model)
-                # Voice-origin queries start a fast fresh turn instead of resuming a huge 100k+ token coding thread
+                resolved_cli = resolve_model_and_effort(target_model, effort or (get_active_thinking_effort() if not model else None))
+                agy_model = _normalize_agy_cli_model(resolved_cli["model_id"])
+                agy_effort_flag = _untainted_agy_effort_flag(resolved_cli.get("effort_cli_flag"))
+                # Voice-origin queries start a fast fresh turn; parallel threads each lease their OWN isolated conversation_id!
                 if voice_origin:
                     is_primary_lease, leased_conv_id = False, None
                 else:
-                    is_primary_lease, leased_conv_id = _acquire_cli_conversation_lease(agent_id)
+                    is_primary_lease, leased_conv_id = _acquire_cli_conversation_lease(agent_id, thread_id=thread_id)
                 creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
                 # Allow cold-start (~25-40s) + full turn (--print-timeout 110s) before hard kill (165s)
                 cli_timeout_sec = 165 if voice_origin else 600
                 stream_payload = _build_agy_stream_json_payload(full_prompt)
 
-                def _run_agy_cli_turn(conv_id: Optional[str]) -> subprocess.CompletedProcess:
-                    base_flags = [
-                        "--model", agy_model,
+                def _run_agy_cli_turn(
+                    conv_id: Optional[str],
+                    model_override: Optional[str] = "__USE_DEFAULT__",
+                ) -> subprocess.CompletedProcess:
+                    chosen_model = agy_model if model_override == "__USE_DEFAULT__" else model_override
+                    base_flags: List[str] = []
+                    if chosen_model:
+                        base_flags.extend(["--model", chosen_model])
+                        if agy_effort_flag and not any(chosen_model.endswith(sfx) for sfx, _ in _INLINE_EFFORT_SUFFIXES):
+                            base_flags.extend(["--effort", agy_effort_flag])
+                    base_flags.extend([
                         "--output-format", "stream-json",
                         "--disable-slash-commands",
                         "--dangerously-skip-permissions",
-                    ]
+                    ])
                     if voice_origin:
                         base_flags.extend(["--print-timeout", "110s"])
                     if conv_id and all(ch.isalnum() or ch in "_-" for ch in conv_id):
@@ -2261,8 +3764,8 @@ def _execute_agy_or_fallback(
 
                 res = _run_agy_cli_turn(leased_conv_id)
                 if res.returncode != 0 and is_primary_lease and leased_conv_id and not (res.stdout or "").strip():
-                    _release_cli_conversation_lease(agent_id, None, reset=True)
-                    is_primary_lease, _ = _acquire_cli_conversation_lease(agent_id)
+                    _release_cli_conversation_lease(agent_id, None, reset=True, thread_id=thread_id)
+                    is_primary_lease, _ = _acquire_cli_conversation_lease(agent_id, thread_id=thread_id)
                     res = _run_agy_cli_turn(None)
 
                 err_output = (res.stderr or "").strip()
@@ -2270,8 +3773,51 @@ def _execute_agy_or_fallback(
                 parsed_cli = _parse_agy_cli_output(out_output)
                 parsed_err = str(parsed_cli.get("error") or "").strip()
                 combined = (err_output + " " + parsed_err + " " + out_output).lower()
+
+                # Reactive Self-Healing Trigger: if `agy.exe` rejects a retired/unknown model,
+                # immediately sync live models from `agy.exe models`, auto-migrate active_model,
+                # and transparently retry the turn ONCE (or omit --model to use agy's native default).
+                if not str(parsed_cli.get("text") or "").strip() and _is_agy_invalid_model_error(combined):
+                    logger.warning(
+                        "Antigravity CLI rejected model '%s'; triggering automatic model sync & self-heal retry.",
+                        agy_model,
+                    )
+                    sync_antigravity_cli_models(blocking=True, force=True, trigger="error_self_heal")
+                    healed_raw = resolve_live_agy_model(target_model)
+                    healed_model: Optional[str] = (
+                        _normalize_agy_cli_model(healed_raw) if healed_raw else None
+                    )
+                    # If live list came back empty or mapped back to the exact rejected ID, omit --model so agy uses its own default
+                    if healed_model == agy_model:
+                        healed_model = None
+                    if healed_model:
+                        db.set_setting("active_model", healed_model)
+                    db.log_activity(
+                        "AntigravityModels",
+                        "self_heal_retry",
+                        f"Retrying rejected model '{agy_model}' with '{healed_model or 'agy-default (no --model)'}'",
+                    )
+                    try:
+                        from fleet.core.observability import observability_brain
+                        observability_brain.record_metric(
+                            "antigravity_model_self_healed",
+                            1.0,
+                            metric_type="lead",
+                            unit="events",
+                            agent_id="antigravity_mirror",
+                            meta={"rejected": agy_model, "healed": healed_model or "agy-default"},
+                        )
+                    except Exception:
+                        pass
+                    res = _run_agy_cli_turn(None, model_override=healed_model)
+                    agy_model = healed_model or "antigravity-default"
+                    err_output = (res.stderr or "").strip()
+                    out_output = (res.stdout or "").strip()
+                    parsed_cli = _parse_agy_cli_output(out_output)
+                    parsed_err = str(parsed_cli.get("error") or "").strip()
+                    combined = (err_output + " " + parsed_err + " " + out_output).lower()
                 if any(term in combined for term in ["resource_exhausted", "quota", "rate_limit", "context_length_exceeded", "429"]):
-                    _release_cli_conversation_lease(agent_id, None, reset=False)
+                    _release_cli_conversation_lease(agent_id, None, reset=False, thread_id=thread_id)
                     handle_token_exhaustion(f"Quota error: {(parsed_err or err_output)[:120]}", target_model)
                     _finish_reply("Antigravity token limit was reached and your prompt was safely vaulted.", agy_model, ok=False)
                     return
@@ -2292,32 +3838,32 @@ def _execute_agy_or_fallback(
                     else:
                         record_llm_turn_usage("Google Antigravity CLI", agy_model)
                     if is_primary_lease:
-                        _release_cli_conversation_lease(agent_id, discovered_conv_id)
+                        _release_cli_conversation_lease(agent_id, discovered_conv_id, thread_id=thread_id)
                     _agy_cb_record_success()
                     db.log_activity("AntigravityCLI", "prompt_executed", prompt_text[:120])
-                    append_transcript_turn("PLANNER_RESPONSE", clean_reply, source="MODEL")
+                    _emit_turn_output(clean_reply)
                     _finish_reply(clean_reply, agy_model, ok=True, input_tokens=cli_in_tokens)
                     executed_via_agy = True
                     return {"status": "success", "text": clean_reply}
                 else:
                     if is_primary_lease:
-                        _release_cli_conversation_lease(agent_id, None)
+                        _release_cli_conversation_lease(agent_id, None, thread_id=thread_id)
                     last_cli_err = parsed_err or err_output or f"Empty CLI output (exit {res.returncode})"
                     _agy_cb_record_failure(last_cli_err)
                     db.log_activity("AntigravityCLI", "error", last_cli_err[:120])
             except _AgentCancelledError:
                 if is_primary_lease:
-                    _release_cli_conversation_lease(agent_id, None)
+                    _release_cli_conversation_lease(agent_id, None, thread_id=thread_id)
                 raise
             except subprocess.TimeoutExpired:
                 if is_primary_lease:
-                    _release_cli_conversation_lease(agent_id, None)
+                    _release_cli_conversation_lease(agent_id, None, thread_id=thread_id)
                 last_cli_err = f"Antigravity CLI timed out after {cli_timeout_sec}s"
                 _agy_cb_record_failure(last_cli_err)
                 logger.info("Antigravity CLI timed out after %ss. Routing to Non-Recursive Hyperscaler Gateway.", cli_timeout_sec)
             except Exception as e:
                 if is_primary_lease:
-                    _release_cli_conversation_lease(agent_id, None)
+                    _release_cli_conversation_lease(agent_id, None, thread_id=thread_id)
                 err_msg = str(e).lower()
                 if any(term in err_msg for term in ["resource_exhausted", "quota", "rate_limit", "context_length_exceeded", "429"]):
                     handle_token_exhaustion(str(e), target_model)
@@ -2352,7 +3898,7 @@ def _execute_agy_or_fallback(
                     f"Antigravity CLI could not complete this request ({short_err}). "
                     "Please check Antigravity CLI sign-in or try again in a moment."
                 )
-            append_transcript_turn("PLANNER_RESPONSE", reply, source="MODEL")
+            _emit_turn_output(reply)
             db.log_activity("HyperscalerGateway", "autonomous_prompt_executed", f"[google] {prompt_text[:120]}")
             _finish_reply(
                 reply or "Antigravity fallback completed. Check the Antigravity Live panel for details.",
@@ -2367,7 +3913,7 @@ def _execute_agy_or_fallback(
         note_id = db.add_note(title="Dashboard Prompt", content=full_prompt, tags=tags)
         db.log_activity("DashboardUser", "web_prompt", prompt_text[:120])
         note_msg = f"📝 Saved prompt as Fleet Note #{note_id}: {prompt_text[:120]}"
-        append_transcript_turn("PLANNER_RESPONSE", note_msg, source="MODEL")
+        _emit_turn_output(note_msg)
         _finish_reply(note_msg, target_model, ok=True)
 
 
@@ -2423,12 +3969,16 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
                 )
                 if since_step is not None and cached_steps and cached_latest > 0 and since_step >= cached_latest:
                     _TRANSCRIPT_CACHE_STATS["delta_unchanged_hits"] += 1
+                    _reconcile_ide_session_model_from_steps(session_id, cached_steps[-25:])
                     return {
                         "status": "success",
                         "session_id": session_id,
                         "total_steps": total_lines,
                         "latest_step": cached_latest,
                         "unchanged": True,
+                        "active_model": get_active_model(),
+                        "active_effort": get_active_thinking_effort(),
+                        "ide_sync": get_ide_model_sync_status(),
                         "messages": [],
                     }
                 raw_steps = list(cached_steps)
@@ -2524,6 +4074,9 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
             "messages": []
         }
 
+    # Reconcile active model & thinking effort from latest live Antigravity IDE transcript steps before delta slicing
+    _reconcile_ide_session_model_from_steps(session_id, raw_steps[-40:])
+
     if since_step is not None:
         raw_steps = [s for s in raw_steps if s.get("step_index", 0) > since_step]
     elif limit and len(raw_steps) > limit:
@@ -2595,6 +4148,11 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
 
             # Only append if there is actual content, thinking, or tools
             if content or thinking or tools_summary or media_list:
+                raw_step_mdl = str(step.get("model") or "").strip() or active_mdl
+                step_matched = _match_ide_human_model_label(raw_step_mdl)
+                step_mdl_id = step_matched["id"] if step_matched else raw_step_mdl
+                step_mdl_name = step_matched["name"] if step_matched else raw_step_mdl
+                step_eff = str(step_matched.get("effort") or "Medium") if step_matched else _split_model_family_and_effort(raw_step_mdl, raw_step_mdl)["effort"]
                 formatted_messages.append({
                     "step_index": step_idx,
                     "role": "assistant",
@@ -2602,7 +4160,9 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
                     "thinking": thinking or "",
                     "tools": tools_summary,
                     "media": media_list,
-                    "model": active_mdl,
+                    "model": step_mdl_id,
+                    "model_name": step_mdl_name,
+                    "effort": step_eff,
                     "timestamp": created_at
                 })
 
@@ -2636,6 +4196,9 @@ def parse_transcript(limit: int = 50, since_step: Optional[int] = None) -> Dict[
         "total_steps": total_lines,
         "latest_step": max_step,
         "unchanged": False,
+        "active_model": get_active_model(),
+        "active_effort": get_active_thinking_effort(),
+        "ide_sync": get_ide_model_sync_status(),
         "messages": formatted_messages
     }
 
@@ -2645,7 +4208,10 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
                               enqueue_if_busy: bool = True,
                               bypass_tier0: bool = False,
                               voice_origin: bool = False,
-                              request_id: str = "") -> Dict[str, Any]:
+                              request_id: str = "",
+                              thread_id: str = "main",
+                              effort: Optional[str] = None,
+                              allow_parallel_same_prompt: bool = False) -> Dict[str, Any]:
     """
     Executes commands entered from the Web Dashboard Command Console.
     Prioritizes Tier 0 deterministic execution ($0.00 / 0 Tokens) unless bypass_tier0=True.
@@ -2801,6 +4367,29 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
             append_transcript_turn("PLANNER_RESPONSE", msg, source="MODEL")
             return {"status": "success", "type": "hyperscaler_response", "provider": prov_id, "message": msg}
 
+    # 5a-2. Parallel Multi-LLM Arena & Multi-Task Fan-Out Slash Commands (`/parallel` and `/fanout`)
+    if lower.startswith("/parallel "):
+        body_str = text[len("/parallel "):].strip()
+        if "::" in body_str:
+            models_part, shared_prompt = body_str.split("::", 1)
+            mdl_list = [m.strip() for m in models_part.split(",") if m.strip()]
+            return dispatch_parallel_fanout(prompt=shared_prompt.strip(), models=mdl_list, images=images)
+        sub_prompts = [p.strip() for p in body_str.split("||") if p.strip()]
+        if len(sub_prompts) >= 2:
+            return dispatch_parallel_fanout(tasks=[{"prompt": p} for p in sub_prompts], images=images)
+        # Default: run prompt across active Antigravity model + fast low-effort / Claude comparison
+        return dispatch_parallel_fanout(
+            prompt=body_str,
+            models=[get_active_model(), "claude-sonnet-5-5-medium"],
+            images=images,
+        )
+
+    if lower.startswith("/fanout "):
+        sub_prompts = [p.strip() for p in text[len("/fanout "):].split("||") if p.strip()]
+        if not sub_prompts:
+            return {"status": "error", "message": "Usage: /fanout Task 1 || Task 2 || Task 3"}
+        return dispatch_parallel_fanout(tasks=[{"prompt": p} for p in sub_prompts], images=images)
+
     # 5b. Tier 0 Extended Deterministic Intent Router ($0.00 / 0 Tokens)
     if not images and not bypass_tier0:
         from fleet.core.token_optimizer import get_cached_prompt_response, try_deterministic_intent_route
@@ -2824,12 +4413,22 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
             }
 
     # 6. Natural Language Prompt: check token exhaustion, laptop RAM admission & agent busy state
-    target_model = model or get_active_model()
+    clean_tid = _ensure_parallel_thread_exists(thread_id, model=model, effort=effort)
+    thread_meta = _PARALLEL_THREADS.get(clean_tid, {})
+    eff_to_use = effort or (thread_meta.get("effort") if clean_tid != "main" else None)
+    mdl_base = model or (thread_meta.get("model") if clean_tid != "main" else None) or get_active_model()
+    resolved_cmd_cfg = resolve_model_and_effort(mdl_base, effort=eff_to_use)
+    target_model = resolved_cmd_cfg["model_id"]
+    target_effort = resolved_cmd_cfg["effort"]
 
     th = get_token_health()
     if th["is_exhausted"]:
-        append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
-        append_transcript_turn("PLANNER_RESPONSE", f"⚠️ Token limit reached for {target_model}. Your prompt has been safely preserved in Fleet Vault.", source="MODEL")
+        if clean_tid == "main":
+            append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
+            append_transcript_turn("PLANNER_RESPONSE", f"⚠️ Token limit reached for {target_model}. Your prompt has been safely preserved in Fleet Vault.", source="MODEL")
+        else:
+            _append_thread_message(clean_tid, "user", text, model=target_model, model_name=resolved_cmd_cfg["model_name"], effort=target_effort)
+            _append_thread_message(clean_tid, "assistant", f"⚠️ Token limit reached for {target_model}. Safely preserved in Fleet Vault.", model=target_model, model_name=resolved_cmd_cfg["model_name"], effort=target_effort, status="vaulted")
         q_id = db.enqueue_chat_message(prompt=text, images=images or [], model=target_model)
         vaulted_count = db.vault_pending_prompts(reason="Token limit exhausted", model=target_model)
         send_windows_notification(
@@ -2839,6 +4438,7 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
         return {
             "status": "vaulted",
             "type": "token_exhausted",
+            "thread_id": clean_tid,
             "queue_id": q_id,
             "message": f"Token limit reached for {target_model}. Your prompt has been safely preserved in Fleet Vault. Click 'Resume with Fallback Model' ({th['recommended_fallback_name']}) to continue without losing work."
         }
@@ -2848,12 +4448,16 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
     max_slots = get_max_parallel_agents()
     ram_blocked, ram_pct = _is_ram_admission_blocked(active_count)
     if ram_blocked and enqueue_if_busy:
-        append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
+        if clean_tid == "main":
+            append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
+        else:
+            _append_thread_message(clean_tid, "user", text, model=target_model, model_name=resolved_cmd_cfg["model_name"], effort=target_effort)
         q_id = db.enqueue_chat_message(prompt=text, images=images or [], model=target_model)
         queued = db.get_queued_chat_messages()
         return {
             "status": "queued",
             "type": "ram_pressure_queued",
+            "thread_id": clean_tid,
             "queue_id": q_id,
             "position": len(queued),
             "ram_percent_used": round(ram_pct, 1),
@@ -2867,11 +4471,18 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
     )
 
     if not is_busy:
-        has_overlap, overlap_reason = detect_agent_task_overlap(text, get_parallel_agents())
+        # Isolated parallel threads or explicit Multi-LLM comparison runs only check overlap within the SAME thread!
+        peers_to_check = (
+            []
+            if allow_parallel_same_prompt
+            else [a for a in get_parallel_agents() if (clean_tid == "main" and a.get("thread_id", "main") == "main") or a.get("thread_id") == clean_tid]
+        )
+        has_overlap, overlap_reason = detect_agent_task_overlap(text, peers_to_check)
         if has_overlap:
             if enqueue_if_busy:
-                append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
-                append_transcript_turn("PLANNER_RESPONSE", f"⏳ Queued intelligently: {overlap_reason}. Will launch automatically once active conflicting agent finishes.", source="MODEL")
+                if clean_tid == "main":
+                    append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
+                    append_transcript_turn("PLANNER_RESPONSE", f"⏳ Queued intelligently: {overlap_reason}. Will launch automatically once active conflicting agent finishes.", source="MODEL")
                 q_id = db.enqueue_chat_message(prompt=text, images=images or [], model=target_model)
                 send_windows_notification(
                     "⏳ Task Queued Intelligently",
@@ -2880,6 +4491,7 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
                 return {
                     "status": "queued",
                     "type": "overlap_queued",
+                    "thread_id": clean_tid,
                     "queue_id": q_id,
                     "overlap_reason": overlap_reason,
                     "message": f"⏳ Queued intelligently: {overlap_reason}. Will launch automatically once active conflicting agent finishes."
@@ -2888,17 +4500,30 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
                 return {
                     "status": "busy",
                     "type": "overlap_conflict",
+                    "thread_id": clean_tid,
                     "overlap_reason": overlap_reason,
                     "message": f"Agent busy: {overlap_reason}."
                 }
 
-        append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
+        if clean_tid == "main":
+            append_transcript_turn("USER_INPUT", f"<USER_REQUEST>\n{text}\n</USER_REQUEST>", images=images)
+        else:
+            _append_thread_message(
+                clean_tid,
+                "user",
+                text,
+                model=target_model,
+                model_name=resolved_cmd_cfg["model_name"],
+                effort=target_effort,
+            )
         agent_id = _spawn_parallel_agent_worker(
             task_text=text,
             images=images,
             model=target_model,
             voice_origin=voice_origin,
             request_id=request_id,
+            thread_id=clean_tid,
+            effort=target_effort,
         )
         dispatch_ms = (time.perf_counter() - t_cmd_start) * 1000.0
         _record_antigravity_brain_telemetry(
@@ -2911,23 +4536,30 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
         )
         agy_home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or ""
         agy_exe = Path(agy_home) / ".gemini" / "bin" / ("agy.exe" if os.name == "nt" else "agy")
-        if agy_exe.exists():
+        is_non_agy_backend = not is_antigravity_native_model(target_model)
+        if agy_exe.exists() or is_non_agy_backend:
             return {
                 "status": "success",
                 "type": "agent_dispatched",
                 "agent_id": agent_id,
                 "parallel_agent_id": agent_id,
+                "thread_id": clean_tid,
+                "model": target_model,
+                "effort": target_effort,
                 "request_id": request_id,
                 "voice_origin": bool(voice_origin),
                 "active_parallel_agents": get_active_agent_count(),
                 "max_slots": max_slots,
-                "message": f"🚀 Launched parallel {agent_id} ({target_model}). Concurrently executing ({get_active_agent_count()}/{max_slots} active parallel agents)."
+                "message": f"🚀 Launched parallel {agent_id} on {resolved_cmd_cfg['model_name']} [{target_effort}] ({get_active_agent_count()}/{max_slots} active parallel agents)."
             }
         return {
             "status": "success",
             "type": "note_logged",
             "agent_id": agent_id,
             "parallel_agent_id": agent_id,
+            "thread_id": clean_tid,
+            "model": target_model,
+            "effort": target_effort,
             "request_id": request_id,
             "voice_origin": bool(voice_origin),
             "active_parallel_agents": get_active_agent_count(),
@@ -2950,6 +4582,115 @@ def execute_dashboard_command(cmd_text: str, images: Optional[List[str]] = None,
     return {
         "status": "busy",
         "message": f"All {max_slots} parallel agent slots are currently occupied."
+    }
+
+
+def dispatch_parallel_fanout(
+    *,
+    prompt: str = "",
+    models: Optional[List[str]] = None,
+    tasks: Optional[List[Dict[str, Any]]] = None,
+    images: Optional[List[str]] = None,
+    select_first_thread: bool = True,
+) -> Dict[str, Any]:
+    """
+    Dispatches multiple parallel agents/threads simultaneously across Antigravity Live
+    and/or any connected Hyperscaler/Local LLM (`Gemini 4 Carbon/Neon/Hydrogen`, `Orchestrator`,
+    `Claude 5.5 / Claude Code`, `GitHub Copilot`, `Vertex`, `Azure`, `AWS Bedrock`, `Local Ollama`).
+
+    Supports two orchestration modes:
+      1. Multi-LLM Arena (`prompt` + `models=[...]`): Runs the same prompt concurrently across
+         2..8 distinct LLMs, creating an isolated conversation thread per LLM.
+      2. Multi-Task Swarm (`tasks=[{prompt, model?, effort?, title?, thread_id?}, ...]`): Runs
+         independent sub-tasks concurrently in isolated threads.
+    """
+    work_items: List[Dict[str, Any]] = []
+    if tasks and isinstance(tasks, list):
+        for idx, t_item in enumerate(tasks[:8]):
+            if not isinstance(t_item, dict):
+                continue
+            p_txt = str(t_item.get("prompt") or "").strip()
+            if not p_txt:
+                continue
+            work_items.append({
+                "prompt": p_txt,
+                "model": t_item.get("model") or get_active_model(),
+                "effort": t_item.get("effort"),
+                "title": str(t_item.get("title") or f"Task {idx + 1}: {p_txt[:26]}"),
+                "thread_id": t_item.get("thread_id"),
+                "same_prompt_arena": False,
+            })
+    elif prompt and str(prompt).strip():
+        clean_p = str(prompt).strip()
+        target_models = [str(m).strip() for m in (models or []) if str(m).strip()][:8]
+        if not target_models:
+            target_models = [get_active_model()]
+        for m_id in target_models:
+            res_m = resolve_model_and_effort(m_id)
+            work_items.append({
+                "prompt": clean_p,
+                "model": res_m["model_id"],
+                "effort": res_m["effort"],
+                "title": f"⚡ {res_m['model_name']}",
+                "thread_id": None,
+                "same_prompt_arena": True,
+            })
+
+    if not work_items:
+        return {"status": "error", "message": "Provide either `prompt` + `models` or a non-empty `tasks` list."}
+
+    dispatched: List[Dict[str, Any]] = []
+    queued: List[Dict[str, Any]] = []
+    first_tid: Optional[str] = None
+
+    for idx, item in enumerate(work_items):
+        tid = str(item.get("thread_id") or "").strip()
+        if not tid or tid == "main":
+            created = create_parallel_thread(
+                title=item["title"],
+                model=item["model"],
+                effort=item.get("effort"),
+                select=(select_first_thread and idx == 0),
+            )
+            tid = created["thread_id"]
+        if first_tid is None:
+            first_tid = tid
+
+        res = execute_dashboard_command(
+            item["prompt"],
+            images=images,
+            model=item["model"],
+            effort=item.get("effort"),
+            thread_id=tid,
+            bypass_tier0=True,
+            enqueue_if_busy=True,
+            allow_parallel_same_prompt=bool(item.get("same_prompt_arena")),
+        )
+        entry_out = {
+            "thread_id": tid,
+            "title": item["title"],
+            "model": item["model"],
+            "effort": item.get("effort"),
+            "dispatch_status": res.get("status"),
+            "agent_id": res.get("agent_id"),
+            "queue_id": res.get("queue_id"),
+            "message": res.get("message"),
+        }
+        if res.get("status") == "success":
+            dispatched.append(entry_out)
+        else:
+            queued.append(entry_out)
+
+    return {
+        "status": "success",
+        "type": "parallel_fanout",
+        "active_thread_id": first_tid or "main",
+        "dispatched_count": len(dispatched),
+        "queued_count": len(queued),
+        "dispatched": dispatched,
+        "queued": queued,
+        "threads_state": list_parallel_threads(),
+        "message": f"🚀 Dispatched {len(dispatched)} parallel thread(s) ({len(queued)} queued for next slot).",
     }
 
 

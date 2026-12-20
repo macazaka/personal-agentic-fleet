@@ -98,9 +98,19 @@ htmlcov/
 .tox/
 .nox/
 
-# 9. IDE & Operating System Meta
+# 9. IDE, Rust Build Targets & Operating System Meta
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 desktop.ini
+rust/**/target/
+rust/**/dist/
+*.pyd
+*.whl
+*.sarif
+pytest_log.txt
+pyright_log.txt
+credentials.json
+google_oauth_client.json
+!credentials.json.example

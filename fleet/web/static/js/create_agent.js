@@ -684,7 +684,10 @@ function resetWizardFormDefaults() {
   if (iconEl) iconEl.value = '⚡';
   if (descEl) descEl.value = '';
   if (modeEl) modeEl.value = 'hybrid';
-  if (modelEl) modelEl.value = 'gemini-3.8-flash-low';
+  const liveLowDefault = (typeof window !== 'undefined' && window.AntigravityModelStore)
+    ? window.AntigravityModelStore.getCanonicalDefaultModel('Low')
+    : 'gemini-4-carbon-low';
+  if (modelEl) modelEl.value = liveLowDefault;
   if (archEl) archEl.value = 'tracker';
   setSelectedEventTriggers([]);
   setSelectedOutboundActions(['auto_create_task']);
@@ -830,7 +833,7 @@ async function openEvolveAgentModal(agentId) {
         ? [...manifest.permissions]
         : ['db:read', 'db:write', 'ui:render'],
       intelligence_mode: manifest.intelligence_mode || 'hybrid',
-      model: manifest.model || 'gemini-3.8-flash-low',
+      model: manifest.model || ((typeof window !== 'undefined' && window.AntigravityModelStore) ? window.AntigravityModelStore.getCanonicalDefaultModel('Low') : 'gemini-4-carbon-low'),
       archetype: manifest.archetype || 'tracker',
       system_prompt: manifest.system_prompt || '',
       routine_task: manifest.routine_task || 'run_check',
@@ -2619,7 +2622,10 @@ function buildCurrentWizardSpecPayload() {
   const routineTask = (document.getElementById('newAgentTaskName')?.value || 'run_check').trim();
   const scheduleCadence = document.getElementById('newAgentSchedule')?.value || 'daily_morning';
   const intelligenceMode = document.getElementById('newAgentIntelligenceMode')?.value || 'hybrid';
-  const model = (document.getElementById('newAgentModel')?.value || 'gemini-3.8-flash-low').trim();
+  const fallbackStudioMdl = (typeof window !== 'undefined' && window.AntigravityModelStore)
+    ? window.AntigravityModelStore.getCanonicalDefaultModel('Low')
+    : 'gemini-4-carbon-low';
+  const model = (document.getElementById('newAgentModel')?.value || fallbackStudioMdl).trim();
   const archetype = document.getElementById('newAgentArchetype')?.value || 'tracker';
   const syncInterval = parseInt(document.getElementById('settingSyncInterval')?.value || '85', 10);
   const enableAlerts = document.getElementById('settingEnableAlerts')?.value === 'true';

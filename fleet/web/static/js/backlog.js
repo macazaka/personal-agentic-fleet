@@ -147,6 +147,46 @@ function syncBacklogVersionDropdown(items) {
   });
 }
 
+function syncBacklogDeveloperDropdownAndChips(stats) {
+  const byDev = Array.isArray(stats && stats.by_developer) ? stats.by_developer : [];
+  const devSelect = document.getElementById('backlogDeveloperFilter');
+  if (devSelect) {
+    const prevVal = devSelect.value || 'ALL';
+    devSelect.innerHTML = '<option value="ALL">All Developers (@GitHub)</option>';
+    byDev.forEach(dev => {
+      const gh = String(dev.github_user || 'macazaka');
+      const ini = String(dev.developer_initials || 'MZ');
+      const opt = document.createElement('option');
+      opt.value = gh;
+      opt.textContent = `👤 @${gh} (${ini}) — ${dev.total || 0}`;
+      devSelect.appendChild(opt);
+    });
+    if (Array.from(devSelect.options).some(o => o.value === prevVal)) {
+      devSelect.value = prevVal;
+    }
+  }
+  const chipsEl = document.getElementById('backlogDevWorkloadChips');
+  if (chipsEl) {
+    if (byDev.length === 0) {
+      chipsEl.innerHTML = '<span>No developer assignments recorded yet.</span>';
+    } else {
+      chipsEl.innerHTML = byDev.map(dev => {
+        const gh = escapeHtml(dev.github_user || 'macazaka');
+        const ini = escapeHtml(dev.developer_initials || 'MZ');
+        return `<span class="badge" style="cursor:pointer;background:var(--ds-surface-2);color:var(--text-primary);border:1px solid var(--card-border);font-size:11px;" onclick="filterBacklogByDeveloper('${gh}')" title="Click to filter backlog to @${gh} (${ini})">👤 <strong>@${gh}</strong> (${ini}): ${dev.total || 0} items (${dev.in_progress || 0} active • ${dev.completed || 0} done)</span>`;
+      }).join('');
+    }
+  }
+}
+
+function filterBacklogByDeveloper(githubUser) {
+  const devSelect = document.getElementById('backlogDeveloperFilter');
+  if (!devSelect) return;
+  const target = String(githubUser || 'ALL');
+  devSelect.value = (devSelect.value === target) ? 'ALL' : target;
+  fetchBacklog();
+}
+
 function renderBacklogFromState() {
   const searchEl = document.getElementById('backlogSearchInput');
   const sortEl = document.getElementById('backlogSortFilter');
@@ -167,7 +207,11 @@ function renderBacklogFromState() {
       const c = String(item.category || '').toLowerCase();
       const v = String(item.target_version || '').toLowerCase();
       const p = String(item.priority || '').toLowerCase();
-      return t.includes(q) || d.includes(q) || c.includes(q) || v.includes(q) || p.includes(q);
+      const bkl = String(item.backlog_code || '').toLowerCase();
+      const ghu = String(item.github_user || '').toLowerCase();
+      const ini = String(item.developer_initials || '').toLowerCase();
+      const sdd = String(item.sdd_spec_id || '').toLowerCase();
+      return t.includes(q) || d.includes(q) || c.includes(q) || v.includes(q) || p.includes(q) || bkl.includes(q) || ghu.includes(q) || ini.includes(q) || sdd.includes(q);
     });
   }
 
@@ -199,10 +243,12 @@ function renderBacklogFromState() {
 async function fetchBacklog() {
   const catSelect = document.getElementById('backlogCategoryFilter');
   const verSelect = document.getElementById('backlogVersionFilter');
+  const devSelect = document.getElementById('backlogDeveloperFilter');
   const cat = catSelect ? catSelect.value : 'ALL';
   const ver = verSelect ? verSelect.value : 'ALL';
+  const dev = devSelect ? devSelect.value : 'ALL';
 
-  const url = `/api/backlog?status=${encodeURIComponent(activeBacklogStatusFilter)}&priority=${encodeURIComponent(activeBacklogPriorityFilter)}&category=${encodeURIComponent(cat)}&target_version=${encodeURIComponent(ver)}`;
+  const url = `/api/backlog?status=${encodeURIComponent(activeBacklogStatusFilter)}&priority=${encodeURIComponent(activeBacklogPriorityFilter)}&category=${encodeURIComponent(cat)}&target_version=${encodeURIComponent(ver)}&github_user=${encodeURIComponent(dev)}`;
   try {
     const res = await fetch(url);
     const data = await res.json();
@@ -210,6 +256,7 @@ async function fetchBacklog() {
     const stats = data.stats || {};
     globalBacklogItems = items;
     syncBacklogVersionDropdown(items);
+    syncBacklogDeveloperDropdownAndChips(stats);
 
     const totalEl = document.getElementById('backlogStatTotal');
     if (totalEl) totalEl.innerText = stats.total || 0;
@@ -259,10 +306,14 @@ function renderBacklogList(items) {
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
           <div style="flex: 1; min-width: 280px;">
             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
+              <span class="badge" style="background: rgba(0, 242, 254, 0.12); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.35); font-family: var(--ds-font-mono); font-size: 11px; font-weight: 700;" title="Multi-Developer GitHub-Attributed Backlog ID">🆔 ${escapeHtml(item.backlog_code || ('BKL-MZ-macazaka-' + String(item.id).padStart(4, '0')))}</span>
+              <span class="badge" style="cursor: pointer; background: rgba(16, 185, 129, 0.14); color: var(--accent-green); border: 1px solid rgba(16, 185, 129, 0.35); font-size: 11px; font-weight: 600;" onclick="reassignBacklogDeveloper(${item.id}, '${escapeHtml(item.github_user || 'macazaka')}', '${escapeHtml(item.developer_initials || 'MZ')}')" title="Click to assign/reassign GitHub Developer &amp; Initials">👤 @${escapeHtml(item.github_user || 'macazaka')} (${escapeHtml(item.developer_initials || 'MZ')})</span>
               <span class="badge ${priorityBadge}">${escapeHtml(item.priority)}</span>
               <span class="badge" style="background: rgba(255,255,255,0.06); color: var(--text-muted); font-size: 11px;">${escapeHtml(item.category)}</span>
               <span class="badge" style="background: rgba(79, 172, 254, 0.12); color: var(--accent-blue); font-size: 11px; border: 1px solid rgba(79, 172, 254, 0.25); font-weight: 700;">📦 ${escapeHtml(item.target_version)}</span>
               <span class="badge" style="background: ${sc.bg}; color: ${sc.text}; border: 1px solid ${sc.border}; font-size: 11px; font-weight: 700;">${isCompleted ? '✓ ' : (isUnapproved ? '⏳ ' : '')}${escapeHtml(item.status)}</span>
+              ${Number(item.github_issue_number || 0) > 0 ? `<a href="${escapeHtml(item.github_issue_url || '#')}" target="_blank" rel="noopener" class="badge" style="background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); font-size: 11px; text-decoration: none;" title="Open synced GitHub Issue #${escapeHtml(String(item.github_issue_number))}">🐙 #${escapeHtml(String(item.github_issue_number))}</a>` : ''}
+              ${item.sdd_spec_id ? `<span class="badge" style="cursor: pointer; background: rgba(251, 191, 36, 0.16); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.4); font-family: var(--ds-font-mono); font-size: 11px;" onclick="if(window.AFCC_SDD){window.AFCC_SDD.openVisualStudio('all');}" title="Linked SDD Spec — Click to open SDD Cockpit">📐 ${escapeHtml(item.sdd_spec_id)}</span>` : ''}
               ${createdDate ? `<span style="font-size: 11px; color: var(--text-muted);">📅 ${escapeHtml(createdDate)}</span>` : ''}
             </div>
             <div style="font-size: 14.5px; font-weight: 600; color: #f8fafc;">${escapeHtml(item.title)}</div>
@@ -272,6 +323,11 @@ function renderBacklogList(items) {
             ${isUnapproved ? `
               <button title="Approve and implement this Unapproved email/attachment proposal" class="btn btn-primary" style="font-size: 11.5px; padding: 5px 11px; background: rgba(16, 185, 129, 0.22); border: 1px solid rgba(16, 185, 129, 0.5); color: #34d399; font-weight: 700;" onclick="approveUnapprovedBacklogItem(${item.id})">
                 ✅ Approve &amp; Implement
+              </button>
+            ` : ''}
+            ${!isUnapproved && !item.sdd_spec_id ? `
+              <button title="Promote this backlog item into a linked SDD Spec (SDD-BKL-...)" class="btn" style="font-size: 11.5px; padding: 5px 10px; border-color: rgba(0, 242, 254, 0.35); color: var(--accent-cyan);" onclick="promoteBacklogItemToSdd(${item.id})">
+                📐 SDD Spec
               </button>
             ` : ''}
             <select onchange="updateBacklogStatus(${item.id}, this.value)" style="background: rgba(0,0,0,0.5); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text); padding: 5px 8px; font-size: 12px;">
@@ -324,6 +380,10 @@ async function submitNewBacklogItem() {
   const prio = document.getElementById('newBacklogPriority').value;
   const ver = document.getElementById('newBacklogVersion').value;
   const desc = document.getElementById('newBacklogDesc').value.trim();
+  const ghUserEl = document.getElementById('newBacklogGithubUser');
+  const devIniEl = document.getElementById('newBacklogDevInitials');
+  const ghUser = (ghUserEl && ghUserEl.value.trim()) ? ghUserEl.value.trim() : 'macazaka';
+  const devIni = (devIniEl && devIniEl.value.trim()) ? devIniEl.value.trim().toUpperCase() : '';
 
   try {
     await fetch('/api/backlog', {
@@ -335,15 +395,80 @@ async function submitNewBacklogItem() {
         category: cat,
         priority: prio,
         status: 'Planned',
-        target_version: ver
+        target_version: ver,
+        github_user: ghUser,
+        developer_initials: devIni
       })
     });
     titleEl.value = '';
     document.getElementById('newBacklogDesc').value = '';
+    if (devIniEl) devIniEl.value = '';
     toggleAddBacklogCard();
     fetchBacklog();
   } catch (e) {
     console.error('Error adding backlog item:', e);
+  }
+}
+
+async function reassignBacklogDeveloper(itemId, currentGhUser, currentInitials) {
+  const nextUser = window.prompt('Assign GitHub User ID / Login for this backlog item:', currentGhUser || 'macazaka');
+  if (!nextUser || !nextUser.trim()) return;
+  const nextIni = window.prompt('Developer Initials (2–4 chars, leave blank to auto-derive):', '') || '';
+  try {
+    await fetch('/api/backlog/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: itemId,
+        github_user: nextUser.trim(),
+        developer_initials: nextIni.trim().toUpperCase()
+      })
+    });
+    fetchBacklog();
+  } catch (e) {
+    console.error('Error reassigning backlog developer:', e);
+  }
+}
+
+async function syncEntireBacklogWithGitHub() {
+  const btn = document.getElementById('btnSyncFullBacklogGitHub');
+  const badge = document.getElementById('backlogGitHubSyncBadge');
+  if (btn) btn.disabled = true;
+  if (badge) badge.textContent = '⏳ Syncing full backlog with GitHub...';
+  try {
+    const res = await fetch('/api/backlog/github_sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'bidirectional', live_network: true })
+    });
+    const data = await res.json();
+    if (res.ok && data.status === 'ok') {
+      if (badge) {
+        badge.textContent = `✓ GitHub Synced (${data.total_public_manifest_items || 0} manifest • +${data.imported_from_github || 0} pulled • +${data.pushed_to_github || 0} pushed)`;
+      }
+      await fetchBacklog();
+    }
+  } catch (e) {
+    console.error('Error syncing full backlog with GitHub:', e);
+    if (badge) badge.textContent = '⚠ GitHub Sync warning (manifest saved locally)';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function promoteBacklogItemToSdd(backlogId) {
+  try {
+    const res = await fetch('/api/backlog/promote_sdd', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backlog_id: backlogId, track: 'full_sdd' })
+    });
+    const data = await res.json();
+    if (res.ok && data.status === 'ok') {
+      await fetchBacklog();
+    }
+  } catch (e) {
+    console.error('Error promoting backlog item to SDD:', e);
   }
 }
 
@@ -384,6 +509,10 @@ window.submitNewBacklogItem = submitNewBacklogItem;
 window.updateBacklogStatus = updateBacklogStatus;
 window.deleteBacklogItem = deleteBacklogItem;
 window.approveUnapprovedBacklogItem = approveUnapprovedBacklogItem;
+window.filterBacklogByDeveloper = filterBacklogByDeveloper;
+window.reassignBacklogDeveloper = reassignBacklogDeveloper;
+window.syncEntireBacklogWithGitHub = syncEntireBacklogWithGitHub;
+window.promoteBacklogItemToSdd = promoteBacklogItemToSdd;
 
 function filterBacklogToTriDevice() {
   const verSelect = document.getElementById('backlogVersionFilter');

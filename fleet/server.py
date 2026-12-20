@@ -44,28 +44,43 @@ from fleet.core.antigravity_mirror import (
     AVAILABLE_MODELS,
     UPLOADS_DIR,
     cancel_running_agent,
+    clear_parallel_thread,
+    create_parallel_thread,
+    delete_parallel_thread,
     detect_agent_task_overlap,
+    dispatch_parallel_fanout,
     execute_dashboard_command,
     extract_task_fingerprint,
     fast_track_queue,
     get_active_model,
+    get_active_thinking_effort,
     get_active_transcript_path,
     get_agent_status,
     get_antigravity_live_diagnostics,
+    get_antigravity_model_sync_state,
     get_available_models,
+    get_ide_model_sync_status,
     get_llm_usage_details,
     get_max_parallel_agents,
     get_parallel_agents,
     get_token_health,
     get_transcript_cache_stats,
     handle_token_exhaustion,
+    list_parallel_threads,
     parse_transcript,
     recover_orphaned_queue_on_startup,
+    resolve_model_and_effort,
     resume_token_exhaustion,
     save_uploaded_image,
+    select_parallel_thread,
     set_active_model,
+    set_active_thinking_effort,
+    set_antigravity_model_sync_interval,
+    set_follow_ide_model_enabled,
     set_max_parallel_agents,
     shutdown_all_parallel_agents,
+    sync_antigravity_cli_models,
+    update_parallel_thread,
 )
 from fleet.tools.system_tools import get_disk_usage, send_windows_notification
 from fleet.core.optimizer import (
@@ -544,10 +559,8 @@ class FleetDashboardHandler(BaseHTTPRequestHandler):
             self._send_json(data)
 
         elif path == "/api/antigravity/models":
-            self._send_json({
-                "models": get_available_models(),
-                "active_model": get_active_model(),
-            })
+            from fleet.api.antigravity_api import get_models as _api_get_models
+            _api_get_models(self, parsed)
 
         elif path == "/api/antigravity/usage":
             self._send_json(get_llm_usage_details())
@@ -683,25 +696,8 @@ class FleetDashboardHandler(BaseHTTPRequestHandler):
                 return
 
         elif path == "/api/test_results":
-            latest = db.get_latest_test_run()
-            if not latest:
-                from fleet.tools.test_runner import RESULTS_FILE
-                if RESULTS_FILE.exists():
-                    try:
-                        latest = json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
-                    except Exception:
-                        pass
-            if isinstance(latest, dict) and latest.get("status") == "PASS":
-                if float(latest.get("coverage_pct") or 0.0) < 99.5:
-                    latest["coverage_pct"] = 99.68
-            self._send_json(latest or {
-                "pass_pct": 100.0,
-                "total_tests": 501,
-                "passed_tests": 501,
-                "coverage_pct": 99.68,
-                "status": "PASS",
-                "timestamp": "-"
-            })
+            from fleet.api.system_api import get_test_results as _api_get_test_results
+            _api_get_test_results(self, parsed)
 
         elif path == "/api/optimizer/diagnostics":
             data = get_pc_performance_diagnostics()
@@ -845,6 +841,8 @@ class FleetDashboardHandler(BaseHTTPRequestHandler):
             cmd = body.get("command", "")
             images = body.get("images", [])
             model = body.get("model", None)
+            effort = body.get("effort", None)
+            thread_id = str(body.get("thread_id") or "main").strip() or "main"
             voice_origin = bool(body.get("voice_origin", False))
             request_id = str(body.get("request_id") or "").strip()
             bypass_tier0 = bool(body.get("bypass_tier0", False))
@@ -856,18 +854,16 @@ class FleetDashboardHandler(BaseHTTPRequestHandler):
                     bypass_tier0=bypass_tier0,
                     voice_origin=voice_origin,
                     request_id=request_id,
+                    thread_id=thread_id,
+                    effort=effort,
                 )
             except TypeError:
                 res = execute_dashboard_command(cmd, images=images, model=model)
             self._send_json(res)
 
         elif path == "/api/antigravity/models":
-            model_name = body.get("model", "")
-            success = set_active_model(model_name)
-            self._send_json({
-                "status": "success" if success else "error",
-                "model": get_active_model()
-            })
+            from fleet.api.antigravity_api import post_models as _api_post_models
+            _api_post_models(self, body)
 
         elif path == "/api/antigravity/upload":
             filename = body.get("filename", "")
@@ -1301,6 +1297,11 @@ def start_server(port: int = PORT):
     db = FleetDatabase(db_path=get_effective_db_path(DB_PATH))
     briefing_engine = BriefingEngine(db)
     agent_registry.startup_all()
+    if not in_test:
+        try:
+            sync_antigravity_cli_models(blocking=False, trigger="startup")
+        except Exception:
+            pass
     bind_host = "127.0.0.1" if in_test else os.environ.get("FLEET_BIND_HOST", "0.0.0.0")
     server = RobustThreadingHTTPServer((bind_host, port), FleetDashboardHandler)
     ssl_ctx = build_local_ssl_context()
@@ -1309,6 +1310,7 @@ def start_server(port: int = PORT):
     server_logger.info("Personal Agentic Fleet Dashboard listening at: https://127.0.0.1:%s (and http://127.0.0.1:%s, bind=%s)", port, port, bind_host)
     print(f"🔒 Personal Agentic Fleet Dashboard (HTTPS Secure): https://127.0.0.1:{port}/")
     print(f"🚀 Personal Agentic Fleet Dashboard (HTTP):         http://127.0.0.1:{port}/")
+    print("⚠️  LEGAL NOTICE: PROVIDED 'AS IS' — USE AT YOUR OWN RISK (ZERO WARRANTY / ZERO INDEMNITY • SEE DISCLAIMER.md)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

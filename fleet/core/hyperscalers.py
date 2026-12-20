@@ -57,6 +57,19 @@ SUPPORTED_PROVIDERS: List[Dict[str, Any]] = [
         "methods": ["Google Antigravity CLI", "Gemini REST API (AI Studio)", "Google Cloud Vertex AI", "Gemini CLI"],
         "default_model": "gemini-2.5-pro",
         "supported_models": [
+            "gemini-4-neon-high",
+            "gemini-4-neon-xhigh",
+            "gemini-4-neon-medium",
+            "gemini-4-neon-low",
+            "gemini-4-carbon-medium",
+            "gemini-4-carbon-high",
+            "gemini-4-carbon-low",
+            "gemini-4-hydrogen-high",
+            "gemini-4-hydrogen-xhigh",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-hydrogen-low",
+            "gemini-pro-orchestrator-neon",
+            "gemini-pro-orchestrator",
             "gemini-4-argon-high",
             "gemini-4-argon-medium",
             "gemini-4-argon-low",
@@ -303,6 +316,10 @@ def _is_ollama_reachable() -> bool:
 
 
 _STATIC_AGY_CLI_MODELS = (
+    "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
+    "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low",
+    "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
+    "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator",
     "gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low",
     "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low",
     "claude-opus-5-5-high", "claude-opus-5-5-medium", "claude-opus-5-5-low",
@@ -312,25 +329,50 @@ _STATIC_AGY_CLI_MODELS = (
 
 
 def _normalize_agy_cli_model(model: Optional[str]) -> str:
-    """Maps generic or UI model identifiers to untainted Antigravity CLI (`agy`) model IDs."""
-    if not model:
+    """
+    Maps generic, legacy, or UI model identifiers to untainted Antigravity CLI (`agy`) model IDs.
+    When live `agy.exe models` have been synced or hydrated from SQLite cache, ALWAYS resolves
+    to a live-verified model ID so retired IDs (like `gemini-4-argon-*`) auto-translate cleanly.
+    """
+    raw = (model or "").strip()
+    m = raw.lower()
+
+    # 1. Prefer live-verified `agy.exe models` catalog whenever available (auto-migrates retired IDs!)
+    try:
+        from fleet.core.antigravity_mirror import _DYNAMIC_AGY_MODEL_IDS, resolve_live_agy_model
+        if _DYNAMIC_AGY_MODEL_IDS:
+            live_resolved = resolve_live_agy_model(m or None)
+            if (
+                live_resolved
+                and 2 <= len(live_resolved) <= 64
+                and all(ch.isalnum() or ch in "._-" for ch in live_resolved)
+            ):
+                return _to_clean_utf8_bytes(live_resolved).decode("utf-8")
+    except Exception:
+        pass
+
+    # 2. Static fallback (e.g. cold test mode before any live CLI sync)
+    if not m:
         return "gemini-3.8-flash-high"
-    m = model.strip().lower()
     for allowed_static in _STATIC_AGY_CLI_MODELS:
         if m == allowed_static:
             return allowed_static
-    try:
-        from fleet.core.antigravity_mirror import _DYNAMIC_AGY_MODEL_IDS
-        dyn_models = {str(x).strip().lower() for x in _DYNAMIC_AGY_MODEL_IDS}
-        if m in dyn_models and 2 <= len(m) <= 64 and all(ch.isalnum() or ch in "._-" for ch in m):
-            return _to_clean_utf8_bytes(m).decode("utf-8")
-    except Exception:
-        pass
-    tier = "low" if "low" in m else ("medium" if "medium" in m else "high")
+    tier = "xhigh" if "xhigh" in m else ("low" if "low" in m else ("medium" if "medium" in m else "high"))
+    if "orchestrator" in m:
+        return "gemini-pro-orchestrator-neon" if "neon" in m else "gemini-pro-orchestrator"
+    if "neon" in m:
+        return f"gemini-4-neon-{tier}"
+    if "carbon" in m:
+        c_tier = "high" if tier == "xhigh" else tier
+        return f"gemini-4-carbon-{c_tier}"
+    if "hydrogen" in m:
+        return f"gemini-4-hydrogen-{tier}"
     if "argon" in m or "gemini-4" in m:
-        return f"gemini-4-argon-{tier}"
+        a_tier = "high" if tier == "xhigh" else tier
+        return f"gemini-4-argon-{a_tier}"
     if "3.8" in m and "flash" in m:
-        return f"gemini-3.8-flash-{tier}"
+        f_tier = "high" if tier == "xhigh" else tier
+        return f"gemini-3.8-flash-{f_tier}"
     if "opus" in m:
         opus_tier = "high" if "high" in m else ("low" if "low" in m else "medium")
         return f"claude-opus-5-5-{opus_tier}"
@@ -597,48 +639,90 @@ class HyperscalerGateway:
             full_prompt = full_prompt.lstrip("-").strip()
 
         effort_level = "low" if "low" in agy_model else ("medium" if "medium" in agy_model else "high")
-        has_inline_effort = any(agy_model.endswith(sfx) for sfx in ("-low", "-medium", "-high", "-xhigh", "-max"))
+        try:
+            from fleet.core.antigravity_mirror import _untainted_agy_effort_flag, resolve_model_and_effort
+            resolved_cfg = resolve_model_and_effort(model)
+            if resolved_cfg.get("source") == "antigravity":
+                agy_model = _normalize_agy_cli_model(resolved_cfg["model_id"])
+                untainted_eff = _untainted_agy_effort_flag(resolved_cfg.get("effort_cli_flag"))
+                effort_level = untainted_eff or ""
+        except Exception:
+            pass
         agy_cwd = tempfile.gettempdir()
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-
-        # Always pipe user prompt text via NDJSON stream-json on stdin rather than OS command-line argv:
-        # 1. Eliminates CodeQL py/command-line-injection taint on argv (only untainted constants & allowlisted model ID).
-        # 2. Eliminates Windows CreateProcessW 32,767-character command-line overflow ([WinError 206]).
-        # 3. Compatible with agy.exe v1.5+ (where bare `--print --input-format text` fails because `--print` requires an argument).
-        # 4. Omit `--effort` when the model ID already encodes effort (`-low`/`-medium`/`-high`) to avoid CLI rejection.
-        stdin_cmd = [
-            agy_path,
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--model",
-            agy_model,
-        ]
-        if not has_inline_effort:
-            stdin_cmd.extend(["--effort", effort_level])
-        stdin_cmd.extend([
-            "--disable-slash-commands",
-            "--dangerously-skip-permissions",
-        ])
         stream_payload = _build_agy_stream_json_payload(full_prompt)
-        res = subprocess.run(
-            stdin_cmd,
-            input=stream_payload,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=165,
-            cwd=agy_cwd,
-            shell=False,
-            creationflags=creation_flags,
-        )
+
+        def _invoke_agy(selected_model: Optional[str]) -> subprocess.CompletedProcess:
+            # Always pipe user prompt text via NDJSON stream-json on stdin rather than OS command-line argv:
+            # 1. Eliminates CodeQL py/command-line-injection taint on argv (only untainted constants & allowlisted model ID).
+            # 2. Eliminates Windows CreateProcessW 32,767-character command-line overflow ([WinError 206]).
+            # 3. Compatible with agy.exe v1.5+ (where bare `--print --input-format text` fails because `--print` requires an argument).
+            # 4. Omit `--effort` when the model ID already encodes effort (`-low`/`-medium`/`-high`/`-xhigh`) or effort is Auto/empty.
+            cmd: List[str] = [
+                agy_path,
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+            ]
+            if selected_model:
+                cmd.extend(["--model", selected_model])
+                inline_eff = (
+                    any(selected_model.endswith(sfx) for sfx in ("-low", "-medium", "-high", "-xhigh", "-max", "-none"))
+                    or ("orchestrator" in selected_model and not effort_level)
+                )
+                if not inline_eff and effort_level in ("none", "low", "medium", "high", "xhigh", "max"):
+                    cmd.extend(["--effort", effort_level])
+            cmd.extend([
+                "--disable-slash-commands",
+                "--dangerously-skip-permissions",
+            ])
+            return subprocess.run(
+                cmd,
+                input=stream_payload,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=165,
+                cwd=agy_cwd,
+                shell=False,
+                creationflags=creation_flags,
+            )
+
+        res = _invoke_agy(agy_model)
         raw_out = (res.stdout or "").strip()
+        parsed_cli = _parse_agy_cli_output(raw_out) if raw_out else {"text": "", "error": "", "usage": {}}
+        combined_err = " ".join([
+            (res.stderr or "").strip(),
+            str(parsed_cli.get("error") or "").strip(),
+            raw_out,
+        ])
+
+        # Reactive self-healing: if `agy.exe` rejects a retired model, sync live models & retry ONCE
+        try:
+            from fleet.core.antigravity_mirror import (
+                _is_agy_invalid_model_error,
+                resolve_live_agy_model,
+                sync_antigravity_cli_models,
+            )
+            if not str(parsed_cli.get("text") or "").strip() and _is_agy_invalid_model_error(combined_err):
+                logger.warning("HyperscalerGateway: agy CLI rejected model '%s'; auto-syncing live models & retrying.", agy_model)
+                sync_antigravity_cli_models(blocking=True, force=True, trigger="error_self_heal")
+                healed_raw = resolve_live_agy_model(model)
+                healed_model: Optional[str] = _normalize_agy_cli_model(healed_raw) if healed_raw else None
+                if healed_model == agy_model:
+                    healed_model = None
+                res = _invoke_agy(healed_model)
+                agy_model = healed_model or "antigravity-default"
+                raw_out = (res.stdout or "").strip()
+                parsed_cli = _parse_agy_cli_output(raw_out) if raw_out else {"text": "", "error": "", "usage": {}}
+        except Exception:
+            pass
+
         if not raw_out:
             err_msg = (res.stderr or "").strip() or f"exit code {res.returncode}"
             raise RuntimeError(f"Antigravity CLI returned empty output ({err_msg})")
-        parsed_cli = _parse_agy_cli_output(raw_out)
         text = str(parsed_cli.get("text") or "").strip()
         usage = parsed_cli.get("usage") or {}
         tokens = int(usage.get("total_tokens", 0) or 0) if isinstance(usage, dict) else 0

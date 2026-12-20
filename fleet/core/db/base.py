@@ -123,7 +123,9 @@ class BaseDatabase:
                     'custom_agent_checklists',
                     'agent_undo_journal',
                     'task_cycle_completions',
-                    'email_rules'
+                    'email_rules',
+                    'sdd_specs',
+                    'legal_acknowledgments'
                 )
                 """
             )
@@ -145,12 +147,14 @@ class BaseDatabase:
                     'custom_agent_checklists',
                     'agent_undo_journal',
                     'task_cycle_completions',
-                    'email_rules'
+                    'email_rules',
+                    'sdd_specs',
+                    'legal_acknowledgments'
                 )
                 """
             )
             row = cursor.fetchone()
-        needs_schema = int(row[0] if row else 0) < 8
+        needs_schema = int(row[0] if row else 0) < 10
         if not needs_schema:
             try:
                 cursor.execute("PRAGMA table_info(tasks)")
@@ -161,6 +165,11 @@ class BaseDatabase:
                     cursor.execute("PRAGMA table_info(classified_emails)")
                     e_cols = {r["name"] for r in cursor.fetchall()}
                     if "draft_id" not in e_cols or "urgency_score" not in e_cols or "moved_to_label" not in e_cols:
+                        needs_schema = True
+                if not needs_schema:
+                    cursor.execute("PRAGMA table_info(feature_backlog)")
+                    b_cols = {r["name"] for r in cursor.fetchall()}
+                    if "backlog_code" not in b_cols or "github_user" not in b_cols or "sdd_spec_id" not in b_cols:
                         needs_schema = True
             except Exception:
                 needs_schema = True
@@ -469,7 +478,7 @@ class BaseDatabase:
                 )
             """)
 
-            # Feature Backlog Management table
+            # Feature Backlog Management table (Multi-Developer GitHub-Attributed & SDD-Linked)
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS feature_backlog (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -479,24 +488,51 @@ class BaseDatabase:
                     priority TEXT DEFAULT 'P2',
                     status TEXT DEFAULT 'Idea',
                     target_version TEXT DEFAULT 'v1.4.0',
+                    backlog_code TEXT DEFAULT '',
+                    github_user TEXT DEFAULT 'macazaka',
+                    developer_initials TEXT DEFAULT 'MZ',
+                    github_issue_number INTEGER DEFAULT 0,
+                    github_issue_url TEXT DEFAULT '',
+                    github_milestone TEXT DEFAULT '',
+                    github_pr_number INTEGER DEFAULT 0,
+                    sdd_spec_id TEXT DEFAULT '',
+                    github_sync_state TEXT DEFAULT 'local_only',
+                    last_github_sync_at TEXT DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
             """)
+            cursor.execute("PRAGMA table_info(feature_backlog)")
+            existing_bkl_cols = {r["name"] for r in cursor.fetchall()}
+            _bkl_alter_statements = (
+                ("backlog_code", "ALTER TABLE feature_backlog ADD COLUMN backlog_code TEXT DEFAULT ''"),
+                ("github_user", "ALTER TABLE feature_backlog ADD COLUMN github_user TEXT DEFAULT 'macazaka'"),
+                ("developer_initials", "ALTER TABLE feature_backlog ADD COLUMN developer_initials TEXT DEFAULT 'MZ'"),
+                ("github_issue_number", "ALTER TABLE feature_backlog ADD COLUMN github_issue_number INTEGER DEFAULT 0"),
+                ("github_issue_url", "ALTER TABLE feature_backlog ADD COLUMN github_issue_url TEXT DEFAULT ''"),
+                ("github_milestone", "ALTER TABLE feature_backlog ADD COLUMN github_milestone TEXT DEFAULT ''"),
+                ("github_pr_number", "ALTER TABLE feature_backlog ADD COLUMN github_pr_number INTEGER DEFAULT 0"),
+                ("sdd_spec_id", "ALTER TABLE feature_backlog ADD COLUMN sdd_spec_id TEXT DEFAULT ''"),
+                ("github_sync_state", "ALTER TABLE feature_backlog ADD COLUMN github_sync_state TEXT DEFAULT 'local_only'"),
+                ("last_github_sync_at", "ALTER TABLE feature_backlog ADD COLUMN last_github_sync_at TEXT DEFAULT ''"),
+            )
+            for col_name, alter_sql in _bkl_alter_statements:
+                if col_name not in existing_bkl_cols:
+                    cursor.execute(alter_sql)
 
             cursor.execute("SELECT COUNT(*) as count FROM feature_backlog")
             if cursor.fetchone()["count"] == 0:
                 now_str = datetime.now().isoformat()
                 default_backlog = [
-                    ("Voice Commands & Native TTS Audio Briefing", "Hands-free voice query input and spoken morning briefing audio generation.", "AI/LLM", "P1", "Planned", "v1.4.0", now_str, now_str),
-                    ("Telegram & WhatsApp Remote Bot Interface", "Control Personal Fleet securely from mobile via bidirectional chat bot.", "Integration", "P1", "Planned", "v1.4.0", now_str, now_str),
-                    ("Calendar & Google Meet Auto-Agenda Prep", "Analyze incoming calendar invites and automatically generate brief context notes.", "Automation", "P2", "In Progress", "v1.4.0", now_str, now_str),
-                    ("Custom MCP Tool Creator UI", "Visual interface to define and test new MCP tool servers directly in dashboard.", "Core", "P2", "Idea", "v1.5.0", now_str, now_str),
-                    ("Local Ollama Offline LLM Fine-Tuning", "Offline private local model fallback with LoRA fine-tuning on personal habits.", "AI/LLM", "P3", "Idea", "v2.0.0", now_str, now_str),
+                    ("Voice Commands & Native TTS Audio Briefing", "Hands-free voice query input and spoken morning briefing audio generation.", "AI/LLM", "P1", "Planned", "v1.4.0", "BKL-MZ-macazaka-0001", "macazaka", "MZ", now_str, now_str),
+                    ("Telegram & WhatsApp Remote Bot Interface", "Control Personal Fleet securely from mobile via bidirectional chat bot.", "Integration", "P1", "Planned", "v1.4.0", "BKL-MZ-macazaka-0002", "macazaka", "MZ", now_str, now_str),
+                    ("Calendar & Google Meet Auto-Agenda Prep", "Analyze incoming calendar invites and automatically generate brief context notes.", "Automation", "P2", "In Progress", "v1.4.0", "BKL-MZ-macazaka-0003", "macazaka", "MZ", now_str, now_str),
+                    ("Custom MCP Tool Creator UI", "Visual interface to define and test new MCP tool servers directly in dashboard.", "Core", "P2", "Idea", "v1.5.0", "BKL-MZ-macazaka-0004", "macazaka", "MZ", now_str, now_str),
+                    ("Local Ollama Offline LLM Fine-Tuning", "Offline private local model fallback with LoRA fine-tuning on personal habits.", "AI/LLM", "P3", "Idea", "v2.0.0", "BKL-MZ-macazaka-0005", "macazaka", "MZ", now_str, now_str),
                 ]
                 cursor.executemany("""
-                    INSERT INTO feature_backlog (title, description, category, priority, status, target_version, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO feature_backlog (title, description, category, priority, status, target_version, backlog_code, github_user, developer_initials, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, default_backlog)
 
             if not is_test_environment() and self.db_path == DB_PATH:
@@ -525,6 +561,31 @@ class BaseDatabase:
                             ),
                         )
                         existing_titles.add(title)
+
+            # Backfill deterministic Multi-Developer Backlog Codes (BKL-<INITIALS>-<GH_USER>-<NNNN>)
+            from fleet.core.db.backlog import (
+                DEFAULT_GITHUB_USER,
+                derive_developer_initials,
+                format_multi_dev_backlog_code,
+                sanitize_github_user,
+            )
+            cursor.execute(
+                """
+                SELECT id, github_user, developer_initials
+                FROM feature_backlog
+                WHERE COALESCE(TRIM(backlog_code), '') = ''
+                """
+            )
+            missing_code_rows = cursor.fetchall()
+            for mrow in missing_code_rows:
+                rid = int(mrow["id"])
+                gh_u = sanitize_github_user(mrow["github_user"] or DEFAULT_GITHUB_USER)
+                ini = str(mrow["developer_initials"] or "").strip().upper() or derive_developer_initials(gh_u)
+                bcode = format_multi_dev_backlog_code(rid, gh_u, ini)
+                cursor.execute(
+                    "UPDATE feature_backlog SET backlog_code = ?, github_user = ?, developer_initials = ? WHERE id = ?",
+                    (bcode, gh_u, ini, rid),
+                )
 
             # Unsubscribed Emails table
             cursor.execute("""
@@ -867,6 +928,82 @@ class BaseDatabase:
                     reverted INTEGER DEFAULT 0,
                     created_at TEXT NOT NULL
                 )
+            """)
+
+            # SDD Governance, Gate Approvals, RL Episodes, Hook Audit & Weekly Legal Gate
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS sdd_specs (
+                    spec_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    track TEXT NOT NULL CHECK(track IN ('full_sdd', 'lite_sdd')),
+                    stage TEXT NOT NULL,
+                    risk_tier TEXT NOT NULL DEFAULT 'low',
+                    traceability_pct REAL NOT NULL DEFAULT 0.0,
+                    gnn_risk_score REAL NOT NULL DEFAULT 0.0,
+                    manifest_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS sdd_gate_approvals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    spec_id TEXT NOT NULL,
+                    stage_from TEXT NOT NULL,
+                    stage_to TEXT NOT NULL,
+                    decision TEXT NOT NULL CHECK(decision IN ('approved', 'revision_requested', 'emergency_override')),
+                    approver TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    expires_at_utc TEXT DEFAULT NULL,
+                    hmac_signature TEXT NOT NULL,
+                    created_at_utc TEXT NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS sdd_rl_episodes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    spec_id TEXT NOT NULL,
+                    stage TEXT NOT NULL,
+                    strategy_arm TEXT NOT NULL,
+                    context_json TEXT NOT NULL,
+                    reward_total REAL NOT NULL,
+                    reward_breakdown_json TEXT NOT NULL,
+                    created_at_utc TEXT NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS sdd_hook_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    hook_event TEXT NOT NULL,
+                    tool_name TEXT NOT NULL DEFAULT '',
+                    target_path TEXT NOT NULL DEFAULT '',
+                    hook_mode TEXT NOT NULL,
+                    decision TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    latency_ms REAL NOT NULL DEFAULT 0.0,
+                    spec_id TEXT NOT NULL DEFAULT '',
+                    created_at_utc TEXT NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_sdd_hook_created
+                ON sdd_hook_audit(created_at_utc DESC)
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS legal_acknowledgments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    disclaimer_version TEXT NOT NULL,
+                    disclaimer_sha256 TEXT NOT NULL,
+                    acknowledged_at_utc TEXT NOT NULL,
+                    expires_at_utc TEXT NOT NULL,
+                    confirmation_statement TEXT NOT NULL,
+                    client_surface TEXT NOT NULL DEFAULT 'afcc_web',
+                    hmac_signature TEXT NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_legal_ack_exp
+                ON legal_acknowledgments(id DESC, expires_at_utc)
             """)
 
             conn.commit()
