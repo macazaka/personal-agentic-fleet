@@ -309,3 +309,102 @@ def post_simulate_tokens(handler: Any, body: Dict[str, Any]):
         if sim_status == "exhausted":
             srv.handle_token_exhaustion(reason=body.get("reason", "Simulated token exhaustion"))
         handler._send_json({"status": "simulated", "override": sim_status})
+
+
+@router.get("/api/voice/turbo/status")
+def get_voice_turbo_status(handler: Any, parsed_url: urllib.parse.ParseResult):
+    from fleet.core.voice_turbo_router import get_voice_turbo_router
+
+    handler._send_json(get_voice_turbo_router().get_status_snapshot())
+
+
+@router.post("/api/voice/turbo/prewarm")
+def post_voice_turbo_prewarm(handler: Any, body: Dict[str, Any]):
+    from fleet.core.voice_turbo_router import get_voice_turbo_router, score_voice_prompt_complexity
+
+    payload = body if isinstance(body, dict) else {}
+    transcript = str(payload.get("transcript") or payload.get("command") or "").strip()
+    ctx_msgs = payload.get("context_messages") if isinstance(payload.get("context_messages"), list) else []
+    routing_hint = None
+    target_model = payload.get("model")
+    if transcript:
+        routing_hint = score_voice_prompt_complexity(
+            prompt=transcript,
+            context_messages=ctx_msgs,
+            active_tab=str(payload.get("active_tab") or "overview"),
+        )
+        if not target_model and routing_hint.get("tier") == "FAST_VOICE":
+            target_model = routing_hint.get("selected_model")
+    warm_res = get_voice_turbo_router().warm_pool.prewarm_async(model=str(target_model) if target_model else None)
+    handler._send_json({
+        "status": warm_res.get("status", "ok"),
+        "warm_pool": warm_res,
+        "routing_hint": routing_hint,
+    })
+
+
+@router.post("/api/voice/antigravity_fast")
+def post_voice_antigravity_fast(handler: Any, body: Dict[str, Any]):
+    from fleet.core.voice_turbo_router import get_voice_turbo_router
+
+    payload = body if isinstance(body, dict) else {}
+    prompt = str(payload.get("transcript") or payload.get("command") or payload.get("prompt") or "").strip()
+    if not prompt:
+        handler._send_json({"status": "error", "message": "Empty voice prompt"}, 400)
+        return
+    res = get_voice_turbo_router().execute_voice_antigravity_fast(
+        prompt=prompt,
+        context_messages=payload.get("context_messages") if isinstance(payload.get("context_messages"), list) else [],
+        active_tab=str(payload.get("active_tab") or "overview"),
+        images=payload.get("images") if isinstance(payload.get("images"), list) else None,
+        requested_model=payload.get("model"),
+        concise_mode=bool(payload.get("concise_mode", True)),
+        request_id=str(payload.get("request_id") or ""),
+    )
+    handler._send_json(res)
+
+
+@router.post("/api/voice/antigravity_stream")
+def post_voice_antigravity_stream(handler: Any, body: Dict[str, Any]):
+    """
+    Single-Hop Streaming NDJSON Voice-to-Antigravity Endpoint (`SDD-VOICE-TURBO-008`):
+    Emits `route` -> incremental `clause` (urgent Clause #0 for instant TTFA!) -> `delta` -> `done`
+    directly over one open HTTP stream without browser polling loops.
+    """
+    import json as _json
+    import threading as _threading
+    from fleet.core.voice_turbo_router import get_voice_turbo_router
+
+    payload = body if isinstance(body, dict) else {}
+    prompt = str(payload.get("transcript") or payload.get("command") or payload.get("prompt") or "").strip()
+    if not prompt:
+        handler._send_json({"status": "error", "message": "Empty voice prompt"}, 400)
+        return
+
+    cancel_ev = _threading.Event()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+    handler.send_header("Cache-Control", "no-cache, no-transform")
+    handler.send_header("X-Accel-Buffering", "no")
+    if hasattr(handler, "_send_security_headers"):
+        handler._send_security_headers()
+    handler.end_headers()
+
+    vtr = get_voice_turbo_router()
+    try:
+        for ev in vtr.execute_voice_antigravity_stream(
+            prompt=prompt,
+            context_messages=payload.get("context_messages") if isinstance(payload.get("context_messages"), list) else [],
+            active_tab=str(payload.get("active_tab") or "overview"),
+            images=payload.get("images") if isinstance(payload.get("images"), list) else None,
+            requested_model=payload.get("model"),
+            concise_mode=bool(payload.get("concise_mode", True)),
+            request_id=str(payload.get("request_id") or ""),
+            cancel_event=cancel_ev,
+        ):
+            line_bytes = (_json.dumps(ev, ensure_ascii=False) + "\n").encode("utf-8")
+            handler.wfile.write(line_bytes)
+            if hasattr(handler.wfile, "flush"):
+                handler.wfile.flush()
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        cancel_ev.set()

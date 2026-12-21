@@ -114,10 +114,16 @@ All source code in [`fleet/core/voice_pipeline.py`](fleet/core/voice_pipeline.py
 | **[`speechbrain/speechbrain`](https://github.com/speechbrain/speechbrain)** | `Apache-2.0` | https://spdx.org/licenses/Apache-2.0.html | Multi-condition noisy-room speaker enrollment, noise-robust feature weighting, and positive-negative contrastive background rejection |
 | **[`clovaai/voxceleb_trainer`](https://github.com/clovaai/voxceleb_trainer)** | `MIT` | https://spdx.org/licenses/MIT.html | Multi-condition acoustic augmentation and mismatched-environment speaker verification tolerance |
 | **[`webrtc` / Chromium Audio Processing Module](https://webrtc.googlesource.com/src/)** | `BSD-3-Clause` | https://spdx.org/licenses/BSD-3-Clause.html | Cascaded high-pass wind-cut, transient thunder/bang impulse suppression, and narrowband hum notch filtering architecture |
+| **[`lm-sys/RouteLLM`](https://github.com/lm-sys/RouteLLM)** | `Apache-2.0` | https://spdx.org/licenses/Apache-2.0.html | Single-pass query difficulty & context complexity routing (`FAST_VOICE` vs `BALANCED_VOICE` vs `DEEP_REASONING`) in [`fleet/core/voice_turbo_router.py`](fleet/core/voice_turbo_router.py) |
+| **[`vllm-project/semantic-router`](https://github.com/vllm-project/semantic-router)** | `Apache-2.0` | https://spdx.org/licenses/Apache-2.0.html | Sub-millisecond intent, domain, and reasoning-budget classification prior to LLM dispatch |
+| **[`google-antigravity/antigravity-sdk-python`](https://github.com/google-antigravity/antigravity-sdk-python)** | `Apache-2.0` | https://spdx.org/licenses/Apache-2.0.html | Persistent warm Antigravity session lifecycle & incremental `step_update.text_delta` NDJSON stream parsing |
+| **[`KoljaB/RealtimeVoiceChat`](https://github.com/KoljaB/RealtimeVoiceChat)** & **[`huggingface/speech-to-speech`](https://github.com/huggingface/speech-to-speech)** | `Apache-2.0` | https://spdx.org/licenses/Apache-2.0.html | Two-gear prosody-safe urgent first-clause streaming TTFA chunker & bounded sliding-window voice context pruner |
+| **[`BerriAI/litellm`](https://github.com/BerriAI/litellm)** *(Core SDK only)* | `MIT` | https://spdx.org/licenses/MIT.html | Unified direct Keep-Alive HTTPS/HTTP streaming SSE adapter pattern (strictly excluding `enterprise/` modules) |
 
 ### 🚫 Explicitly Excluded Repositories (Legal Compliance Firewall)
 During the open-source license audit, the following projects were **intentionally excluded** to preserve our strict commercial-safe Apache-2.0 guarantee:
 - **`TEN-framework/TEN-Agent`**: Excluded due to additional non-compete / hosting conditions layered onto Apache-2.0.
+- **`NotDiamond` & `Martian` commercial router cores / `BerriAI/litellm/enterprise`**: Excluded due to proprietary or enterprise-only license terms.
 - **`dscripka/openWakeWord` pre-trained model weights**: While its framework code is `Apache-2.0`, its default pre-trained weights are licensed under **`CC-BY-NC-SA-4.0`** (Non-Commercial + ShareAlike) and are **never** bundled, downloaded, or referenced for execution.
 
 See [`docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md`](docs/VOICE_PIPELINE_AND_LEGAL_COMPLIANCE.md) for the complete 20-practice engineering specification and compliance matrix.

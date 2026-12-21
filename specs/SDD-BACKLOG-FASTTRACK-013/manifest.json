@@ -1,0 +1,64 @@
+{
+  "spec_id": "SDD-BACKLOG-FASTTRACK-013",
+  "title": "Multi-System Backlog Fast-Track Accelerator (CPG TCP, GraphSAGE GNN Change-Set Lanes, Contextual RL, GraphRAG & Zero-Conflict Waves)",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "data_classification": {
+    "primary_tier": "PII_HANDLING",
+    "detected_domains": [
+      "PII"
+    ],
+    "mandatory_controls": [
+      "SYNTHETIC_TEST_FIXTURES_ONLY",
+      "PRE_TOOL_USE_PRIVACY_HOOK",
+      "DPAPI_VAULT_ENCRYPTION",
+      "ZERO_CLOUD_PII_EGRESS",
+      "PII_BLOCKLIST_SCAN"
+    ]
+  },
+  "objective_complexity": {
+    "sci_score": 0.445,
+    "tier": "OCT-2",
+    "min_research_rounds": 2,
+    "min_biverify_axes": 3
+  },
+  "required_test_pillars": [
+    "TEST-01",
+    "TEST-02",
+    "TEST-03",
+    "TEST-04",
+    "TEST-05",
+    "TEST-06",
+    "TEST-07",
+    "TEST-08",
+    "TEST-09",
+    "TEST-10",
+    "TEST-11",
+    "TEST-12"
+  ],
+  "requirements": [
+    "REQ-BFT-001",
+    "REQ-BFT-002",
+    "REQ-BFT-003",
+    "REQ-BFT-004",
+    "REQ-BFT-005",
+    "REQ-BFT-006"
+  ],
+  "planned_files": [
+    "fleet/sdd/cpg_store.py",
+    "fleet/sdd/gnn_engine.py",
+    "fleet/sdd/rl_engine.py",
+    "fleet/sdd/backlog_fasttrack.py",
+    "fleet/api/backlog_api.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/static/js/backlog.js",
+    "fleet/web/static/js/sdd.js",
+    "fleet/core/omnibar_dispatcher.py"
+  ],
+  "registered_red_tests": [
+    "tests/test_backlog_fasttrack.py::test_cpg_test_prioritization_gnn_changeset_lane_and_contextual_rl_bandit",
+    "tests/test_backlog_fasttrack.py::test_zero_conflict_wave_coloring_and_autonomous_frozen_design_fasttrack_promotion",
+    "tests/test_backlog_fasttrack.py::test_backlog_fasttrack_rest_api_polar_obsidian_ui_voice_and_biverify"
+  ]
+}

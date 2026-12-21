@@ -61,6 +61,9 @@ All code in `fleet/core/voice_pipeline.py` and `fleet/web/static/js/voice_pipeli
 | `gradio-app/fastrtc` | `MIT` | Monotonic turn-epoch stale-response guard |
 | `rhasspy/piper`, `rhasspy/wyoming`, `SYSTRAN/faster-whisper`, `snakers4/silero-vad`, `speaches-ai/speaches` | `MIT` | Natural TTS unit/symbol prosody normalization, zero-cloud CPU-first design |
 | `ricky0123/vad` | `ISC` | `280 ms` post-TTS reverb tail guard, speaking-state browser DSP CPU short-circuit |
+| `lm-sys/RouteLLM` & `vllm-project/semantic-router` | `Apache-2.0` | Single-pass prompt + conversation context complexity & thinking-effort routing (`fleet/core/voice_turbo_router.py`) |
+| `google-antigravity/antigravity-sdk-python`, `KoljaB/RealtimeVoiceChat` & `huggingface/speech-to-speech` | `Apache-2.0` | Persistent warm `stream-json` daemon pooling & two-gear urgent first-clause TTFA streaming |
+| `BerriAI/litellm` *(Core SDK only)* | `MIT` | Direct Keep-Alive HTTPS SSE streaming transport adapter pattern |
 
 ### Excluded Restrictive Repositories (Legal Firewall)
 - **`TEN-framework/TEN-Agent`**: Excluded due to additional non-compete / hosting terms layered onto Apache-2.0.

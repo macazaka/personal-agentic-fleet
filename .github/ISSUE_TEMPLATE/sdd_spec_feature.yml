@@ -38,9 +38,20 @@ body:
     attributes:
       label: Priority & Target Milestone
       options:
-        - "P1 High — Next Release Milestone (v2.26.0)"
+        - "P1 High — Next Release Milestone (v2.27.0)"
         - "P2 Medium — Upcoming Milestone"
         - "P3 Low — Future Backlog"
+    validations:
+      required: true
+  - type: dropdown
+    id: objective_complexity_and_subissues
+    attributes:
+      label: Objective Complexity Tier (OCT-1..4), Sub-Issues & Commit Cadence
+      description: "Determines mandatory Stage Deep Research rounds (LLR/HLD/LLD), 3-Gate Bi-Verify, Native Sub-Issue decomposition & manual_batch staging"
+      options:
+        - "Auto-Compute SCI (OCT-1..4) + Decompose REQ-* into Native Sub-Issues + Park in manual_batch Queue (Recommended)"
+        - "OCT-3 / OCT-4 High-Rigor (3-4 Stage Deep Research Rounds + 3-Gate Bi-Verify + Native Sub-Issues)"
+        - "per_spec Immediate Single-Spec Commit post PRE_COMMIT_SIGNOFF"
     validations:
       required: true
   - type: textarea

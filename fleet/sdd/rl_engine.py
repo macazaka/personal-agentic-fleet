@@ -97,6 +97,11 @@ class SDDRecursiveLearner:
                 4,
             ),
         }
+        if "fasttrack_speedup_x" in outcomes:
+            breakdown["fasttrack_velocity_bonus"] = round(
+                min(1.0, max(0.0, float(outcomes.get("fasttrack_speedup_x") or 0.0)) * 0.25),
+                4,
+            )
         raw_total = sum(breakdown.values())
         clamped = round(max(-10.0, min(10.0, raw_total)), 4)
         return clamped, breakdown
@@ -162,4 +167,49 @@ class SDDRecursiveLearner:
             "total_episodes": total_n,
             "mean_reward": mean_reward,
             "ucb_scores": ucb_scores,
+        }
+
+    @req("REQ-BFT-003")
+    def recommend_contextual_fasttrack_policy(self, context_features: Dict[str, Any]) -> Dict[str, Any]:
+        base_rec = self.recommend_strategy(stage="FROZEN_DESIGN")
+        raw_ucb: Dict[str, float] = dict(base_rec.get("ucb_scores") or {})
+
+        file_cnt = max(1, int(context_features.get("file_count") or 1))
+        gnn_risk = max(0.0, min(1.0, float(context_features.get("gnn_risk") or 0.15)))
+        cross_seam = bool(context_features.get("has_cross_seam", False))
+        touches_ui = bool(context_features.get("touches_ui", False))
+        prio = str(context_features.get("priority") or "P2").upper()
+        conf_w = max(0.0, min(1.0, float(context_features.get("conformal_width") or 0.16)))
+
+        norm_files = min(1.0, file_cnt / 6.0)
+        prio_w = 1.0 if prio == "P1" else (0.72 if prio == "P2" else 0.45)
+
+        contextual_bonuses: Dict[str, float] = {
+            "minimal_footprint_refactor": (1.8 if file_cnt <= 2 and gnn_risk < 0.30 else 0.2) - norm_files,
+            "seam_first_contract": (2.1 if (cross_seam or touches_ui) else 0.6) + 0.3 * prio_w,
+            "strict_graph_first": (1.7 if file_cnt >= 3 else 0.5) + 0.8 * norm_files,
+            "mutation_focused_tdd": 1.9 * gnn_risk + 0.5 * prio_w,
+            "pbt_heavy_verification": 1.8 * conf_w + 1.2 * gnn_risk,
+        }
+
+        combined_scores: Dict[str, float] = {}
+        for arm in self.ARMS:
+            emp = float(raw_ucb.get(arm, 6.5))
+            # Normalize optimistic 10.0 cold-start bonus so contextual features differentiate cleanly
+            scaled_emp = 6.5 if emp >= 9.99 and int(base_rec.get("total_episodes") or 0) < 5 else emp
+            combined_scores[arm] = round(scaled_emp + contextual_bonuses[arm], 4)
+
+        chosen = max(self.ARMS, key=lambda a: combined_scores[a])
+        return {
+            "recommended_arm": chosen,
+            "contextual_scores": combined_scores,
+            "context_vector": [
+                round(norm_files, 3),
+                round(gnn_risk, 3),
+                1.0 if cross_seam else 0.0,
+                1.0 if touches_ui else 0.0,
+                round(prio_w, 3),
+                round(conf_w, 3),
+            ],
+            "frozen_invariants_enforced": len(RLSafetyGuard.FROZEN_GOVERNANCE_KEYS) >= 7,
         }

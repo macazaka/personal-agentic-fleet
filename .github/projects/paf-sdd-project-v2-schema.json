@@ -1,0 +1,96 @@
+{
+  "schema_version": "2.0.0",
+  "project_key": "paf-sdd-lifecycle-v2",
+  "title": "Personal Agentic Fleet — 16-Stage SDD, Multi-Dev Backlog & Release Roadmap (Projects v2)",
+  "default_commit_cadence": "manual_batch",
+  "issue_hierarchy": {
+    "epic_prefix": "[SDD-EPIC]",
+    "sub_issues_rest_endpoint": "/repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
+    "dependency_detection": "cpg_planned_files_and_blast_radius_overlap"
+  },
+  "custom_fields": [
+    {
+      "id": "status",
+      "name": "Status",
+      "data_type": "SINGLE_SELECT",
+      "options": [
+        { "id": "col_research_specs", "name": "1. Research & Specs", "stages": ["DEEP_RESEARCH", "DRAFT_HLR", "APPROVED_HLR", "DRAFT_LLR", "APPROVED_LLR", "DRAFT_DESIGN", "DRAFT_MICRO_SPEC"] },
+        { "id": "col_biverified_frozen", "name": "2. Bi-Verified & Frozen", "stages": ["FROZEN_DESIGN"] },
+        { "id": "col_tdd_coding", "name": "3. TDD & Coding", "stages": ["TDD_RED", "CODING_GREEN"] },
+        { "id": "col_verified_batch", "name": "4. Verified (Batch Queue)", "stages": ["VERIFIED"] },
+        { "id": "col_signed_ci", "name": "5. Signed-Off & CI", "stages": ["PRE_COMMIT_SIGNOFF", "GIT_COMMITTED", "GITHUB_PUSHED", "GITHUB_CI_GREEN", "GITHUB_ISSUES_CLEAR"] },
+        { "id": "col_go_live", "name": "6. Go-Live", "stages": ["GO_LIVE"] }
+      ]
+    },
+    {
+      "id": "sdd_stage",
+      "name": "SDD Stage",
+      "data_type": "SINGLE_SELECT",
+      "options": [
+        "DEEP_RESEARCH", "DRAFT_HLR", "APPROVED_HLR", "DRAFT_LLR", "APPROVED_LLR",
+        "DRAFT_DESIGN", "FROZEN_DESIGN", "DRAFT_MICRO_SPEC", "TDD_RED", "CODING_GREEN",
+        "VERIFIED", "PRE_COMMIT_SIGNOFF", "GIT_COMMITTED", "GITHUB_PUSHED",
+        "GITHUB_CI_GREEN", "GITHUB_ISSUES_CLEAR", "GO_LIVE"
+      ]
+    },
+    { "id": "spec_id", "name": "Spec ID", "data_type": "TEXT" },
+    { "id": "backlog_id", "name": "Backlog ID", "data_type": "TEXT" },
+    {
+      "id": "oct_tier",
+      "name": "Objective Complexity Tier",
+      "data_type": "SINGLE_SELECT",
+      "options": ["OCT-1", "OCT-2", "OCT-3", "OCT-4"]
+    },
+    { "id": "sci_score", "name": "SCI Score", "data_type": "NUMBER" },
+    {
+      "id": "biverify_gates",
+      "name": "Bi-Verify Gates (LLR↔HLR↔HLD↔LLD)",
+      "data_type": "SINGLE_SELECT",
+      "options": ["3/3 PASS", "PENDING", "REVIEW_REQUIRED"]
+    },
+    { "id": "traceability_pct", "name": "Traceability %", "data_type": "NUMBER" },
+    { "id": "gnn_defect_risk", "name": "GNN Defect Risk", "data_type": "NUMBER" },
+    {
+      "id": "batch_cadence",
+      "name": "Batch Cadence",
+      "data_type": "SINGLE_SELECT",
+      "options": ["manual_batch (Parked)", "Batch Signed-Off", "per_spec", "Released"]
+    },
+    { "id": "target_date", "name": "Target Release Date", "data_type": "DATE" }
+  ],
+  "views": [
+    {
+      "id": "view_sdd_kanban",
+      "name": "1. SDD 16-Stage Lifecycle Kanban",
+      "layout": "BOARD_LAYOUT",
+      "group_by": "Status",
+      "sub_issues_progress": true
+    },
+    {
+      "id": "view_multidev_slice",
+      "name": "2. Multi-Developer Workload Slice",
+      "layout": "TABLE_LAYOUT",
+      "slice_by": "Assignees",
+      "columns": ["Spec ID", "Backlog ID", "SDD Stage", "Objective Complexity Tier", "Bi-Verify Gates (LLR↔HLR↔HLD↔LLD)", "Traceability %", "GNN Defect Risk"]
+    },
+    {
+      "id": "view_release_roadmap",
+      "name": "3. Release Milestone Roadmap",
+      "layout": "ROADMAP_LAYOUT",
+      "group_by": "Milestone",
+      "date_field": "Target Release Date"
+    },
+    {
+      "id": "view_manual_batch_queue",
+      "name": "4. Manual Batch Commit Staging Queue",
+      "layout": "TABLE_LAYOUT",
+      "filter": "status:\"4. Verified (Batch Queue)\",\"5. Signed-Off & CI\""
+    },
+    {
+      "id": "view_risk_triage_radar",
+      "name": "5. CPG / GNN Risk & Online Triage Radar",
+      "layout": "TABLE_LAYOUT",
+      "filter": "gnn_defect_risk:>=0.35 OR label:bug,security,codeql"
+    }
+  ]
+}

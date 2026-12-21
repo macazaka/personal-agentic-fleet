@@ -326,6 +326,9 @@ function renderBacklogList(items) {
               </button>
             ` : ''}
             ${!isUnapproved && !item.sdd_spec_id ? `
+              <button title="CPG+GNN+RL Fast-Track: auto-localize files, 3-Gate Bi-Verify specs, FROZEN_DESIGN &amp; targeted pytest" class="btn" style="font-size: 11.5px; padding: 5px 10px; border-color: rgba(16, 185, 129, 0.45); color: var(--accent-green);" onclick="fastTrackBacklogItem(${item.id})">
+                ⚡ Fast-Track
+              </button>
               <button title="Promote this backlog item into a linked SDD Spec (SDD-BKL-...)" class="btn" style="font-size: 11.5px; padding: 5px 10px; border-color: rgba(0, 242, 254, 0.35); color: var(--accent-cyan);" onclick="promoteBacklogItemToSdd(${item.id})">
                 📐 SDD Spec
               </button>
@@ -1156,6 +1159,42 @@ window.parseTriDevicePaymentReceiptFromHub = parseTriDevicePaymentReceiptFromHub
 window.triggerTriDeviceWatchNudge = triggerTriDeviceWatchNudge;
 window.saveTriDeviceAudioRouting = saveTriDeviceAudioRouting;
 window.loadTriDeviceWorkbenchStatus = loadTriDeviceWorkbenchStatus;
+
+async function fastTrackBacklogItem(backlogId) {
+  try {
+    const res = await fetch('/api/backlog/fasttrack/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backlog_ids: [backlogId], max_items: 1 })
+    });
+    if (res.ok) {
+      await fetchBacklog();
+      if (window.AFCC_SDD && typeof window.AFCC_SDD.loadSddCockpit === 'function') {
+        window.AFCC_SDD.loadSddCockpit();
+      }
+    }
+  } catch (e) {
+    console.error('Fast-track item error:', e);
+  }
+}
+
+async function fastTrackBacklogWave(waveNumber) {
+  try {
+    const res = await fetch('/api/backlog/fasttrack/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wave_number: waveNumber || 1, max_items: 3 })
+    });
+    if (res.ok) {
+      await fetchBacklog();
+    }
+  } catch (e) {
+    console.error('Fast-track wave error:', e);
+  }
+}
+
+window.fastTrackBacklogItem = fastTrackBacklogItem;
+window.fastTrackBacklogWave = fastTrackBacklogWave;
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(refreshTriDeviceHealthHub, 600);
 });

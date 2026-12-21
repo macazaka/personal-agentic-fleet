@@ -1,0 +1,61 @@
+{
+  "spec_id": "SDD-BATCH-RELEASE-010",
+  "title": "Multi-Upgrade Batched SDD Execution & User-Controlled On-Demand GitHub Commits",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "data_classification": {
+    "primary_tier": "PII_HANDLING",
+    "detected_domains": [
+      "PII"
+    ],
+    "mandatory_controls": [
+      "SYNTHETIC_TEST_FIXTURES_ONLY",
+      "PRE_TOOL_USE_PRIVACY_HOOK",
+      "DPAPI_VAULT_ENCRYPTION",
+      "ZERO_CLOUD_PII_EGRESS",
+      "PII_BLOCKLIST_SCAN"
+    ]
+  },
+  "objective_complexity": {
+    "sci_score": 0.475,
+    "tier": "OCT-2",
+    "min_research_rounds": 2,
+    "min_biverify_axes": 3
+  },
+  "required_test_pillars": [
+    "TEST-01",
+    "TEST-02",
+    "TEST-03",
+    "TEST-04",
+    "TEST-05",
+    "TEST-06",
+    "TEST-07",
+    "TEST-08",
+    "TEST-09",
+    "TEST-10",
+    "TEST-11",
+    "TEST-12"
+  ],
+  "requirements": [
+    "REQ-BAT-001",
+    "REQ-BAT-002",
+    "REQ-BAT-003",
+    "REQ-BAT-004",
+    "REQ-BAT-005",
+    "REQ-BAT-006"
+  ],
+  "planned_files": [
+    "fleet/sdd/autonomous_pipeline.py",
+    "fleet/sdd/hook_runner.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/static/js/sdd.js",
+    "fleet/core/omnibar_dispatcher.py",
+    "specs/CONSTITUTION.md"
+  ],
+  "registered_red_tests": [
+    "tests/test_sdd_batch_release.py::test_multi_upgrade_stacking_batch_telemetry_signoff_and_consolidated_golive",
+    "tests/test_sdd_batch_release.py::test_multi_spec_hook_runner_allows_stacked_upgrades_and_blocks_unsigned_batch_commits",
+    "tests/test_sdd_batch_release.py::test_batch_rest_api_polar_obsidian_ui_voice_and_biverification"
+  ]
+}

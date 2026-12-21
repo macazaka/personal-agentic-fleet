@@ -1,0 +1,59 @@
+{
+  "spec_id": "SDD-TOKEN-EFFICIENCY-012",
+  "title": "PAF Deterministic Counterfactual Token Savings vs. LLM Token Spend Ledger & Efficiency Ratios (TER%, DER%, DLM, TPMO)",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "data_classification": {
+    "primary_tier": "INTERNAL",
+    "detected_domains": [
+      "INTERNAL"
+    ],
+    "mandatory_controls": [
+      "SYNTHETIC_TEST_FIXTURES_ONLY",
+      "PRE_TOOL_USE_PRIVACY_HOOK"
+    ]
+  },
+  "objective_complexity": {
+    "sci_score": 0.4658,
+    "tier": "OCT-2",
+    "min_research_rounds": 2,
+    "min_biverify_axes": 3
+  },
+  "required_test_pillars": [
+    "TEST-01",
+    "TEST-02",
+    "TEST-03",
+    "TEST-04",
+    "TEST-05",
+    "TEST-06",
+    "TEST-07",
+    "TEST-08",
+    "TEST-09",
+    "TEST-10",
+    "TEST-11",
+    "TEST-12"
+  ],
+  "requirements": [
+    "REQ-TEF-001",
+    "REQ-TEF-002",
+    "REQ-TEF-003",
+    "REQ-TEF-004",
+    "REQ-TEF-005",
+    "REQ-TEF-006"
+  ],
+  "planned_files": [
+    "fleet/core/token_efficiency.py",
+    "fleet/core/omnibar_dispatcher.py",
+    "fleet/core/voice_turbo_router.py",
+    "fleet/api/observability_api.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/static/js/observability.js",
+    "fleet/web/static/js/sdd.js"
+  ],
+  "registered_red_tests": [
+    "tests/test_token_efficiency_metrics.py::test_deterministic_tokens_saved_vs_spent_and_efficiency_ratios",
+    "tests/test_token_efficiency_metrics.py::test_idempotent_historical_backfill_from_activity_logs",
+    "tests/test_token_efficiency_metrics.py::test_auto_instrumentation_observability_and_sdd_rest_ui_voice_and_biverify"
+  ]
+}

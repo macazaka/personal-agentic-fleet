@@ -3,14 +3,19 @@ Feature Backlog & Multi-Developer GitHub Backlog Sync API endpoints for Personal
 Traces to: `REQ-GHB-001`, `REQ-GHB-002`, `REQ-GHB-003`, `REQ-GHB-005`.
 """
 
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 import urllib.parse
 
 from fleet.api.router import router
 from fleet.core.db.backlog import DEFAULT_GITHUB_USER
 from fleet.sdd import req
+from fleet.sdd.backlog_fasttrack import BacklogFastTrackEngine
 from fleet.sdd.github_backlog_sync import GitHubBacklogSyncEngine
 import fleet.server as srv
+
+
+def _get_fasttrack_specs_root() -> Any:
+    return None
 
 
 @router.get("/api/backlog")
@@ -152,3 +157,33 @@ def post_backlog_promote_sdd(handler: Any, body: Dict[str, Any]):
         handler._send_json(res)
     except ValueError as exc:
         handler._send_json({"status": "error", "error": str(exc)}, 404)
+
+
+@router.get("/api/backlog/fasttrack/plan")
+@req("REQ-BFT-004", "REQ-BFT-006")
+def get_backlog_fasttrack_plan(handler: Any, parsed_url: urllib.parse.ParseResult) -> None:
+    qs = urllib.parse.parse_qs(parsed_url.query)
+    try:
+        lim = max(1, min(60, int((qs.get("limit") or ["20"])[0])))
+    except Exception:
+        lim = 20
+    eng = BacklogFastTrackEngine(db=srv.db, specs_root=_get_fasttrack_specs_root())
+    handler._send_json(eng.build_fasttrack_plan(limit=lim))
+
+
+@router.post("/api/backlog/fasttrack/execute")
+@req("REQ-BFT-005", "REQ-BFT-006")
+def post_backlog_fasttrack_execute(handler: Any, body: Dict[str, Any]) -> None:
+    payload = body if isinstance(body, dict) else {}
+    raw_ids = payload.get("backlog_ids")
+    b_ids: Optional[List[int]] = [int(x) for x in raw_ids] if isinstance(raw_ids, list) and raw_ids else None
+    wave_num = max(1, int(payload.get("wave_number") or 1))
+    max_items = max(1, min(10, int(payload.get("max_items") or 3)))
+    eng = BacklogFastTrackEngine(db=srv.db, specs_root=_get_fasttrack_specs_root())
+    rep = eng.fasttrack_promote_items(backlog_ids=b_ids, wave_number=wave_num, max_items=max_items)
+    srv.db.log_activity(
+        "User",
+        "backlog_fasttrack_sdd",
+        f"CPG+GNN+RL Fast-Tracked {rep['promoted_count']} backlog item(s) to FROZEN_DESIGN",
+    )
+    handler._send_json(rep)

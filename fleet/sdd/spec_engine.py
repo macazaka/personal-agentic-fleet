@@ -233,6 +233,13 @@ class SpecEngine:
             title=clean_title,
             planned_files=clean_files,
         )
+        from fleet.sdd.complexity_and_biverify import ObjectiveComplexityEngine
+        obj_comp = ObjectiveComplexityEngine().evaluate_spec_complexity(
+            spec_id=clean_spec_id,
+            title=clean_title,
+            requirements=clean_reqs,
+            planned_files=clean_files,
+        )
 
         initial_stage = "DEEP_RESEARCH" if clean_track == "full_sdd" else "DRAFT_MICRO_SPEC"
         manifest: Dict[str, Any] = {
@@ -242,6 +249,12 @@ class SpecEngine:
             "stage": initial_stage,
             "risk_tier": clean_risk,
             "data_classification": gov_cls,
+            "objective_complexity": {
+                "sci_score": obj_comp["sci_score"],
+                "tier": obj_comp["tier"],
+                "min_research_rounds": obj_comp["min_research_rounds"],
+                "min_biverify_axes": obj_comp["min_biverify_axes"],
+            },
             "required_test_pillars": [f"TEST-{idx:02d}" for idx in range(1, 13)],
             "requirements": clean_reqs,
             "planned_files": clean_files,

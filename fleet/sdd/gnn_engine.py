@@ -9,10 +9,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 import math
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from fleet.config import BASE_DIR
 from fleet.sdd import req
 from fleet.sdd.cpg_store import CPGStore
+from fleet.sdd.intelligent_systems import ConformalCalibrator
 from fleet.sdd.native_bridge import (
     D_IN,
     H_DIM,
@@ -44,15 +47,19 @@ STAGE_RISK_MULTIPLIERS: Dict[str, float] = {
     "ops": 1.10,
 }
 
+_GNN_FILE_RISK_CACHE: Dict[str, Tuple[int, float, float, List[Dict[str, Any]]]] = {}
+
 
 class SDDGNNEngine:
     """Compact CPU-native GraphSAGE defect, coupling, and seam risk predictor with causal edge attributions."""
 
+    @req("REQ-GNN-001")
     def __init__(self, cpg_store: Optional[CPGStore] = None) -> None:
         self.cpg_store = cpg_store or CPGStore()
         self.parameter_count: int = TOTAL_GNN_PARAMS
         self.weights: List[float] = self._load_or_init_weights()
 
+    @req("REQ-GNN-001")
     def _load_or_init_weights(self) -> List[float]:
         try:
             with self.cpg_store._connect() as conn:
@@ -67,6 +74,7 @@ class SDDGNNEngine:
             pass
         return default_gnn_weights()
 
+    @req("REQ-GNN-003")
     def _save_weights(self, brier_score: float) -> None:
         now = datetime.now(timezone.utc).isoformat()
         with self.cpg_store._connect() as conn:
@@ -155,6 +163,7 @@ class SDDGNNEngine:
         }
 
     @staticmethod
+    @req("REQ-GNN-003")
     def _bce_loss(preds: List[float], targets: List[float]) -> float:
         if not preds:
             return 0.0
@@ -234,4 +243,76 @@ class SDDGNNEngine:
             "initial_loss": round(float(initial_loss), 6),
             "final_loss": round(float(final_loss), 6),
             "brier_score": round(float(final_brier), 6),
+        }
+
+    @req("REQ-BFT-002")
+    def score_backlog_changeset(
+        self,
+        target_files: List[str],
+        blast_node_count: int = 0,
+        root_dir: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        eff_root = root_dir or BASE_DIR.parent
+        clean_files = [str(f).replace("\\", "/").strip() for f in target_files if str(f).strip()]
+        mean_risks: List[float] = []
+        max_risks: List[float] = []
+        all_attrs: List[Dict[str, Any]] = []
+        has_py_api = False
+        has_js_ui = False
+
+        for rel in clean_files[:6]:
+            if "/api/" in rel:
+                has_py_api = True
+            if rel.endswith((".js", ".css", ".html")):
+                has_js_ui = True
+            fp = eff_root / rel
+            if fp.is_file() and fp.stat().st_size <= 600_000:
+                st_m = fp.stat().st_mtime_ns
+                c_key = str(fp)
+                cached_r = _GNN_FILE_RISK_CACHE.get(c_key)
+                if cached_r and cached_r[0] == st_m:
+                    mean_risks.append(cached_r[1])
+                    max_risks.append(cached_r[2])
+                    all_attrs.extend(cached_r[3])
+                else:
+                    src = fp.read_text(encoding="utf-8", errors="ignore")
+                    rep = self.score_source_snippet(rel, src, self.cpg_store.detect_lang(rel), stage="coding", top_k=2)
+                    mr = float(rep["mean_risk_score"])
+                    xr = float(rep["max_risk_score"])
+                    at = list(rep.get("top_attributions") or [])
+                    if len(_GNN_FILE_RISK_CACHE) > 96:
+                        _GNN_FILE_RISK_CACHE.clear()
+                    _GNN_FILE_RISK_CACHE[c_key] = (st_m, mr, xr, at)
+                    mean_risks.append(mr)
+                    max_risks.append(xr)
+                    all_attrs.extend(at)
+            else:
+                mean_risks.append(0.14)
+                max_risks.append(0.22)
+
+        agg_mean = round(sum(mean_risks) / len(mean_risks), 4) if mean_risks else 0.14
+        agg_max = round(max(max_risks), 4) if max_risks else 0.22
+        has_cross_seam = (has_py_api and has_js_ui) or any(a.get("edge_kind") == "CROSS_SEAM" for a in all_attrs)
+        ood = min(0.55, float(max(0, blast_node_count)) / 90.0)
+        conformal = ConformalCalibrator.predict_with_interval(
+            point_score=agg_mean,
+            residuals=[0.03, 0.05, 0.08, 0.11, 0.14],
+            ood_distance=ood,
+        )
+
+        if len(clean_files) <= 2 and agg_mean < 0.35 and not has_cross_seam and blast_node_count <= 14:
+            lane = "lite_sdd_express"
+        elif agg_mean >= 0.55 or conformal["escalate_hitl"] or len(clean_files) >= 5:
+            lane = "full_sdd_deep_research"
+        else:
+            lane = "full_sdd_fast_track"
+
+        return {
+            "target_files": clean_files,
+            "mean_risk_score": agg_mean,
+            "max_risk_score": agg_max,
+            "has_cross_seam": has_cross_seam,
+            "conformal_interval": conformal,
+            "recommended_lane": lane,
+            "top_attributions": all_attrs[:4],
         }

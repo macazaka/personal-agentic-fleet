@@ -460,9 +460,24 @@
     _specLastKey = '';
   }
 
+  let _turboPrewarmLastMs = 0;
+
   function triggerSpeculativePrefetch(transcript, payloadObj) {
     const corrected = applyDomainAsrCorrections(transcript);
-    if (!isSafeSpeculativeReadOnly(corrected)) return false;
+    if (!isSafeSpeculativeReadOnly(corrected)) {
+      // Pre-warm Antigravity Voice Turbo worker during interim speech (>= 3 words, throttled 60s)
+      const words = String(corrected || '').trim().split(/\s+/).filter(Boolean);
+      const nowPre = Date.now();
+      if (words.length >= 3 && (nowPre - _turboPrewarmLastMs) > 60000) {
+        _turboPrewarmLastMs = nowPre;
+        fetch('/api/voice/turbo/prewarm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transcript: corrected })
+        }).catch(() => null);
+      }
+      return false;
+    }
     const key = _specKey(corrected);
     if (!key || key === _specLastKey) return false;
     const now = Date.now();

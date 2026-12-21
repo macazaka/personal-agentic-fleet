@@ -727,6 +727,76 @@
       );
     }).join('');
 
+    function renderIssuesAndProjectsV2Html(ipData) {
+      if (!ipData || !ipData.project_v2_board) return '';
+      const fm = ipData.feature_mapping || {};
+      const brd = ipData.project_v2_board || {};
+      const cols = brd.kanban_columns || [];
+      const views = brd.views || [];
+      const fields = brd.custom_fields || [];
+      const allFeats = fm.all_features || [];
+
+      const kanbanHtml = cols.map(function (col) {
+        const tok = col.token || 'var(--accent-cyan)';
+        const cards = (col.items || []).slice(0, 6).map(function (it) {
+          const sub = it.sub_issues_summary || { completed: 0, total: 0, percent_completed: 100 };
+          const deps = (it.blocked_by_specs || []).length > 0
+            ? '<div style="color:var(--accent-amber);font-size:9.5px;margin-top:2px;">⛓ Depends: ' + escHtml(it.blocked_by_specs.join(', ')) + '</div>'
+            : '';
+          return (
+            '<div style="padding:6px 8px;margin-top:6px;background:var(--ds-surface-1);border:1px solid var(--card-border);border-radius:var(--ds-radius-sm);font-size:10px;font-family:var(--ds-font-mono);">' +
+              '<div style="font-weight:700;color:var(--text-primary);">' + escHtml(it.spec_id) + ' <span style="color:' + tok + ';">(' + escHtml(it.oct_tier) + ')</span></div>' +
+              '<div style="color:var(--text-muted);font-size:9.5px;">Sub-Issues: ' + escHtml(sub.completed) + '/' + escHtml(sub.total) + ' (' + escHtml(sub.percent_completed) + '%) • @req ' + escHtml(it.traceability_pct) + '%</div>' +
+              '<div style="height:4px;background:var(--ds-surface-0);border-radius:var(--ds-radius-pill);margin-top:3px;overflow:hidden;">' +
+                '<div style="width:' + Math.min(100, Number(sub.percent_completed || 0)) + '%;height:100%;background:' + tok + ';"></div>' +
+              '</div>' +
+              deps +
+            '</div>'
+          );
+        }).join('') || '<div style="color:var(--text-muted);font-size:10px;margin-top:6px;">0 specs</div>';
+
+        return (
+          '<div style="padding:var(--ds-space-2);background:var(--ds-surface-0);border:1px solid ' + tok + ';border-radius:var(--ds-radius-sm);">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--ds-text-2xs);font-weight:700;color:' + tok + ';">' +
+              '<span>' + escHtml(col.name) + '</span><span>' + escHtml(col.count) + '</span>' +
+            '</div>' +
+            cards +
+          '</div>'
+        );
+      }).join('');
+
+      const featBadges = allFeats.map(function (ft) {
+        const fCol = ft.domain === 'github_issues' ? 'var(--accent-cyan)' : 'var(--accent-purple)';
+        return (
+          '<div style="padding:5px 8px;background:var(--ds-surface-0);border:1px solid var(--card-border);border-radius:var(--ds-radius-sm);font-size:10px;">' +
+            '<strong style="color:' + fCol + ';font-family:var(--ds-font-mono);">' + escHtml(ft.id) + '</strong> ' +
+            '<span style="color:var(--text-primary);font-weight:600;">' + escHtml(ft.feature) + '</span>' +
+            '<div style="color:var(--text-muted);font-size:9.5px;margin-top:2px;">' + escHtml(ft.automation_mode) + '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      return (
+        '<div style="margin-top:var(--ds-space-3);padding:var(--ds-space-3);background:var(--ds-surface-2);border-radius:var(--ds-radius-md);border:1px solid var(--accent-cyan);">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--ds-space-2);margin-bottom:var(--ds-space-2);">' +
+            '<div>' +
+              '<div style="font-size:var(--ds-text-xs);font-weight:700;color:var(--accent-cyan);">🗂️ GitHub Issues (Epics + Native Sub-Issues + CPG Dependencies) &amp; Projects v2 (6-Column Kanban • ' + escHtml(fields.length) + ' Custom Fields • ' + escHtml(views.length) + ' Views)</div>' +
+              '<div style="font-size:var(--ds-text-2xs);color:var(--text-muted);font-family:var(--ds-font-mono);">' +
+                'Mapped Features: ' + escHtml(fm.total_features || 14) + ' (7 Issues + 7 Projects v2) • Views: ' + escHtml(views.map(function (v) { return v.name; }).join(' | ')) +
+              '</div>' +
+            '</div>' +
+            '<button type="button" class="btn" onclick="window.AFCC_SDD.syncIssuesAndProjectsV2(\'stage_local\')">🗂️ Stage Issues + Sub-Issues &amp; Projects v2 Outbox</button>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:var(--ds-space-2);margin-bottom:var(--ds-space-3);">' +
+            kanbanHtml +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:var(--ds-space-2);">' +
+            featBadges +
+          '</div>' +
+        '</div>'
+      );
+    }
+
     return (
       '<div class="card" style="padding:var(--ds-space-4);margin-bottom:var(--ds-space-4);background:var(--ds-surface-1);border:1px solid var(--card-border);border-radius:var(--ds-radius-lg);">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--ds-space-2);margin-bottom:var(--ds-space-3);">' +
@@ -781,6 +851,7 @@
             '</div>' +
           '</div>'
         ) : '') +
+        renderIssuesAndProjectsV2Html(data.issues_projects) +
       '</div>'
     );
   }
@@ -894,12 +965,74 @@
       );
     }).join('');
 
+  function renderObjectiveComplexityBiverifySvg(biv) {
+    if (!biv || !biv.objective_complexity) return '';
+    const oc = biv.objective_complexity || {};
+    const gates = biv.gates || {};
+    const stRes = biv.stage_creation_research || {};
+    const g1 = gates.llr_vs_hlr || {};
+    const g2 = gates.hld_vs_llr || {};
+    const g3 = gates.lld_vs_hld || {};
+    const col1 = g1.passed ? 'var(--accent-green)' : 'var(--accent-pink)';
+    const col2 = g2.passed ? 'var(--accent-green)' : 'var(--accent-pink)';
+    const col3 = g3.passed ? 'var(--accent-green)' : 'var(--accent-pink)';
+
+    return (
+      '<div class="card" style="padding:var(--ds-space-4);margin-bottom:var(--ds-space-4);background:var(--ds-surface-1);border:1px solid var(--card-border);border-radius:var(--ds-radius-lg);">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--ds-space-2);margin-bottom:var(--ds-space-3);">' +
+          '<div>' +
+            '<div style="font-size:var(--ds-text-md);font-weight:700;color:var(--text-primary);">🔬 Objective-Complexity Stage Deep Research &amp; 3-Gate Bidirectional Verification (' + escHtml(biv.spec_id || 'SDD-BIVERIFY-009') + ')</div>' +
+            '<div style="font-size:var(--ds-text-2xs);color:var(--text-muted);font-family:var(--ds-font-mono);">' +
+              'Complexity Index SCI=' + escHtml(oc.sci_score) + ' (' + escHtml(oc.tier) + ' • ' + escHtml(oc.tier_label || '') + ') • Min Stage Research Rounds=' + escHtml(oc.min_research_rounds) +
+              ' • Stage Research (LLR/HLD/LLD): ' + (stRes.all_passed ? '100% PASS' : 'PENDING') +
+            '</div>' +
+          '</div>' +
+          '<span style="padding:var(--ds-space-1) var(--ds-space-3);border-radius:var(--ds-radius-pill);background:var(--ds-surface-2);border:1px solid var(--accent-green);color:var(--accent-green);font-size:var(--ds-text-xs);font-weight:700;">' +
+            (biv.all_passed ? '✓ 3/3 Bidirectional Gates Verified' : '⚠ Review Required') +
+          '</span>' +
+        '</div>' +
+        '<div style="background:var(--ds-surface-0);border:1px solid var(--card-border);border-radius:var(--ds-radius-md);">' +
+          '<svg viewBox="0 0 860 94" width="100%" height="88" role="img" aria-label="HLR LLR HLD LLD Bidirectional Verification">' +
+            '<rect x="18" y="22" width="150" height="50" rx="8" fill="var(--ds-surface-2)" stroke="var(--accent-cyan)" stroke-width="1.5" />' +
+            '<text x="93" y="45" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">01 HLR &amp; UX</text>' +
+            '<text x="93" y="61" text-anchor="middle" fill="var(--text-muted)" font-size="9.5">Authorized Scope</text>' +
+
+            '<line x1="172" y1="40" x2="244" y2="40" stroke="' + col1 + '" stroke-width="2" />' +
+            '<line x1="244" y1="54" x2="172" y2="54" stroke="' + col1 + '" stroke-width="2" />' +
+            '<text x="208" y="33" text-anchor="middle" fill="' + col1 + '" font-size="9" font-family="var(--ds-font-mono)">LLR↔HLR</text>' +
+
+            '<rect x="248" y="22" width="150" height="50" rx="8" fill="var(--ds-surface-2)" stroke="' + col1 + '" stroke-width="1.5" />' +
+            '<text x="323" y="45" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">02 LLR + Research</text>' +
+            '<text x="323" y="61" text-anchor="middle" fill="var(--text-muted)" font-size="9.5">SLA Bounds • 0 Orphans</text>' +
+
+            '<line x1="402" y1="40" x2="474" y2="40" stroke="' + col2 + '" stroke-width="2" />' +
+            '<line x1="474" y1="54" x2="402" y2="54" stroke="' + col2 + '" stroke-width="2" />' +
+            '<text x="438" y="33" text-anchor="middle" fill="' + col2 + '" font-size="9" font-family="var(--ds-font-mono)">HLD↔LLR</text>' +
+
+            '<rect x="478" y="22" width="150" height="50" rx="8" fill="var(--ds-surface-2)" stroke="' + col2 + '" stroke-width="1.5" />' +
+            '<text x="553" y="45" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">03 HLD + Research</text>' +
+            '<text x="553" y="61" text-anchor="middle" fill="var(--text-muted)" font-size="9.5">Containers • 0 Rogue</text>' +
+
+            '<line x1="632" y1="40" x2="696" y2="40" stroke="' + col3 + '" stroke-width="2" />' +
+            '<line x1="696" y1="54" x2="632" y2="54" stroke="' + col3 + '" stroke-width="2" />' +
+            '<text x="664" y="33" text-anchor="middle" fill="' + col3 + '" font-size="9" font-family="var(--ds-font-mono)">LLD↔HLD</text>' +
+
+            '<rect x="700" y="22" width="144" height="50" rx="8" fill="var(--ds-surface-2)" stroke="' + col3 + '" stroke-width="1.5" />' +
+            '<text x="772" y="45" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">04 LLD + Research</text>' +
+            '<text x="772" y="61" text-anchor="middle" fill="var(--text-muted)" font-size="9.5">Contracts • 0 Drift</text>' +
+          '</svg>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
     let visualCanvasHtml = '';
     if (vis) {
       if (_activeVisSubTab === 'all' || _activeVisSubTab === 'github') {
         visualCanvasHtml += renderGitHubGoLiveSvg(vis.github_visual);
       }
       if (_activeVisSubTab === 'all' || _activeVisSubTab === 'compliance') {
+        visualCanvasHtml += renderObjectiveComplexityBiverifySvg(vis.systems_visual && vis.systems_visual.biverify_audit);
         visualCanvasHtml += renderComplianceAndTestingSvg(vis.systems_visual && vis.systems_visual.compliance_matrix);
       }
       if (_activeVisSubTab === 'all' || _activeVisSubTab === 'cpg') {
@@ -912,11 +1045,96 @@
         visualCanvasHtml += renderRlBanditSvg(vis.rl_visual);
       }
       if (_activeVisSubTab === 'all' || _activeVisSubTab === 'systems') {
+        visualCanvasHtml += renderBacklogFastTrackHtml(vis.systems_visual && vis.systems_visual.fasttrack_summary);
         visualCanvasHtml += renderSystemsAndFsmSvg(vis.systems_visual);
       }
     }
 
+    function renderBacklogFastTrackHtml(ftData) {
+      if (!ftData || !Array.isArray(ftData.waves)) return '';
+      const waves = ftData.waves || [];
+      const waveCards = waves.slice(0, 4).map(function (wv) {
+        const wItems = (wv.items || []).slice(0, 4).map(function (it) {
+          return (
+            '<div style="padding:5px 7px;margin-top:5px;background:var(--ds-surface-1);border:1px solid var(--card-border);border-radius:var(--ds-radius-sm);font-size:10px;font-family:var(--ds-font-mono);">' +
+              '<div style="font-weight:700;color:var(--text-primary);">' + escHtml(it.backlog_code) + ' • Score ' + escHtml(it.fast_track_index) + '</div>' +
+              '<div style="color:var(--text-muted);font-size:9.5px;">Lane: <span style="color:var(--accent-cyan);">' + escHtml(it.recommended_lane) + '</span> • RL: <span style="color:var(--accent-green);">' + escHtml(it.rl_strategy_arm) + '</span> • GNN: ' + escHtml(it.gnn_mean_risk) + '</div>' +
+              '<div style="color:var(--text-muted);font-size:9.5px;">Files: ' + escHtml((it.target_files || []).join(', ')) + ' (-' + escHtml(it.test_time_reduction_pct) + '% test time)</div>' +
+            '</div>'
+          );
+        }).join('');
+        return (
+          '<div style="padding:var(--ds-space-3);background:var(--ds-surface-0);border:1px solid var(--accent-green);border-radius:var(--ds-radius-md);">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--ds-text-xs);font-weight:700;color:var(--accent-green);">' +
+              '<span>⚡ Wave ' + escHtml(wv.wave_number) + ' (0 File Conflicts)</span>' +
+              '<span>' + escHtml(wv.items_count) + ' item(s) • Avg ' + escHtml(wv.mean_fast_track_index) + '</span>' +
+            '</div>' +
+            '<div style="font-size:9.5px;color:var(--text-muted);font-family:var(--ds-font-mono);margin-top:2px;">TCP Suite: <code>' + escHtml(wv.wave_pytest_command) + '</code></div>' +
+            wItems +
+          '</div>'
+        );
+      }).join('') || '<div style="font-size:var(--ds-text-xs);color:var(--text-muted);">No open backlog items awaiting fast-track.</div>';
+
+      return (
+        '<div class="card" style="padding:var(--ds-space-4);margin-bottom:var(--ds-space-4);background:var(--ds-surface-1);border:1px solid var(--accent-green);border-radius:var(--ds-radius-lg);">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--ds-space-2);margin-bottom:var(--ds-space-3);">' +
+            '<div>' +
+              '<div style="font-size:var(--ds-text-md);font-weight:700;color:var(--text-primary);">🚀 CPG + GraphSAGE GNN + Contextual RL Backlog Fast-Track Wave Accelerator</div>' +
+              '<div style="font-size:var(--ds-text-2xs);color:var(--text-muted);font-family:var(--ds-font-mono);">' +
+                'Eligible Backlog Items: ' + escHtml(ftData.eligible_items_count || 0) + ' • Zero-Conflict Graph-Colored Waves: ' + escHtml(ftData.total_waves || 0) + ' • Auto 3-Gate Bi-Verify + CPG Test Prioritization ($0.00)' +
+              '</div>' +
+            '</div>' +
+            (waves.length > 0
+              ? '<button type="button" class="btn btn-primary" onclick="window.AFCC_SDD.executeFastTrackWave1()">⚡ Fast-Track Wave 1 → FROZEN_DESIGN</button>'
+              : '') +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:var(--ds-space-3);">' +
+            waveCards +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function renderBatchQueueBar(batch) {
+      if (!batch) return '';
+      const qCount = Number(batch.queued_verified_count || 0);
+      const sCount = Number(batch.signed_off_ready_count || 0);
+      const reqTotal = Number(batch.total_queued_requirements || 0);
+      const minSaved = Number(batch.estimated_ci_minutes_saved || 0);
+      const mode = String(batch.commit_cadence_mode || 'manual_batch');
+      const nextMode = mode === 'manual_batch' ? 'per_spec' : 'manual_batch';
+      const queuedPills = ((batch.queued_verified_specs || []).concat(batch.signed_off_ready_specs || [])).map(function (sp) {
+        const isSigned = sp.stage === 'PRE_COMMIT_SIGNOFF';
+        const pillCol = isSigned ? 'var(--accent-green)' : 'var(--accent-cyan)';
+        return (
+          '<span style="padding:2px 9px;border-radius:var(--ds-radius-pill);background:var(--ds-surface-2);border:1px solid ' + pillCol + ';color:' + pillCol + ';font-size:var(--ds-text-2xs);font-family:var(--ds-font-mono);">' +
+          (isSigned ? '✓ SIGNED ' : '⏸ PARKED ') + escHtml(sp.spec_id) + ' (' + escHtml(sp.requirements_count || 0) + ' reqs)</span>'
+        );
+      }).join('');
+
+      return (
+        '<div class="card" style="padding:var(--ds-space-3) var(--ds-space-4);margin-bottom:var(--ds-space-4);background:var(--ds-surface-1);border:1px solid var(--accent-cyan);border-radius:var(--ds-radius-lg);">' +
+          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--ds-space-2);">' +
+            '<div>' +
+              '<div style="font-size:var(--ds-text-sm);font-weight:700;color:var(--text-primary);">📦 Multi-Upgrade SDD Batch Queue • Cadence: <code>' + escHtml(mode) + '</code> (Commit On-Demand)</div>' +
+              '<div style="font-size:var(--ds-text-2xs);color:var(--text-muted);font-family:var(--ds-font-mono);">' +
+                'Parked VERIFIED: ' + qCount + ' • Signed-Off Ready: ' + sCount + ' • Queued @req Total: ' + reqTotal + ' • Est. Pre-Push/CI Time Saved: ~' + minSaved + ' min' +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:var(--ds-space-2);align-items:center;">' +
+              '<button type="button" class="btn" onclick="window.AFCC_SDD.toggleBatchCadenceMode(\'' + nextMode + '\')">⏱ Mode: ' + escHtml(mode) + '</button>' +
+              (qCount > 0
+                ? '<button type="button" class="btn btn-primary" onclick="window.AFCC_SDD.signOffAllBatchSpecs()">✍️ Batch Sign-Off All (' + qCount + ') Upgrades for GitHub Commit</button>'
+                : '') +
+            '</div>' +
+          '</div>' +
+          (queuedPills ? '<div style="display:flex;flex-wrap:wrap;gap:var(--ds-space-1);margin-top:var(--ds-space-2);">' + queuedPills + '</div>' : '') +
+        '</div>'
+      );
+    }
+
     setSddContainerHtml(
+      renderBatchQueueBar(st.batch_queue) +
       '<div class="card" style="padding: var(--ds-space-4); margin-bottom: var(--ds-space-4); background: var(--ds-surface-1); border: 1px solid var(--card-border); border-radius: var(--ds-radius-lg);">' +
         '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--ds-space-3);margin-bottom:var(--ds-space-3);">' +
           '<div>' +
@@ -925,6 +1143,13 @@
           '</div>' +
           '<div style="display:flex;flex-wrap:wrap;gap:var(--ds-space-2);align-items:center;">' +
             '<span style="padding:var(--ds-space-1) var(--ds-space-3);border-radius:var(--ds-radius-pill);background:var(--ds-surface-2);border:1px solid var(--accent-cyan);color:var(--accent-cyan);font-size:var(--ds-text-xs);">🤖 Zero-HITL Build + Auto Deep Research</span>' +
+            (st.token_efficiency
+              ? '<span style="padding:var(--ds-space-1) var(--ds-space-3);border-radius:var(--ds-radius-pill);background:var(--ds-surface-2);border:1px solid var(--accent-green);color:var(--accent-green);font-size:var(--ds-text-xs);">🪙 TER ' +
+                escHtml(st.token_efficiency.token_efficiency_rate_pct) + '% (' +
+                Number(st.token_efficiency.tokens_saved_total || 0).toLocaleString() + ' saved / ' +
+                Number(st.token_efficiency.tokens_spent_total || 0).toLocaleString() + ' spent • ' +
+                escHtml(st.token_efficiency.deterministic_leverage_multiplier) + 'x)</span>'
+              : '') +
             '<span style="padding:var(--ds-space-1) var(--ds-space-3);border-radius:var(--ds-radius-pill);background:var(--ds-surface-2);border:1px solid var(--accent-green);color:var(--accent-green);font-size:var(--ds-text-xs);">⚡ ' + escHtml(st.native_backend) + '</span>' +
             '<button type="button" class="btn" onclick="window.AFCC_SDD.toggleHookMode(\'' + (hookMode === 'audit_warn' ? 'hard_gate' : 'audit_warn') + '\')">🪝 Hooks: ' + escHtml(hookMode) + '</button>' +
             (active.stage === 'VERIFIED'
@@ -1057,11 +1282,55 @@
     }
   }
 
+  async function syncIssuesAndProjectsV2(syncMode) {
+    const res = await fetch('/api/sdd/github/issues_projects/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: syncMode || 'auto' }),
+    });
+    if (res.ok) {
+      await loadSddCockpit();
+    }
+  }
+
+  async function executeFastTrackWave1() {
+    const res = await fetch('/api/backlog/fasttrack/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wave_number: 1, max_items: 3 }),
+    });
+    if (res.ok) {
+      await loadSddCockpit();
+    }
+  }
+
   async function signOffForGitHubGoLive(specId) {
     const res = await fetch('/api/sdd/pre_commit_signoff', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ spec_id: specId, notes: 'Signed off by user in AFCC SDD Cockpit before Commit, Push & GitHub Go-Live' }),
+    });
+    if (res.ok) {
+      await loadSddCockpit();
+    }
+  }
+
+  async function signOffAllBatchSpecs() {
+    const res = await fetch('/api/sdd/batch/signoff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: 'User granted batched Pre-Commit Sign-Off in AFCC SDD Cockpit' }),
+    });
+    if (res.ok) {
+      await loadSddCockpit();
+    }
+  }
+
+  async function toggleBatchCadenceMode(nextMode) {
+    const res = await fetch('/api/sdd/batch/mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: nextMode }),
     });
     if (res.ok) {
       await loadSddCockpit();
@@ -1181,7 +1450,11 @@
     recordVerifiedRlEpisode: recordVerifiedRlEpisode,
     syncLiveGitHubAndIssues: syncLiveGitHubAndIssues,
     syncEntireBacklogFromSdd: syncEntireBacklogFromSdd,
+    syncIssuesAndProjectsV2: syncIssuesAndProjectsV2,
+    executeFastTrackWave1: executeFastTrackWave1,
     signOffForGitHubGoLive: signOffForGitHubGoLive,
+    signOffAllBatchSpecs: signOffAllBatchSpecs,
+    toggleBatchCadenceMode: toggleBatchCadenceMode,
     checkWeeklyLegalStatus: checkWeeklyLegalStatus,
     submitLegalAcknowledgment: submitLegalAcknowledgment,
     closeVoluntaryLegalModal: closeVoluntaryLegalModal,

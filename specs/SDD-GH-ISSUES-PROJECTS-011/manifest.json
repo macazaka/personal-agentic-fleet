@@ -1,0 +1,59 @@
+{
+  "spec_id": "SDD-GH-ISSUES-PROJECTS-011",
+  "title": "GitHub Issues (Epics, Native Sub-Issues, Dependencies, Triage) & Projects v2 (11-Field GraphQL Kanban/Roadmap) SDD Integration",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "data_classification": {
+    "primary_tier": "INTERNAL",
+    "detected_domains": [
+      "INTERNAL"
+    ],
+    "mandatory_controls": [
+      "SYNTHETIC_TEST_FIXTURES_ONLY",
+      "PRE_TOOL_USE_PRIVACY_HOOK"
+    ]
+  },
+  "objective_complexity": {
+    "sci_score": 0.4455,
+    "tier": "OCT-2",
+    "min_research_rounds": 2,
+    "min_biverify_axes": 3
+  },
+  "required_test_pillars": [
+    "TEST-01",
+    "TEST-02",
+    "TEST-03",
+    "TEST-04",
+    "TEST-05",
+    "TEST-06",
+    "TEST-07",
+    "TEST-08",
+    "TEST-09",
+    "TEST-10",
+    "TEST-11",
+    "TEST-12"
+  ],
+  "requirements": [
+    "REQ-GHIP-001",
+    "REQ-GHIP-002",
+    "REQ-GHIP-003",
+    "REQ-GHIP-004",
+    "REQ-GHIP-005",
+    "REQ-GHIP-006"
+  ],
+  "planned_files": [
+    "fleet/sdd/github_issues_projects.py",
+    "fleet/sdd/github_capabilities.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/static/js/sdd.js",
+    "fleet/core/omnibar_dispatcher.py",
+    ".github/ISSUE_TEMPLATE/sdd_spec_feature.yml",
+    ".github/projects/paf-sdd-project-v2-schema.json"
+  ],
+  "registered_red_tests": [
+    "tests/test_sdd_github_issues_projects.py::test_feature_mapping_epic_subissues_cpg_dependencies_and_project_v2_graphql",
+    "tests/test_sdd_github_issues_projects.py::test_manual_batch_outbox_live_subissue_graphql_sync_commit_trailers_and_triage",
+    "tests/test_sdd_github_issues_projects.py::test_issues_projects_rest_api_polar_obsidian_ui_capabilities_voice_and_biverify"
+  ]
+}

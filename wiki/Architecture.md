@@ -1,6 +1,6 @@
 # 🏛️ System Architecture & Microkernel Internals
 
-> **Release Version**: `v2.26.0` | **Core Modules**: `fleet/server.py`, `fleet/api/router.py`, `fleet/core/database.py`, `fleet/core/registry.py`, `fleet/core/plugin_sandbox.py`, `fleet/core/event_bus.py`
+> **Release Version**: `v2.27.0` | **Core Modules**: `fleet/server.py`, `fleet/api/router.py`, `fleet/core/database.py`, `fleet/core/registry.py`, `fleet/core/plugin_sandbox.py`, `fleet/core/event_bus.py`
 
 The **Personal Agentic Fleet** is engineered as a local-first, zero-dependency Python microkernel operating system. It combines a multi-threaded HTTP/1.1 + RFC 7233 byte-range server (`fleet/server.py`), a modular REST & SSE router (`fleet/api/router.py`), a capability-enforced plugin sandbox (`fleet/core/plugin_sandbox.py`), a thread-pooled SQLite 3 WAL storage engine (`fleet/core/database.py`), and the **4-Layer Cognitive Fleet Mind** (`fleet/core/mind/`).
 
@@ -116,7 +116,7 @@ Every agent in `fleet/agents/<agent_id>/` declares its required permissions in `
 | **`auto_improvements`** | `id INTEGER PRIMARY KEY AUTOINCREMENT` | `timestamp TEXT`, `category TEXT`, `issue_detected TEXT`, `action_taken TEXT`, `status TEXT`, `impact_score INTEGER DEFAULT 5` | Autonomous self-healing actions recorded by `AutoHealer` and `FleetSoul`. |
 
 <!-- AUTO-CORE-MODULES:START -->
-## 🧩 Live Microkernel Core Modules Inventory (`46` Modules — `v2.26.0`)
+## 🧩 Live Microkernel Core Modules Inventory (`48` Modules — `v2.27.0`)
 
 Automatically introspected from `fleet/core/*.py` on every release:
 
@@ -164,8 +164,10 @@ Automatically introspected from `fleet/core/*.py` on every release:
 | `fleet.core.startup_optimizer` | [`fleet/core/startup_optimizer.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/startup_optimizer.py) | Human-in-the-Loop (HITL) Windows Startup Optimizer for Personal Agentic Fleet (AFCC). |
 | `fleet.core.studio_phase6` | [`fleet/core/studio_phase6.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/studio_phase6.py) | Phase 6: Autonomous Multi-Source Auto-Ingestion, Grounded Agent Chat, |
 | `fleet.core.supervisor` | [`fleet/core/supervisor.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/supervisor.py) | Thread & Task Supervision Watchdog for Personal Agentic Fleet. |
+| `fleet.core.token_efficiency` | [`fleet/core/token_efficiency.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/token_efficiency.py) | PAF Deterministic Counterfactual Token Savings vs. LLM Token Spend Ledger |
 | `fleet.core.token_optimizer` | [`fleet/core/token_optimizer.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/token_optimizer.py) | Advanced Zero-Token & Cost Optimization Engine for Personal Agentic Fleet. |
 | `fleet.core.updater` | [`fleet/core/updater.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/updater.py) | GitHub Version Checking, Native Notifications & 1-Click Update Engine |
 | `fleet.core.voice_pipeline` | [`fleet/core/voice_pipeline.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/voice_pipeline.py) | Next-Gen Mahadev Voice Pipeline v3 Core for Personal Agentic Fleet (AFCC). |
+| `fleet.core.voice_turbo_router` | [`fleet/core/voice_turbo_router.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/voice_turbo_router.py) | Ultra-Low-Latency Voice-to-Antigravity Streaming API & Context-Aware Complexity Router (`SDD-VOICE-TURBO-008`). |
 | `fleet.core.yaml_helper` | [`fleet/core/yaml_helper.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/core/yaml_helper.py) | Pure-Python zero-dependency YAML parser and serializer for Personal Agentic Fleet. |
 <!-- AUTO-CORE-MODULES:END -->

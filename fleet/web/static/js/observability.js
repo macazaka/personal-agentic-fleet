@@ -132,7 +132,16 @@
       const hypCount = Number(kpis.hypotheses_tracked ?? (Array.isArray(ov.hypothesis_board) ? ov.hypothesis_board.length : 0));
       const leadTotal = Number(kpis.lead_metrics_total ?? 0);
       const lagTotal = Number(kpis.lag_metrics_total ?? 0);
+      const tef = ov.token_efficiency || {};
+      const tSaved = Number(tef.tokens_saved_total ?? 0);
+      const tSpent = Number(tef.tokens_spent_total ?? 0);
+      const terPct = Number(tef.token_efficiency_rate_pct ?? 100);
+      const derPct = Number(tef.deterministic_execution_ratio_pct ?? 100);
+      const dlmVal = Number(tef.deterministic_leverage_multiplier ?? 1);
+      const tpmoVal = Number(tef.tokens_per_outcome ?? 0);
       const cards = [
+        { lbl: 'Tokens Saved (Deterministic)', val: tSaved.toLocaleString(), sub: `TER ${terPct}% · DER ${derPct}% · Grade ${tef.efficiency_grade || 'A+'}`, color: '#34d399' },
+        { lbl: 'Tokens Spent (PAF LLM)', val: tSpent.toLocaleString(), sub: `${dlmVal}x Leverage · ${tpmoVal} tok/outcome`, color: '#38bdf8' },
         { lbl: 'Monitored Features & Agents', val: kpis.monitored_features ?? 0, sub: `${leadTotal} Lead · ${lagTotal} Lag · ${kpis.total_samples_stored ?? 0} samples`, color: '#38bdf8' },
         { lbl: 'Open Alerts & Warnings', val: openAlerts, sub: openCrit > 0 ? `${openCrit} critical/alert threshold(s) active` : 'All fleet thresholds within SLA', color: openCrit > 0 ? '#fb7185' : (openAlerts > 0 ? '#fbbf24' : '#34d399') },
         { lbl: 'Verified Causal Issues', val: kpis.verified_causal_issues ?? 0, sub: `${hypCount} fleet hypotheses tested (5-gate)`, color: '#fbbf24' },

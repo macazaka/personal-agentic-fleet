@@ -11,8 +11,10 @@ import urllib.parse
 from typing import Any, Dict
 
 import fleet.server as srv
-from fleet.api.router import ApiRouter
+from fleet.api.router import ApiRouter, router as global_router
 from fleet.core.observability_brain import observability_brain
+from fleet.core.token_efficiency import get_token_efficiency_engine
+from fleet.sdd import req
 
 router = ApiRouter()
 
@@ -31,7 +33,9 @@ def get_observability_overview_endpoint(handler: Any, parsed_url: urllib.parse.P
         agent_registry=reg,
         force=force,
     )
-    handler._send_json(digest)
+    enriched = dict(digest) if isinstance(digest, dict) else {"status": "ok"}
+    enriched["token_efficiency"] = get_token_efficiency_engine(db=db_inst).get_efficiency_report()
+    handler._send_json(enriched)
 
 
 @router.get("/api/observability/feature")
@@ -307,3 +311,53 @@ def post_observability_hypothesis_promote_endpoint(handler: Any, body: Dict[str,
     )
     status_code = 200 if res.get("status") == "ok" else 400
     handler._send_json(res, status=status_code)
+
+
+@router.get("/api/observability/token_efficiency")
+@req("REQ-TEF-003", "REQ-TEF-006")
+def get_observability_token_efficiency_endpoint(handler: Any, parsed_url: urllib.parse.ParseResult) -> None:
+    """Returns PAF deterministic tokens saved vs LLM tokens spent and all Lead/Lag efficiency ratios."""
+    qs = urllib.parse.parse_qs(parsed_url.query)
+    try:
+        days = int((qs.get("window_days") or ["30"])[0])
+    except Exception:
+        days = 30
+    db_inst = getattr(srv, "db", None)
+    rep = get_token_efficiency_engine(db=db_inst).get_efficiency_report(window_days=days)
+    handler._send_json(rep)
+
+
+@router.post("/api/observability/token_efficiency/record")
+@req("REQ-TEF-001", "REQ-TEF-002", "REQ-TEF-006")
+def post_observability_token_efficiency_record_endpoint(handler: Any, body: Dict[str, Any]) -> None:
+    """Records a deterministic token-saving event or an LLM token-spend event into the PAF efficiency ledger."""
+    payload = body if isinstance(body, dict) else {}
+    kind = str(payload.get("kind") or "saved").strip().lower()
+    db_inst = getattr(srv, "db", None)
+    eng = get_token_efficiency_engine(db=db_inst)
+    if kind == "spent":
+        rec = eng.record_llm_tokens_spent(
+            subsystem=str(payload.get("subsystem") or "custom_agent"),
+            model=str(payload.get("model") or "gemini-4-hydrogen-low"),
+            tier=str(payload.get("tier") or "BALANCED_VOICE"),
+            input_tokens=int(payload.get("input_tokens") or 0),
+            output_tokens=int(payload.get("output_tokens") or 0),
+            reasoning_tokens=int(payload.get("reasoning_tokens") or 0),
+            prompt_chars=int(payload.get("prompt_chars") or 0),
+            reply_chars=int(payload.get("reply_chars") or 0),
+            compressed_tokens_saved=int(payload.get("compressed_tokens_saved") or 0),
+            provider_exact=bool(payload.get("provider_exact", False)),
+        )
+    else:
+        raw_saved = payload.get("saved_tokens")
+        rec = eng.record_deterministic_savings(
+            category=str(payload.get("category") or "voice_fast_intent"),
+            subsystem=str(payload.get("subsystem") or "fleet_core"),
+            saved_tokens=int(raw_saved) if raw_saved is not None else None,
+            payload_chars=int(payload.get("payload_chars") or 0),
+            savings_source=str(payload.get("savings_source") or "deterministic_tier0"),
+        )
+    handler._send_json({"status": "ok", "recorded": rec, "summary": eng.get_efficiency_report()})
+
+
+global_router.include_router(router)

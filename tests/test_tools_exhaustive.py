@@ -296,12 +296,19 @@ def test_preflight_gate_documentation_integrity(tmp_path):
 
 
 def test_preflight_gate_runner():
+    mock_isc_pass = {
+        "status": "PASS",
+        "integration_seam_coverage_pct": 100.0,
+        "seams_verified": 31,
+        "seams_total": 31,
+    }
     # 1. Full pass
     with patch.object(pfg, "run_fleet_doctor", return_value={"status": "PASS", "python_version": "3.14.7", "security_score": 100}), \
          patch.object(pfg, "run_security_scan", return_value={"status": "PASS", "total_findings": 0}), \
          patch.object(pfg, "verify_agent_package_isolation", return_value={"status": "PASS", "verified_agents": 5}), \
          patch.object(pfg, "verify_documentation_integrity", return_value={"status": "PASS", "verified_files": 13, "total_required": 13}), \
          patch.object(pfg, "verify_static_type_integrity", return_value={"status": "PASS", "detail": "0 errors"}), \
+         patch("fleet.tools.integration_coverage.run_mandatory_integration_suite", return_value=mock_isc_pass), \
          patch("subprocess.run", return_value=MagicMock(returncode=0)):
         assert pfg.run_preflight_gate() == 0
 
@@ -335,12 +342,13 @@ def test_preflight_gate_runner():
          patch.object(pfg, "verify_static_type_integrity", return_value={"status": "FAIL", "errors": ["Type error"]}):
         assert pfg.run_preflight_gate() == 1
 
-    # 7. Stage 6 Tests fail
+    # 7. Stage 6/7 Tests fail
     with patch.object(pfg, "run_fleet_doctor", return_value={"status": "PASS", "python_version": "3.14.7", "security_score": 100}), \
          patch.object(pfg, "run_security_scan", return_value={"status": "PASS", "total_findings": 0}), \
          patch.object(pfg, "verify_agent_package_isolation", return_value={"status": "PASS", "verified_agents": 5}), \
          patch.object(pfg, "verify_documentation_integrity", return_value={"status": "PASS", "verified_files": 13, "total_required": 13}), \
          patch.object(pfg, "verify_static_type_integrity", return_value={"status": "PASS", "detail": "0 errors"}), \
+         patch("fleet.tools.integration_coverage.run_mandatory_integration_suite", return_value=mock_isc_pass), \
          patch("subprocess.run", return_value=MagicMock(returncode=2)):
         assert pfg.run_preflight_gate() == 2
 

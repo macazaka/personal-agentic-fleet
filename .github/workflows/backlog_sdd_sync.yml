@@ -46,6 +46,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python -m fleet.sdd.github_backlog_sync --mode pull_and_manifest
+          python -m fleet.sdd.github_issues_projects --mode stage_local
 
       - name: Audit All 10 GitHub SDD Capabilities, Export SARIF v2.1.0 & Publish Job Summary
         shell: bash

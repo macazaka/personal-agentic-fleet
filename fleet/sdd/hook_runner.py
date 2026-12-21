@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 import sys
 import time
@@ -21,6 +22,7 @@ from fleet.sdd.cpg_store import CPGStore
 from fleet.sdd.gnn_engine import SDDGNNEngine
 from fleet.sdd.native_bridge import scan_design_tokens_and_secrets
 
+logger = logging.getLogger(__name__)
 PROJECT_ROOT = BASE_DIR.parent
 HOOK_POLICY_PATH = DATA_DIR / "sdd_hook_policy.json"
 
@@ -50,17 +52,19 @@ _STATIC_SESSION_START_STDOUT = (
 )
 
 
+@req("REQ-HOOK-001")
 def get_hook_policy() -> Dict[str, Any]:
     if HOOK_POLICY_PATH.is_file():
         try:
             data = json.loads(HOOK_POLICY_PATH.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("mode") in ("audit_warn", "hard_gate"):
                 return data
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Hook policy read fallback: %s", exc)
     return {"mode": "audit_warn", "destructive_cmd_hard_block": True}
 
 
+@req("REQ-HOOK-001")
 def set_hook_policy(mode: str) -> Dict[str, Any]:
     if mode not in ("audit_warn", "hard_gate"):
         raise ValueError("Hook mode must be 'audit_warn' or 'hard_gate'")
@@ -70,7 +74,7 @@ def set_hook_policy(mode: str) -> Dict[str, Any]:
     return policy
 
 
-@req("REQ-HOOK-001")
+@req("REQ-HOOK-001", "REQ-BAT-002")
 def evaluate_antigravity_hook(
     event: str,
     payload: Dict[str, Any],
@@ -84,7 +88,7 @@ def evaluate_antigravity_hook(
     policy = get_hook_policy()
     mode = mode_override or str(policy.get("mode") or "audit_warn")
 
-    specs = eff_db.list_sdd_specs(limit=5)
+    specs = eff_db.list_sdd_specs(limit=50)
     active_spec = specs[0] if specs else None
     active_spec_id = str(active_spec["spec_id"]) if active_spec else "NONE"
     active_stage = str(active_spec["stage"]) if active_spec else "NO_SPEC"
@@ -124,8 +128,8 @@ def evaluate_antigravity_hook(
                 state_file.parent.mkdir(parents=True, exist_ok=True)
                 st[conv_id] = f"{active_spec_id}:{active_stage}:{mode}"
                 state_file.write_text(json.dumps(st), encoding="utf-8")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("PreInvocation hook state skipped: %s", exc)
         return {}
 
     if event == "PreToolUse":
@@ -152,8 +156,8 @@ def evaluate_antigravity_hook(
                     )
                     return {"decision": "deny", "reason": reason}
 
-            # Hard-gate `git commit`, `git push`, and `gh release` on single User Pre-Commit Sign-Off
-            # (Enforced in BOTH audit_warn and hard_gate modes so no agent ever commits/pushes without user sign-off!)
+            # Hard-gate `git commit`, `git push`, and `gh release` on User Pre-Commit Sign-Off across ALL queued specs
+            # (Enforced in BOTH audit_warn and hard_gate modes so no agent ever commits/pushes unsigned upgrades!)
             low_cmd = cmd_line.lower()
             if "git commit" in low_cmd or "git push" in low_cmd or "gh release" in low_cmd:
                 signed_off_stages = (
@@ -164,7 +168,9 @@ def evaluate_antigravity_hook(
                     "GITHUB_ISSUES_CLEAR",
                     "GO_LIVE",
                 )
-                if active_stage not in signed_off_stages:
+                signed_or_live = [s for s in specs if str(s.get("stage")) in signed_off_stages]
+                unsigned_active = [s for s in specs if str(s.get("stage")) not in signed_off_stages]
+                if not signed_or_live or len(unsigned_active) > 0:
                     reason = _STATIC_HOOK_REASONS[1]
                     eff_db.record_sdd_hook_audit(
                         hook_event="PreToolUse",
@@ -242,7 +248,22 @@ def evaluate_antigravity_hook(
                 if has_approved_spec_override is not None:
                     spec_ok = bool(has_approved_spec_override)
                 else:
-                    spec_ok = active_stage in ("FROZEN_DESIGN", "TDD_RED", "CODING_GREEN", "VERIFIED")
+                    post_build_stages = (
+                        "VERIFIED",
+                        "PRE_COMMIT_SIGNOFF",
+                        "GIT_COMMITTED",
+                        "GITHUB_PUSHED",
+                        "GITHUB_CI_GREEN",
+                        "GITHUB_ISSUES_CLEAR",
+                        "GO_LIVE",
+                    )
+                    in_flight_specs = [s for s in specs if str(s.get("stage")) not in post_build_stages]
+                    verified_queued_specs = [s for s in specs if str(s.get("stage")) == "VERIFIED"]
+                    authorized_edit_stages = ("FROZEN_DESIGN", "TDD_RED", "CODING_GREEN")
+                    if in_flight_specs:
+                        spec_ok = all(str(s.get("stage")) in authorized_edit_stages for s in in_flight_specs)
+                    else:
+                        spec_ok = len(verified_queued_specs) > 0
 
                 if not spec_ok:
                     reason = _STATIC_HOOK_REASONS[4]
@@ -274,8 +295,8 @@ def evaluate_antigravity_hook(
                 try:
                     from fleet.tools.github_pipeline_sentinel import spawn_detached_post_push_sentinel
                     spawn_detached_post_push_sentinel()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Post-push sentinel spawn skipped: %s", exc)
                 eff_db.record_sdd_hook_audit(
                     hook_event="PostToolUse",
                     tool_name="run_command",
@@ -329,6 +350,7 @@ def evaluate_antigravity_hook(
     return {}
 
 
+@req("REQ-HOOK-001", "REQ-BAT-002")
 def _serialize_untainted_hook_stdout(out: Dict[str, Any]) -> str:
     """Serializes hook responses strictly from compile-time constant decisions and reasons."""
     if "decision" in out:
@@ -344,6 +366,7 @@ def _serialize_untainted_hook_stdout(out: Dict[str, Any]) -> str:
     return "{}"
 
 
+@req("REQ-HOOK-001")
 def main() -> int:
     parser = argparse.ArgumentParser(description="PAF Antigravity SDD Lifecycle Hook Runner")
     parser.add_argument("--event", required=True, help="Hook event name")

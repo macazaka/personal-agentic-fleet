@@ -469,10 +469,12 @@ def run_online_ci_sdd_gate() -> Dict[str, Any]:
     tr = eng.verify_traceability("SDD-PILOT-001")
 
     from fleet.sdd.compliance_and_testing import SDDTestingAssuranceMatrix
+    from fleet.sdd.complexity_and_biverify import BidirectionalSpecVerifier
     from fleet.sdd.github_capabilities import GitHubSDDCapabilitiesManager
     from fleet.sdd.spec_engine import SDD_STAGES
     cap_audit = GitHubSDDCapabilitiesManager(db=eng.db).audit_all_capabilities()
     comp_matrix = SDDTestingAssuranceMatrix().evaluate_12_pillar_assurance_matrix()
+    biv_rep = BidirectionalSpecVerifier(db=eng.db).audit_spec_full_biverification("SDD-BIVERIFY-009")
     checks = {
         "constitution_present": (PROJECT_ROOT / "specs" / "CONSTITUTION.md").is_file(),
         "fsm_16_stage_valid": bool(fsm.get("valid")) and fsm.get("reachable_count") == len(SDD_STAGES),
@@ -482,6 +484,7 @@ def run_online_ci_sdd_gate() -> Dict[str, Any]:
         "all_10_github_sdd_capabilities_compliant": bool(cap_audit.get("all_compliant")),
         "pii_pci_phi_zero_leak": bool(comp_matrix["privacy_audit"]["clean"]),
         "twelve_pillar_test_matrix_100": bool(comp_matrix["all_passed"]),
+        "objective_complexity_biverify_100": bool(biv_rep.get("all_passed")),
     }
     passed = all(checks.values())
     return {

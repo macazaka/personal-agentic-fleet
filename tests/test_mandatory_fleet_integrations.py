@@ -964,6 +964,59 @@ def test_seam_30_sdd_engine_cpg_gnn_rl_hooks_and_weekly_legal_gate():
     ) is True
     assert sent[-1]["status"] == "ok"
     assert sent[-1]["governance_model"] == "zero_midstream_hitl_single_pre_commit_signoff"
+    assert "batch_queue" in sent[-1]
+
+    assert router.dispatch_get(
+        handler,
+        "/api/sdd/batch/status",
+        urllib.parse.urlparse("/api/sdd/batch/status"),
+    ) is True
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["commit_cadence_mode"] in ("manual_batch", "per_spec")
+
+    post_voice_converse_endpoint(handler, {"transcript": "Mahadev show SDD batch queue status"})
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["normalized_command"] == "sdd:batch_status"
+    assert sent[-1]["tokens_used"] == 0
+
+    assert router.dispatch_get(
+        handler,
+        "/api/sdd/github/issues_projects",
+        urllib.parse.urlparse("/api/sdd/github/issues_projects"),
+    ) is True
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["feature_mapping"]["total_features"] == 14
+
+    post_voice_converse_endpoint(handler, {"transcript": "Mahadev show GitHub Issues and Projects SDD board"})
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["normalized_command"] == "sdd:issues_projects"
+    assert sent[-1]["tokens_used"] == 0
+
+    assert router.dispatch_get(
+        handler,
+        "/api/observability/token_efficiency",
+        urllib.parse.urlparse("/api/observability/token_efficiency"),
+    ) is True
+    assert sent[-1]["status"] == "ok"
+    assert "token_efficiency_rate_pct" in sent[-1]
+
+    post_voice_converse_endpoint(handler, {"transcript": "Mahadev how many tokens has PAF saved and spent"})
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["normalized_command"] == "observability:token_efficiency"
+    assert sent[-1]["tokens_used"] == 0
+
+    assert router.dispatch_get(
+        handler,
+        "/api/backlog/fasttrack/plan",
+        urllib.parse.urlparse("/api/backlog/fasttrack/plan"),
+    ) is True
+    assert sent[-1]["status"] == "ok"
+    assert "waves" in sent[-1]
+
+    post_voice_converse_endpoint(handler, {"transcript": "Mahadev fast-track backlog changes with CPG GNN and RL"})
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["normalized_command"] == "backlog:fasttrack"
+    assert sent[-1]["tokens_used"] == 0
 
     post_voice_converse_endpoint(handler, {"transcript": "Mahadev check GitHub pipelines and online issues"})
     assert sent[-1]["status"] == "ok"
@@ -1009,6 +1062,78 @@ def test_seam_30_sdd_engine_cpg_gnn_rl_hooks_and_weekly_legal_gate():
     assert sent[-1]["status"] == "ok"
     assert sent[-1]["normalized_command"] == "sdd:compliance_matrix"
     assert sent[-1]["tokens_used"] == 0
+
+    assert router.dispatch_get(
+        handler,
+        "/api/sdd/biverify",
+        urllib.parse.urlparse("/api/sdd/biverify?spec_id=SDD-BIVERIFY-009"),
+    ) is True
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["all_passed"] is True
+
+    post_voice_converse_endpoint(handler, {"transcript": "Mahadev verify LLR against HLR and HLD against LLD"})
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["normalized_command"] == "sdd:biverify"
+    assert sent[-1]["tokens_used"] == 0
+
+
+@integration_seam("voice_turbo_complexity_router_to_antigravity_stream")
+def test_seam_31_voice_turbo_complexity_router_to_antigravity_stream():
+    import io
+    import fleet.server as srv  # noqa: F401
+    from fleet.api.router import router
+    from fleet.api.settings_api import post_voice_converse_endpoint
+
+    handler, sent = _make_api_capture()
+    handler.wfile = io.BytesIO()
+    handler.send_response = lambda code: None
+    handler.send_header = lambda k, v: None
+    handler._send_security_headers = lambda *a, **kw: None
+    handler.end_headers = lambda: None
+
+    # 1. Mahadev Voice open-ended prompt attaches real context-aware voice_turbo_routing metadata
+    post_voice_converse_endpoint(
+        handler,
+        {
+            "transcript": "Explain why connection pooling reduces latency in two sentences",
+            "routing_mode": "antigravity",
+        },
+    )
+    assert sent[-1]["status"] == "ok"
+    assert isinstance(sent[-1].get("voice_turbo_routing"), dict)
+    assert sent[-1]["voice_turbo_routing"]["tier"] == "FAST_VOICE"
+
+    # 2. Single-hop streaming API (/api/voice/antigravity_stream) executes end-to-end without mocks
+    assert router.dispatch_post(
+        handler,
+        "/api/voice/antigravity_stream",
+        {
+            "transcript": "Explain why connection pooling reduces latency in two sentences",
+            "context_messages": [],
+            "active_tab": "antigravity",
+            "concise_mode": True,
+        },
+    ) is True
+    lines = [json.loads(ln) for ln in handler.wfile.getvalue().decode("utf-8").splitlines() if ln.strip()]
+    assert lines[0]["type"] == "route"
+    assert lines[-1]["type"] == "done"
+    assert lines[-1]["status"] == "ok"
+
+    # 3. Single-hop fast JSON API (/api/voice/antigravity_fast) hits semantic voice cache & status API works
+    assert router.dispatch_post(
+        handler,
+        "/api/voice/antigravity_fast",
+        {"transcript": "Explain why connection pooling reduces latency in two sentences"},
+    ) is True
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["cache_hit"] is True
+
+    assert router.dispatch_get(
+        handler,
+        "/api/voice/turbo/status",
+        urllib.parse.urlparse("/api/voice/turbo/status"),
+    ) is True
+    assert sent[-1]["status"] == "ok"
 
 
 # ===========================================================================

@@ -1,0 +1,54 @@
+{
+  "spec_id": "SDD-BIVERIFY-009",
+  "title": "Mandatory Objective-Complexity Deep Research & 3-Gate Bidirectional Specification Verification",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "data_classification": {
+    "primary_tier": "INTERNAL",
+    "detected_domains": [
+      "INTERNAL"
+    ],
+    "mandatory_controls": [
+      "SYNTHETIC_TEST_FIXTURES_ONLY",
+      "PRE_TOOL_USE_PRIVACY_HOOK"
+    ]
+  },
+  "required_test_pillars": [
+    "TEST-01",
+    "TEST-02",
+    "TEST-03",
+    "TEST-04",
+    "TEST-05",
+    "TEST-06",
+    "TEST-07",
+    "TEST-08",
+    "TEST-09",
+    "TEST-10",
+    "TEST-11",
+    "TEST-12"
+  ],
+  "requirements": [
+    "REQ-BIV-001",
+    "REQ-BIV-002",
+    "REQ-BIV-003",
+    "REQ-BIV-004",
+    "REQ-BIV-005",
+    "REQ-BIV-006",
+    "REQ-BIV-007"
+  ],
+  "planned_files": [
+    "fleet/sdd/complexity_and_biverify.py",
+    "fleet/sdd/spec_engine.py",
+    "fleet/sdd/autonomous_pipeline.py",
+    "fleet/sdd/github_devops_gate.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/static/js/sdd.js",
+    "fleet/core/omnibar_dispatcher.py"
+  ],
+  "registered_red_tests": [
+    "tests/test_sdd_complexity_biverify.py::test_objective_complexity_index_eight_dimensions_and_stage_research_rules",
+    "tests/test_sdd_complexity_biverify.py::test_three_bidirectional_verification_gates_catch_forward_and_reverse_defects",
+    "tests/test_sdd_complexity_biverify.py::test_real_specs_pipeline_ci_gate_api_visualizer_and_voice_biverification"
+  ]
+}

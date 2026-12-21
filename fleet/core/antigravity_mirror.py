@@ -3531,6 +3531,7 @@ def _execute_agy_or_fallback(
     request_id: str = "",
     thread_id: str = "main",
     effort: Optional[str] = None,
+    _skip_voice_turbo: bool = False,
 ) -> Any:
     t_start = time.perf_counter()
     from fleet.core.token_optimizer import compress_prompt, select_optimal_model_tier
@@ -3541,12 +3542,28 @@ def _execute_agy_or_fallback(
     agy_exe = Path(agy_home) / ".gemini" / "bin" / ("agy.exe" if os.name == "nt" else "agy")
     compressed = compress_prompt(prompt_text)
     clean_prompt = compressed["text"]
-    requested_model = model or get_active_model()
-    if requested_model and requested_model != "auto":
-        target_model = requested_model
+    if voice_origin and not _skip_voice_turbo and (not model or model == "auto"):
+        try:
+            from fleet.core.voice_turbo_router import score_voice_prompt_complexity
+            v_dec = score_voice_prompt_complexity(
+                prompt=clean_prompt,
+                has_images=bool(images),
+                available_models=get_available_models(),
+            )
+            target_model = str(v_dec["selected_model"])
+            if not effort:
+                effort = str(v_dec["selected_effort"])
+        except Exception:
+            requested_model = model or get_active_model()
+            th_pct = get_token_health().get("percent_used", 0.0)
+            target_model = select_optimal_model_tier(clean_prompt, requested_model, token_usage_pct=th_pct)
     else:
-        th_pct = get_token_health().get("percent_used", 0.0)
-        target_model = select_optimal_model_tier(clean_prompt, requested_model, token_usage_pct=th_pct)
+        requested_model = model or get_active_model()
+        if requested_model and requested_model != "auto":
+            target_model = requested_model
+        else:
+            th_pct = get_token_health().get("percent_used", 0.0)
+            target_model = select_optimal_model_tier(clean_prompt, requested_model, token_usage_pct=th_pct)
 
     full_prompt = clean_prompt
     if voice_origin:

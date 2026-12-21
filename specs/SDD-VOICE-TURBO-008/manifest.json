@@ -1,0 +1,56 @@
+{
+  "spec_id": "SDD-VOICE-TURBO-008",
+  "title": "Ultra-Low-Latency Voice-to-Antigravity Streaming API & Context-Aware Complexity Router",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "medium",
+  "data_classification": {
+    "primary_tier": "INTERNAL",
+    "detected_domains": [
+      "INTERNAL"
+    ],
+    "mandatory_controls": [
+      "SYNTHETIC_TEST_FIXTURES_ONLY",
+      "PRE_TOOL_USE_PRIVACY_HOOK"
+    ]
+  },
+  "required_test_pillars": [
+    "TEST-01",
+    "TEST-02",
+    "TEST-03",
+    "TEST-04",
+    "TEST-05",
+    "TEST-06",
+    "TEST-07",
+    "TEST-08",
+    "TEST-09",
+    "TEST-10",
+    "TEST-11",
+    "TEST-12"
+  ],
+  "requirements": [
+    "REQ-VTR-001",
+    "REQ-VTR-002",
+    "REQ-VTR-003",
+    "REQ-VTR-004",
+    "REQ-VTR-005",
+    "REQ-VTR-006",
+    "REQ-VTR-007",
+    "REQ-VTR-008"
+  ],
+  "planned_files": [
+    "fleet/core/voice_turbo_router.py",
+    "fleet/api/antigravity_api.py",
+    "fleet/core/omnibar_dispatcher.py",
+    "fleet/core/antigravity_mirror.py",
+    "fleet/web/static/js/antigravity.js",
+    "fleet/web/static/js/voice_pipeline.js"
+  ],
+  "registered_red_tests": [
+    "tests/test_voice_turbo_router.py::test_context_aware_voice_complexity_router_tiers_and_context_carryover",
+    "tests/test_voice_turbo_router.py::test_two_gear_urgent_clause_stream_accumulator_ttfa_and_prosody",
+    "tests/test_voice_turbo_router.py::test_warm_antigravity_daemon_multi_turn_reuse_and_bounded_context_pruning",
+    "tests/test_voice_turbo_router.py::test_single_hop_voice_antigravity_api_endpoints_and_semantic_cache_integration",
+    "tests/test_voice_turbo_router.py::test_frontend_single_hop_stream_wiring_barge_in_and_osi_license_attributions"
+  ]
+}

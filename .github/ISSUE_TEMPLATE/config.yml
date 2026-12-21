@@ -6,4 +6,8 @@ contact_links:
   - name: 💬 Community Discussions & Q&A
     url: https://github.com/macazaka/personal-agentic-fleet/discussions
     about: Ask questions, share ideas, and discuss health protocols or custom agents.
+  - name: 📐 SDD Architecture RFCs & Projects v2 Roadmap
+    url: https://github.com/macazaka/personal-agentic-fleet/projects
+    about: Review 16-Stage SDD Epics, Native Sub-Issues, Objective-Complexity Bi-Verify status, and Multi-Developer Projects v2 roadmaps.
+
 

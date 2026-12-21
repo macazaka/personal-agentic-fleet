@@ -1732,6 +1732,155 @@ let agFanoutMode = 'arena'; // 'arena' | 'swarm'
       });
     }
 
+    async function streamVoiceToAntigravityLive(opts) {
+      const cfg = opts || {};
+      const rawCommand = String(cfg.command || '').trim();
+      if (!rawCommand) return false;
+      if (window._agVoiceTurboStreamController) {
+        try { window._agVoiceTurboStreamController.abort(); } catch (e) {}
+        window._agVoiceTurboStreamController = null;
+      }
+      const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      window._agVoiceTurboStreamController = ctrl;
+      const submittedAtMs = Date.now();
+      const reqId = String(cfg.requestId || ('voice_turbo_' + submittedAtMs));
+      const replyLineEl = document.getElementById('voiceAssistantReplyLine');
+      const replyTextEl = document.getElementById('voiceSpokenReplyText');
+      const latBadgeEl = document.getElementById('voiceLastTurnLatencyBadge');
+
+      if (replyLineEl && replyTextEl) {
+        replyLineEl.style.display = 'block';
+        const hint = cfg.routingHint || {};
+        const tierBadge = hint.tier ? ` [${hint.tier} • ${hint.selected_model || ''} • ${hint.selected_effort || 'Low'}]` : '';
+        replyTextEl.textContent = `⚡ Streaming via Antigravity Turbo API${tierBadge}...`;
+      }
+
+      const pendingSpeechQueue = [];
+      let isSpeakingStream = false;
+      let streamFinished = false;
+      const collectedClauses = [];
+
+      const pumpNextClause = () => {
+        if (isSpeakingStream) return;
+        if (pendingSpeechQueue.length === 0) {
+          if (streamFinished && typeof resumeOrDrainAfterMahadevFinishesSpeaking === 'function') {
+            resumeOrDrainAfterMahadevFinishesSpeaking();
+          }
+          return;
+        }
+        const nextClause = pendingSpeechQueue.shift();
+        if (!nextClause) {
+          pumpNextClause();
+          return;
+        }
+        isSpeakingStream = true;
+        if (typeof speakAfccVoiceText === 'function') {
+          speakAfccVoiceText(nextClause, () => {
+            isSpeakingStream = false;
+            pumpNextClause();
+          });
+        } else {
+          isSpeakingStream = false;
+        }
+      };
+
+      try {
+        const res = await fetch('/api/voice/antigravity_stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl ? ctrl.signal : undefined,
+          body: JSON.stringify({
+            transcript: rawCommand,
+            context_messages: Array.isArray(cfg.contextMessages) ? cfg.contextMessages : [],
+            active_tab: (typeof FleetNavigator !== 'undefined' && FleetNavigator.activeAgentId) ? FleetNavigator.activeAgentId : 'antigravity',
+            concise_mode: Boolean(window.AFCCVoice ? window.AFCCVoice.conciseMode : true),
+            request_id: reqId
+          })
+        });
+        if (!res.ok || !res.body || typeof res.body.getReader !== 'function') {
+          return false;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let lineBuf = '';
+        let routeInfo = null;
+
+        const handleEventLine = (lineStr) => {
+          const trimmed = String(lineStr || '').trim();
+          if (!trimmed) return;
+          let ev = null;
+          try { ev = JSON.parse(trimmed); } catch (e) { return; }
+          if (!ev || !ev.type) return;
+          if (ev.type === 'route') {
+            routeInfo = ev;
+            if (latBadgeEl) {
+              latBadgeEl.textContent = `⚡ ${ev.tier || 'FAST_VOICE'} • ${ev.effort || 'Low'}`;
+              latBadgeEl.style.color = 'var(--accent-cyan)';
+            }
+          } else if (ev.type === 'clause' && ev.text) {
+            collectedClauses.push(ev.text);
+            if (replyLineEl && replyTextEl) {
+              replyLineEl.style.display = 'block';
+              replyTextEl.textContent = `🤖 Antigravity: ${collectedClauses.join(' ')}`;
+            }
+            pendingSpeechQueue.push(ev.text);
+            pumpNextClause();
+          } else if (ev.type === 'done') {
+            streamFinished = true;
+            const fullSpeech = ev.spoken_reply || collectedClauses.join(' ') || ev.text || '';
+            if (fullSpeech && collectedClauses.length === 0) {
+              pendingSpeechQueue.push(fullSpeech);
+              pumpNextClause();
+            }
+            if (fullSpeech && typeof _pushMahadevVoiceContextMessage === 'function') {
+              _pushMahadevVoiceContextMessage('Antigravity', fullSpeech);
+            }
+            if (latBadgeEl) {
+              const ttfaLabel = Math.round(Number(ev.first_clause_ms || ev.ttft_ms || ev.total_ms || 0));
+              latBadgeEl.textContent = ev.cache_hit
+                ? `⚡ ${ttfaLabel}ms Cache Hit`
+                : `⚡ ${ttfaLabel}ms TTFA (${ev.tier || (routeInfo && routeInfo.tier) || 'FAST'})`;
+            }
+            fetchTranscript(false);
+            reportAntigravityTelemetryToBrain({
+              voiceTtsReplyMs: Math.max(1, Math.round(Number(ev.first_clause_ms || 10))),
+              voiceAudioE2eMs: Math.max(5, Math.round(Number(ev.total_ms || (Date.now() - submittedAtMs)))),
+              errorRatePct: ev.status === 'ok' ? 0 : 100
+            });
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          lineBuf += decoder.decode(value, { stream: true });
+          let nlIdx = lineBuf.indexOf('\n');
+          while (nlIdx >= 0) {
+            const oneLine = lineBuf.slice(0, nlIdx);
+            lineBuf = lineBuf.slice(nlIdx + 1);
+            handleEventLine(oneLine);
+            nlIdx = lineBuf.indexOf('\n');
+          }
+        }
+        if (lineBuf.trim()) {
+          handleEventLine(lineBuf);
+        }
+        streamFinished = true;
+        if (!isSpeakingStream && pendingSpeechQueue.length === 0 && typeof resumeOrDrainAfterMahadevFinishesSpeaking === 'function') {
+          resumeOrDrainAfterMahadevFinishesSpeaking();
+        }
+        return true;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return true;
+        return false;
+      } finally {
+        if (window._agVoiceTurboStreamController === ctrl) {
+          window._agVoiceTurboStreamController = null;
+        }
+      }
+    }
+    window.streamVoiceToAntigravityLive = streamVoiceToAntigravityLive;
+
     function startAntigravityVoiceReplyWatcher(opts) {
       const cfg = opts || {};
       if (window._agVoiceReplyWatcherTimer) {
@@ -6446,20 +6595,29 @@ async function executeVoiceUiActions(uiActions) {
         if (typeof setAgChatEngineMode === 'function') {
           setAgChatEngineMode('antigravity_live');
         }
-        const cmdInput = document.getElementById('agCommandInput');
-        if (cmdInput) {
-          const rawCmd = String(act.raw_command || act.command).trim();
-          const promptWithContext = (typeof formatVoicePromptWithLastContext === 'function')
-            ? formatVoicePromptWithLastContext(rawCmd, act.context_messages || [], 2)
-            : rawCmd;
-          if (typeof _pushMahadevVoiceContextMessage === 'function') {
-            _pushMahadevVoiceContextMessage('User', rawCmd);
-          }
-          cmdInput.value = promptWithContext;
-          if (typeof submitAgCommand === 'function') {
-            const reqId = 'voice_ag_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-            // Zero-delay instant handover to Antigravity Live (no 100ms stall)
-            submitAgCommand({ voiceOrigin: true, requestId: reqId, displayCommand: rawCmd });
+        const rawCmd = String(act.raw_command || act.command).trim();
+        const reqId = 'voice_ag_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        if (typeof _pushMahadevVoiceContextMessage === 'function') {
+          _pushMahadevVoiceContextMessage('User', rawCmd);
+        }
+        // Primary Single-Hop Turbo Streaming API (speaks Clause #0 immediately without 3-hop polling!)
+        const streamedOk = await streamVoiceToAntigravityLive({
+          command: rawCmd,
+          contextMessages: act.context_messages || [],
+          routingHint: act.voice_turbo_routing || null,
+          requestId: reqId
+        });
+        if (!streamedOk) {
+          const cmdInput = document.getElementById('agCommandInput');
+          if (cmdInput) {
+            const promptWithContext = (typeof formatVoicePromptWithLastContext === 'function')
+              ? formatVoicePromptWithLastContext(rawCmd, act.context_messages || [], 2)
+              : rawCmd;
+            cmdInput.value = promptWithContext;
+            if (typeof submitAgCommand === 'function') {
+              // Fallback handover to Antigravity Live
+              submitAgCommand({ voiceOrigin: true, requestId: reqId, displayCommand: rawCmd });
+            }
           }
         }
       } else if (act.type === 'play_video_by_voice') {

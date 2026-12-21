@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -35,6 +36,7 @@ from fleet.sdd.gnn_engine import SDDGNNEngine
 from fleet.sdd.spec_engine import SpecEngine
 from fleet.tools.github_pipeline_sentinel import DEFAULT_GITHUB_REPO
 
+logger = logging.getLogger(__name__)
 PROJECT_ROOT = BASE_DIR.parent
 _CAP_FILE_CACHE: Dict[str, Any] = {}
 
@@ -54,6 +56,7 @@ class GitHubSDDCapabilitiesManager:
         self.repo_root = repo_root
         self.github_repo = github_repo
 
+    @req("REQ-GHB-004")
     def _read_rel(self, rel_path: str) -> str:
         fp = self.repo_root / rel_path
         if not fp.is_file():
@@ -77,6 +80,7 @@ class GitHubSDDCapabilitiesManager:
         bug_issue_yml = self._read_rel(".github/ISSUE_TEMPLATE/bug_report.yml")
         pr_tpl = self._read_rel(".github/PULL_REQUEST_TEMPLATE.md")
         manifest_txt = self._read_rel(".github/projects/paf-master-backlog.json")
+        proj_v2_schema_txt = self._read_rel(".github/projects/paf-sdd-project-v2-schema.json")
         ci_yml = self._read_rel(".github/workflows/ci.yml")
         bkl_wf_yml = self._read_rel(".github/workflows/backlog_sdd_sync.yml")
         codeowners = self._read_rel(".github/CODEOWNERS")
@@ -87,16 +91,17 @@ class GitHubSDDCapabilitiesManager:
         capabilities: List[Dict[str, Any]] = [
             {
                 "id": "GH-CAP-01",
-                "capability": "GitHub Issues & YAML Forms",
-                "artifact": ".github/ISSUE_TEMPLATE/sdd_spec_feature.yml",
+                "capability": "GitHub Issues, Native Sub-Issues & YAML Forms",
+                "artifact": ".github/ISSUE_TEMPLATE/sdd_spec_feature.yml + config.yml",
                 "compliant": bool(
                     "BKL-" in sdd_issue_yml
                     and "github_user" in sdd_issue_yml
                     and "REQ-" in sdd_issue_yml
+                    and "Sub-Issues" in sdd_issue_yml
                     and "BKL-" in feat_issue_yml
                     and "BKL-" in bug_issue_yml
                 ),
-                "sdd_integration": "Multi-Dev Backlog ID (BKL-<INITIALS>-<GH_USER>-<NNNN>), SDD Track, @req & 5-State UX",
+                "sdd_integration": "Spec Epics, Native Sub-Issues, CPG Dependencies, Multi-Dev Backlog ID, OCT Bi-Verify & /sdd Triage",
             },
             {
                 "id": "GH-CAP-02",
@@ -113,13 +118,15 @@ class GitHubSDDCapabilitiesManager:
             },
             {
                 "id": "GH-CAP-03",
-                "capability": "GitHub Projects v2 & Milestones",
-                "artifact": ".github/projects/paf-master-backlog.json",
+                "capability": "GitHub Projects v2 (11 Custom Fields, 5 Views) & Milestones",
+                "artifact": ".github/projects/paf-sdd-project-v2-schema.json + paf-master-backlog.json",
                 "compliant": bool(
                     manifest_txt
                     and '"backlog_id_convention": "BKL-<INITIALS>-<GITHUB_USER>-<NNNN>"' in manifest_txt
+                    and proj_v2_schema_txt
+                    and '"project_key": "paf-sdd-lifecycle-v2"' in proj_v2_schema_txt
                 ),
-                "sdd_integration": "Canonical Multi-Developer Backlog Roadmap, Milestones & Projects v2 Status Sync",
+                "sdd_integration": "ProjectV2 GraphQL 11 Custom Fields (SCI, OCT, Bi-Verify, @req%, GNN), 6-Col Kanban, Roadmap & Batch Queue",
             },
             {
                 "id": "GH-CAP-04",
@@ -326,8 +333,8 @@ class GitHubSDDCapabilitiesManager:
                         ],
                     }
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Traceability check skipped in SARIF export: %s", exc)
 
         # 2. Check Polar-Obsidian token sync
         if not tok_sync.get("in_sync"):
@@ -388,7 +395,7 @@ class GitHubSDDCapabilitiesManager:
                     "tool": {
                         "driver": {
                             "name": "PAF-SDD-CPG-GNN-Security-Gate",
-                            "semanticVersion": "2.26.0",
+                            "semanticVersion": "2.27.0",
                             "informationUri": f"https://github.com/{self.github_repo}",
                             "rules": rules,
                         }
@@ -449,6 +456,7 @@ class GitHubSDDCapabilitiesManager:
         return md
 
 
+@req("REQ-GHB-004")
 def _main() -> int:
     parser = argparse.ArgumentParser(description="PAF 10-Capability GitHub SDD Integrator & SARIF Exporter")
     parser.add_argument("--sarif-out", type=str, default="", help="Optional path to write SARIF 2.1.0 JSON")
