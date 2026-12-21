@@ -1,4 +1,4 @@
-# Release Notes & Version History (Current: `v2.27.0`)
+# Release Notes & Version History (Current: `v2.27.1`)
 
 This page is **automatically synchronized** from [`CHANGELOG.md`](https://github.com/macazaka/personal-agentic-fleet/blob/main/CHANGELOG.md) by `fleet.tools.doc_wiki_enhancer` whenever release versions or release notes are updated.
 
@@ -8,6 +8,15 @@ All notable changes to the **Personal Agentic Fleet** project will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.27.1] - 2026-12-21
+
+### Security & Quality
+- **7-Pillar GitHub Security & Quality Consolidated Commit Gate & PyO3 `0.30.1` Remediation (`SDD-GH-SECQUALITY-014`, $0.00 / 0 Tokens)**:
+  - Resolved both GitHub Dependabot Rust vulnerabilities in [`rust/paf_sdd_core/Cargo.toml`](rust/paf_sdd_core/Cargo.toml), [`Cargo.lock`](rust/paf_sdd_core/Cargo.lock), and [`lib.rs`](rust/paf_sdd_core/src/lib.rs) by upgrading `pyo3` from `0.24.2` to `0.30.1` (`Python::detach`), eliminating **`GHSA-36hh-v3qg-5jq4` (`RUSTSEC-2026-0176`, High)** and **`GHSA-chgr-c6px-7xpp` (`RUSTSEC-2026-0177`, Moderate)**.
+  - Added [`github_security_quality.py`](fleet/sdd/github_security_quality.py) (`GitHubSecurityQualityGate`) enforcing all 7 GitHub Security & Quality pillars before and during consolidated SDD commits (`AutonomousSDDPipeline`, `SDDGitHubDevOpsGate`, `preflight_gate.py`, `ci.yml`, `security.yml`): (1) Multi-ecosystem Dependabot + zero-auth Google OSV.dev Batch API (`Cargo.lock`, `pyproject.toml`, `requirements*.txt`, `package*.json`, `.github/workflows/*.yml`) + SSH `git push` banner parsing, (2) Automated manifest vulnerability remediator, (3) 100% `.github/dependabot.yml` ecosystem coverage (`github-actions`, `pip`, `cargo`) & `MAL-*` Malware guard, (4) CodeQL `queries: security-and-quality` & `#![deny(unsafe_op_in_unsafe_fn)]`, (5) Secret Scanning & Push Protection (`0` leaks), (6) Root [`SECURITY.md`](SECURITY.md) policy & private advisory SLA, and (7) Code Quality + CycloneDX v1.5 SBOM `pkg:cargo/` & `pkg:pypi/` PURLs ([`sbom_generator.py`](fleet/tools/sbom_generator.py)), plus `/api/sdd/github/security_quality*`, Polar-Obsidian SDD Cockpit card, and Mahadev Voice `sdd:security_quality`.
 
 ---
 

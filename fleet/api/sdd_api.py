@@ -23,6 +23,7 @@ from fleet.sdd.design_token_linter import verify_design_token_sync
 from fleet.sdd.github_capabilities import GitHubSDDCapabilitiesManager
 from fleet.sdd.github_devops_gate import SDDGitHubDevOpsGate
 from fleet.sdd.github_issues_projects import GitHubIssuesProjectsSDDEngine
+from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
 from fleet.sdd.gnn_engine import STAGE_RISK_MULTIPLIERS, SDDGNNEngine
 from fleet.sdd.hook_runner import get_hook_policy, set_hook_policy
 from fleet.sdd.intelligent_systems import (
@@ -105,6 +106,7 @@ def _get_cached_gh_visual(db: Any, spec_eng: SpecEngine, cpg: CPGStore) -> Dict[
         "project_v2_board": ghip_eng.build_project_v2_board_and_graphql_plan(fast_local_view=True),
         "commit_trailers": ghip_eng.build_batch_commit_trailers(),
     }
+    gh_vis["security_quality"] = GitHubSecurityQualityGate().evaluate_full_gate(live_network=False)
     _GH_VIS_TTL_CACHE["ts"] = now_t
     _GH_VIS_TTL_CACHE["data"] = gh_vis
     return gh_vis
@@ -992,3 +994,27 @@ def post_sdd_github_issues_projects_triage(handler: Any, body: Dict[str, Any]) -
         create_or_update_spec=bool(payload.get("create_or_update_spec", False)),
     )
     handler._send_json(res)
+
+
+@router.get("/api/sdd/github/security_quality")
+@req("REQ-GHSQ-008")
+def get_sdd_github_security_quality(handler: Any, parsed_url: urllib.parse.ParseResult) -> None:
+    q = urllib.parse.parse_qs(parsed_url.query)
+    live_net = str((q.get("live_network") or ["false"])[0]).lower() in ("1", "true", "yes")
+    rep = GitHubSecurityQualityGate().evaluate_full_gate(live_network=live_net)
+    handler._send_json(rep)
+
+
+@router.post("/api/sdd/github/security_quality/audit")
+@req("REQ-GHSQ-008")
+def post_sdd_github_security_quality_audit(handler: Any, body: Dict[str, Any]) -> None:
+    payload = body or {}
+    live_net = bool(payload.get("live_network", False))
+    auto_rem = bool(payload.get("auto_remediate", False))
+    gate = GitHubSecurityQualityGate()
+    rep = gate.evaluate_full_gate(live_network=live_net)
+    if auto_rem and rep.get("remediation_plan"):
+        rem = gate.auto_remediate_manifest_versions(rep["remediation_plan"], dry_run=False)
+        rep = gate.evaluate_full_gate(live_network=live_net)
+        rep["auto_remediation_applied"] = rem
+    handler._send_json(rep)

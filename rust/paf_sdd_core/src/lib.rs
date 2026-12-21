@@ -796,7 +796,7 @@ fn extract_cpg_fast(py: Python<'_>, rel_path: &str, source: &str, lang: &str) ->
     let rp = rel_path.to_string();
     let src = source.to_string();
     let lg = lang.to_string();
-    let json_str = py.allow_threads(move || {
+    let json_str = py.detach(move || {
         let out = extract_cpg_native(&rp, &src, &lg);
         serde_json::to_string(&out).unwrap_or_else(|_| "{}".to_string())
     });
@@ -812,7 +812,7 @@ fn gnn_forward_and_explain(
     weights_opt: Option<Vec<f32>>,
     top_k: usize,
 ) -> PyResult<(Vec<f32>, Vec<Vec<(usize, usize, usize, f32)>>)> {
-    let res = py.allow_threads(move || {
+    let res = py.detach(move || {
         let weights = match weights_opt {
             Some(w) if w.len() == TOTAL_GNN_PARAMS => w,
             _ => build_default_gnn_weights(),
@@ -866,7 +866,7 @@ fn generate_diff_mutants(
     max_mutants: usize,
 ) -> PyResult<Vec<(usize, String, String, String)>> {
     let src = source.to_string();
-    let res = py.allow_threads(move || {
+    let res = py.detach(move || {
         let line_set: HashSet<usize> = changed_lines.into_iter().collect();
         let ops: [(&str, &str, &str); 9] = [
             ("==", "!=", "eq_to_neq"),
@@ -913,7 +913,7 @@ fn scan_design_tokens_and_secrets(
 ) -> PyResult<Vec<(usize, String, String)>> {
     let rp = rel_path.to_string();
     let txt = content.to_string();
-    let res = py.allow_threads(move || {
+    let res = py.detach(move || {
         let _allowed: HashSet<String> = allowed_tokens.into_iter().collect();
         let mut findings = Vec::new();
         let is_ui = rp.ends_with(".html") || rp.ends_with(".js") || rp.ends_with(".css");

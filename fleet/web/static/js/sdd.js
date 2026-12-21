@@ -851,7 +851,48 @@
             '</div>' +
           '</div>'
         ) : '') +
+        renderGitHubSecurityQualityHtml(data.security_quality) +
         renderIssuesAndProjectsV2Html(data.issues_projects) +
+      '</div>'
+    );
+  }
+
+  function renderGitHubSecurityQualityHtml(sq) {
+    if (!sq || !Array.isArray(sq.pillars)) return '';
+    const ok = Boolean(sq.all_passed);
+    const badgeCol = ok ? 'var(--accent-green)' : 'var(--accent-pink)';
+    const pillarCards = (sq.pillars || []).map(function (p) {
+      const pCol = p.passed ? 'var(--accent-green)' : 'var(--accent-pink)';
+      return (
+        '<div style="padding:var(--ds-space-2) var(--ds-space-3);background:var(--ds-surface-0);border:1px solid ' + pCol + ';border-radius:var(--ds-radius-sm);">' +
+          '<div style="font-size:var(--ds-text-2xs);font-weight:700;color:' + pCol + ';font-family:var(--ds-font-mono);">' +
+            (p.passed ? '✓ ' : '✗ ') + escHtml(p.pillar_id || '') +
+          '</div>' +
+          '<div style="font-size:var(--ds-text-2xs);color:var(--text-primary);margin-top:2px;">' + escHtml(p.name || '') + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<div style="padding:var(--ds-space-3);margin-top:var(--ds-space-3);background:var(--ds-surface-2);border-radius:var(--ds-radius-md);border:1px solid ' + badgeCol + ';">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--ds-space-2);margin-bottom:var(--ds-space-2);">' +
+          '<div>' +
+            '<div style="font-size:var(--ds-text-xs);font-weight:700;color:var(--text-primary);">🛡️ GitHub Security &amp; Quality Consolidated Commit Gate (Dependabot + OSV + Malware + CodeQL + Secrets + Policy + SBOM)</div>' +
+            '<div style="font-size:var(--ds-text-2xs);color:var(--text-muted);font-family:var(--ds-font-mono);">' +
+              'Lockfile Deps Verified: ' + escHtml(sq.dependencies_total || 0) +
+              ' • Vulns: ' + escHtml(sq.vulnerabilities_count || 0) +
+              ' • Malware: ' + escHtml(sq.malware_alerts_count || 0) +
+              ' • Secrets: ' + escHtml(sq.secrets_detected_count || 0) +
+              ' • CodeQL Alerts: ' + escHtml(sq.code_alerts_count || 0) +
+            '</div>' +
+          '</div>' +
+          '<span style="padding:2px 10px;border-radius:var(--ds-radius-pill);background:var(--ds-surface-0);border:1px solid ' + badgeCol + ';color:' + badgeCol + ';font-size:var(--ds-text-2xs);font-weight:700;font-family:var(--ds-font-mono);">' +
+            (ok ? '✓ ' : '⚠ ') + escHtml(sq.passed_pillars || 0) + '/' + escHtml(sq.total_pillars || 7) + ' PILLARS' +
+          '</span>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:var(--ds-space-2);">' +
+          pillarCards +
+        '</div>' +
       '</div>'
     );
   }
@@ -1112,13 +1153,18 @@
         );
       }).join('');
 
+      const sqInfo = batch.github_security_quality || null;
+      const sqText = sqInfo
+        ? (' • 🛡️ GitHub Sec &amp; Quality: ' + escHtml(sqInfo.passed_pillars) + '/' + escHtml(sqInfo.total_pillars) + ' (' + escHtml(sqInfo.vulnerabilities_count) + ' vulns)')
+        : '';
+
       return (
         '<div class="card" style="padding:var(--ds-space-3) var(--ds-space-4);margin-bottom:var(--ds-space-4);background:var(--ds-surface-1);border:1px solid var(--accent-cyan);border-radius:var(--ds-radius-lg);">' +
           '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--ds-space-2);">' +
             '<div>' +
               '<div style="font-size:var(--ds-text-sm);font-weight:700;color:var(--text-primary);">📦 Multi-Upgrade SDD Batch Queue • Cadence: <code>' + escHtml(mode) + '</code> (Commit On-Demand)</div>' +
               '<div style="font-size:var(--ds-text-2xs);color:var(--text-muted);font-family:var(--ds-font-mono);">' +
-                'Parked VERIFIED: ' + qCount + ' • Signed-Off Ready: ' + sCount + ' • Queued @req Total: ' + reqTotal + ' • Est. Pre-Push/CI Time Saved: ~' + minSaved + ' min' +
+                'Parked VERIFIED: ' + qCount + ' • Signed-Off Ready: ' + sCount + ' • Queued @req Total: ' + reqTotal + ' • Est. Pre-Push/CI Time Saved: ~' + minSaved + ' min' + sqText +
               '</div>' +
             '</div>' +
             '<div style="display:flex;flex-wrap:wrap;gap:var(--ds-space-2);align-items:center;">' +

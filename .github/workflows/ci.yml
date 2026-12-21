@@ -41,6 +41,7 @@ jobs:
       shell: bash
       run: |
         python -m fleet.sdd.github_devops_gate --ci-check
+        python -m fleet.sdd.github_security_quality --live-osv --enforce
         python -m fleet.sdd.github_capabilities --sarif-out paf-sdd-ci.sarif --step-summary --enforce
 
     - name: Run Pyright & VS Code Workspace Diagnostics

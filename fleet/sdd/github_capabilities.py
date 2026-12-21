@@ -87,6 +87,8 @@ class GitHubSDDCapabilitiesManager:
         copilot_md = self._read_rel(".github/copilot-instructions.md")
         disc_rfc = self._read_rel(".github/DISCUSSION_TEMPLATE/sdd_architecture_rfc.yml")
         rel_drafter = self._read_rel(".github/release-drafter.yml")
+        dependabot_yml = self._read_rel(".github/dependabot.yml")
+        codeql_yml = self._read_rel(".github/workflows/codeql.yml")
 
         capabilities: List[Dict[str, Any]] = [
             {
@@ -141,10 +143,13 @@ class GitHubSDDCapabilitiesManager:
             },
             {
                 "id": "GH-CAP-05",
-                "capability": "GitHub Code Scanning (SARIF v2.1.0)",
-                "artifact": "fleet/sdd/github_capabilities.py::export_sdd_cpg_security_sarif",
-                "compliant": True,
-                "sdd_integration": "Exports 12-Layer Security, 6-Layer CPG Taint, GNN Defect Risk & Token Drift to SARIF 2.1.0",
+                "capability": "GitHub Security & Quality (CodeQL, Dependabot, Secret & SARIF)",
+                "artifact": "fleet/sdd/github_security_quality.py + codeql.yml + dependabot.yml",
+                "compliant": bool(
+                    (not dependabot_yml or ("cargo" in dependabot_yml and "pip" in dependabot_yml))
+                    and (not codeql_yml or "security-and-quality" in codeql_yml)
+                ),
+                "sdd_integration": "7-Pillar Consolidated Commit Gate: Multi-Ecosystem Dependabot+OSV, Malware, CodeQL security-and-quality, Secrets & SBOM",
             },
             {
                 "id": "GH-CAP-06",

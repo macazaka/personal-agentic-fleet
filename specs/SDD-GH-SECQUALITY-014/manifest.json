@@ -1,0 +1,85 @@
+{
+  "spec_id": "SDD-GH-SECQUALITY-014",
+  "title": "GitHub Security & Quality Consolidated Commit Gate & Multi-Ecosystem Dependabot/OSV/CodeQL/Secret/Malware Auto-Remediator",
+  "track": "full_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "high",
+  "version": "1.0.0",
+  "created_at": "2026-12-21T06:20:00+05:30",
+  "updated_at": "2026-12-21T06:20:00+05:30",
+  "data_classification": {
+    "primary_tier": "INTERNAL",
+    "detected_domains": [
+      "INTERNAL"
+    ],
+    "mandatory_controls": [
+      "SYNTHETIC_TEST_FIXTURES_ONLY",
+      "PRE_TOOL_USE_PRIVACY_HOOK",
+      "ZERO_CLOUD_USER_DATA_EGRESS"
+    ]
+  },
+  "objective_complexity": {
+    "sci_score": 0.84,
+    "tier": "OCT-4",
+    "min_research_rounds": 4,
+    "min_biverify_axes": 4
+  },
+  "required_test_pillars": [
+    "TEST-01",
+    "TEST-02",
+    "TEST-03",
+    "TEST-04",
+    "TEST-05",
+    "TEST-06",
+    "TEST-07",
+    "TEST-08",
+    "TEST-09",
+    "TEST-10",
+    "TEST-11",
+    "TEST-12"
+  ],
+  "requirements": [
+    "REQ-GHSQ-001",
+    "REQ-GHSQ-002",
+    "REQ-GHSQ-003",
+    "REQ-GHSQ-004",
+    "REQ-GHSQ-005",
+    "REQ-GHSQ-006",
+    "REQ-GHSQ-007",
+    "REQ-GHSQ-008"
+  ],
+  "planned_files": [
+    "rust/paf_sdd_core/Cargo.toml",
+    "rust/paf_sdd_core/Cargo.lock",
+    "rust/paf_sdd_core/src/lib.rs",
+    ".github/dependabot.yml",
+    ".github/workflows/codeql.yml",
+    ".github/workflows/security.yml",
+    ".github/workflows/ci.yml",
+    "SECURITY.md",
+    "fleet/tools/sbom_generator.py",
+    "fleet/tools/preflight_gate.py",
+    "fleet/sdd/github_security_quality.py",
+    "fleet/sdd/autonomous_pipeline.py",
+    "fleet/sdd/github_devops_gate.py",
+    "fleet/sdd/github_capabilities.py",
+    "fleet/api/sdd_api.py",
+    "fleet/web/static/js/sdd.js",
+    "fleet/core/omnibar_dispatcher.py",
+    "tests/test_sdd_github_security_quality.py",
+    "tests/test_mandatory_fleet_integrations.py"
+  ],
+  "registered_red_tests": [
+    "test_collect_repository_dependencies_parses_cargo_pypi_and_actions",
+    "test_offline_floor_and_mock_osv_detects_pyo3_0242_vulnerabilities",
+    "test_parse_git_push_security_banners",
+    "test_remediation_planner_and_manifest_auto_remediator",
+    "test_live_repository_cargo_lock_has_zero_pyo3_vulnerabilities",
+    "test_dependabot_yml_covers_all_detected_ecosystems_and_malware_guard",
+    "test_codeql_security_and_quality_suite_and_rust_unsafe_guard",
+    "test_secret_scanning_push_protection_and_security_policy",
+    "test_code_quality_and_multi_ecosystem_sbom_purls",
+    "test_consolidated_commit_batch_signoff_blocks_on_unresolved_vulnerabilities",
+    "test_rest_endpoints_sdd_ui_tokens_and_mahadev_voice_parity"
+  ]
+}

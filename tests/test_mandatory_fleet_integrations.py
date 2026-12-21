@@ -1018,6 +1018,19 @@ def test_seam_30_sdd_engine_cpg_gnn_rl_hooks_and_weekly_legal_gate():
     assert sent[-1]["normalized_command"] == "backlog:fasttrack"
     assert sent[-1]["tokens_used"] == 0
 
+    assert router.dispatch_get(
+        handler,
+        "/api/sdd/github/security_quality",
+        urllib.parse.urlparse("/api/sdd/github/security_quality"),
+    ) is True
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["total_pillars"] == 7
+
+    post_voice_converse_endpoint(handler, {"transcript": "Mahadev check GitHub security and quality before consolidated commit"})
+    assert sent[-1]["status"] == "ok"
+    assert sent[-1]["normalized_command"] == "sdd:security_quality"
+    assert sent[-1]["tokens_used"] == 0
+
     post_voice_converse_endpoint(handler, {"transcript": "Mahadev check GitHub pipelines and online issues"})
     assert sent[-1]["status"] == "ok"
     assert sent[-1]["normalized_command"] == "sdd:github_status"

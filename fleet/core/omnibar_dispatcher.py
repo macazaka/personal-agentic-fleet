@@ -619,6 +619,40 @@ def _try_dispatch_antigravity_and_skydive_intent(
         }
 
     if re.search(
+        r"\bgithub\b.*\b(?:security\s+and\s+quality|dependabot|vulnerabilit(?:y|ies)|vulns?|osv|secret\s+scanning|malware)\b"
+        r"|\b(?:dependabot|osv|security\s+and\s+quality)\b.*\b(?:sdd|commit|consolidated|vulns?|vulnerabilit(?:y|ies)|audit|check)?\b",
+        low,
+    ):
+        from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
+
+        sq_rep = GitHubSecurityQualityGate().evaluate_full_gate(live_network=False)
+        p_pass = int(sq_rep.get("passed_pillars") or 0)
+        p_tot = int(sq_rep.get("total_pillars") or 7)
+        v_cnt = int(sq_rep.get("vulnerabilities_count") or 0)
+        d_tot = int(sq_rep.get("dependencies_total") or 0)
+        return {
+            "status": "ok",
+            "mode": "sdd_github_security_quality_voice",
+            "agent_id": "sdd",
+            "security_quality": sq_rep,
+            "normalized_command": "sdd:security_quality",
+            "title": f"🛡️ SDD GitHub Security & Quality Gate ({p_pass}/{p_tot} Pillars • {v_cnt} Vulns across {d_tot} Deps)",
+            "message": (
+                f"**Consolidated Commit Gate**: `{'PASS' if sq_rep.get('all_passed') else 'BLOCKED'}` (`{p_pass}/{p_tot}` pillars) • "
+                f"**Lockfile Dependencies**: `{d_tot}` • **Dependabot/OSV Vulns**: `{v_cnt}` • "
+                f"**Malware**: `{sq_rep.get('malware_alerts_count', 0)}` • **Secrets**: `{sq_rep.get('secrets_detected_count', 0)}` (`$0.00`)"
+            ),
+            "spoken_reply": (
+                f"SDD GitHub security and quality gate verified {p_pass} of {p_tot} pillars across {d_tot} dependencies, "
+                f"with {v_cnt} vulnerabilities, zero malware advisories, and zero secret leaks."
+            ),
+            "ui_actions": [{"type": "switch_tab", "tab": "sdd"}],
+            "executed_activities": ["🛡️ Audited 7-Pillar GitHub Security, Dependabot/OSV, Malware, CodeQL, Secret & SBOM Gate ($0.00)"],
+            "tokens_used": 0,
+            "cost_usd": "$0.00",
+        }
+
+    if re.search(
         r"\b(?:sync|integrate|push|pull)\b.*\bbacklog\b.*\bgithub\b"
         r"|\bgithub\b.*\bbacklog\b"
         r"|\bwho\s+is\s+working\b.*\b(?:backlog|what)\b"

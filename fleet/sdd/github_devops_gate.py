@@ -370,7 +370,31 @@ class SDDGitHubDevOpsGate:
 
         ci_green = len(pipeline_failures) == 0 and in_prog == 0
         blocking_issues = [iss for iss in online_issues if iss.get("is_blocking")]
-        issues_clear = len(blocking_issues) == 0 and len(code_alerts) == 0 and len(vulns) == 0
+
+        sq_report: Optional[Dict[str, Any]] = None
+        if (self.repo_root / "rust").is_dir() or (self.repo_root / "pyproject.toml").is_file():
+            try:
+                from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
+
+                sq_live = bool(live_network and not is_test_environment() and request_fn is None)
+                _sq = GitHubSecurityQualityGate(repo_root=self.repo_root).evaluate_full_gate(
+                    live_network=sq_live,
+                    online_code_alerts=code_alerts,
+                )
+                sq_report = _sq
+                for p in _sq.get("pillars", []):
+                    if p.get("pillar_id") == "GH_SQ_01_DEPENDABOT_VULNS":
+                        for v in p.get("vulnerabilities", []):
+                            vulns.append(v)
+            except Exception:
+                sq_report = None
+
+        issues_clear = (
+            len(blocking_issues) == 0
+            and len(code_alerts) == 0
+            and len(vulns) == 0
+            and (sq_report is None or bool(sq_report.get("all_passed")))
+        )
 
         # Feed negative shaped reward into Recursive Learning when online CI or security alerts fail!
         if (not ci_green or not issues_clear) and spec_id:
@@ -437,6 +461,7 @@ class SDDGitHubDevOpsGate:
             "open_prs": open_prs,
             "ingested_spec_ids": ingested_spec_ids,
             "latest_release": latest_release,
+            "security_quality_gate": sq_report,
         }
 
         if not is_test_environment():
@@ -471,10 +496,12 @@ def run_online_ci_sdd_gate() -> Dict[str, Any]:
     from fleet.sdd.compliance_and_testing import SDDTestingAssuranceMatrix
     from fleet.sdd.complexity_and_biverify import BidirectionalSpecVerifier
     from fleet.sdd.github_capabilities import GitHubSDDCapabilitiesManager
+    from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
     from fleet.sdd.spec_engine import SDD_STAGES
     cap_audit = GitHubSDDCapabilitiesManager(db=eng.db).audit_all_capabilities()
     comp_matrix = SDDTestingAssuranceMatrix().evaluate_12_pillar_assurance_matrix()
     biv_rep = BidirectionalSpecVerifier(db=eng.db).audit_spec_full_biverification("SDD-BIVERIFY-009")
+    sq_rep = GitHubSecurityQualityGate().evaluate_full_gate(live_network=False)
     checks = {
         "constitution_present": (PROJECT_ROOT / "specs" / "CONSTITUTION.md").is_file(),
         "fsm_16_stage_valid": bool(fsm.get("valid")) and fsm.get("reachable_count") == len(SDD_STAGES),
@@ -485,6 +512,7 @@ def run_online_ci_sdd_gate() -> Dict[str, Any]:
         "pii_pci_phi_zero_leak": bool(comp_matrix["privacy_audit"]["clean"]),
         "twelve_pillar_test_matrix_100": bool(comp_matrix["all_passed"]),
         "objective_complexity_biverify_100": bool(biv_rep.get("all_passed")),
+        "github_security_quality_7_pillars": bool(sq_rep.get("all_passed")),
     }
     passed = all(checks.values())
     return {

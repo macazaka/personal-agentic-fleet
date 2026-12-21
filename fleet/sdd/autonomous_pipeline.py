@@ -72,10 +72,12 @@ class AutonomousSDDPipeline:
         db: Optional[FleetDatabase] = None,
         spec_engine: Optional[SpecEngine] = None,
         specs_root: Optional[Path] = None,
+        repo_root: Path = PROJECT_ROOT,
     ) -> None:
         self.db = db or FleetDatabase()
         self._specs_root = specs_root
         self._spec_engine = spec_engine
+        self.repo_root = repo_root
 
     @property
     def spec_engine(self) -> SpecEngine:
@@ -317,6 +319,21 @@ class AutonomousSDDPipeline:
 
         batch_total = len(queued_verified) + len(signed_off_ready)
         est_minutes_saved = max(0, batch_total - 1) * ESTIMATED_CI_MINUTES_PER_PUSH
+
+        gh_sec_summary: Optional[Dict[str, Any]] = None
+        if (self.repo_root / "rust").is_dir() or (self.repo_root / "pyproject.toml").is_file():
+            from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
+
+            sq = GitHubSecurityQualityGate(repo_root=self.repo_root).evaluate_full_gate(live_network=False)
+            gh_sec_summary = {
+                "all_passed": sq["all_passed"],
+                "passed_pillars": sq["passed_pillars"],
+                "total_pillars": sq["total_pillars"],
+                "vulnerabilities_count": sq["vulnerabilities_count"],
+                "malware_alerts_count": sq["malware_alerts_count"],
+                "secrets_detected_count": sq["secrets_detected_count"],
+            }
+
         return {
             "status": "ok",
             "commit_cadence_mode": cadence_mode,
@@ -326,6 +343,7 @@ class AutonomousSDDPipeline:
             "go_live_count": go_live_count,
             "total_queued_requirements": total_queued_reqs,
             "estimated_ci_minutes_saved": est_minutes_saved,
+            "github_security_quality": gh_sec_summary,
             "ready_for_batch_signoff": len(queued_verified) > 0 and len(in_flight_build) == 0,
             "ready_for_git_commit": (
                 len(signed_off_ready) > 0 and len(queued_verified) == 0 and len(in_flight_build) == 0
@@ -335,12 +353,23 @@ class AutonomousSDDPipeline:
             "in_flight_build_specs": in_flight_build,
         }
 
-    @req("REQ-BAT-003")
+    @req("REQ-BAT-003", "REQ-GHSQ-007")
     def batch_signoff_verified_specs(
         self,
         spec_ids: Optional[List[str]] = None,
         notes: str = "User granted batched Pre-Commit Sign-Off for queued verified upgrades",
+        enforce_github_security_quality: Optional[bool] = None,
     ) -> Dict[str, Any]:
+        should_enforce_sq = (
+            enforce_github_security_quality
+            if enforce_github_security_quality is not None
+            else ((self.repo_root / "rust").is_dir() or (self.repo_root / "pyproject.toml").is_file())
+        )
+        if should_enforce_sq:
+            from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
+
+            GitHubSecurityQualityGate(repo_root=self.repo_root).enforce_before_consolidated_commit(live_network=False)
+
         specs = self.db.list_sdd_specs(limit=50)
         requested_filter = {str(s).strip() for s in (spec_ids or []) if str(s).strip()}
         if requested_filter:
@@ -368,13 +397,18 @@ class AutonomousSDDPipeline:
             "batch_queue": self.get_batch_queue_status(),
         }
 
-    @req("REQ-BAT-003")
+    @req("REQ-BAT-003", "REQ-GHSQ-007")
     def execute_batch_post_signoff_github_golive(
         self,
         commit_sha: str,
         ci_green: bool = True,
         issues_clear: bool = True,
     ) -> Dict[str, Any]:
+        if (self.repo_root / "rust").is_dir() or (self.repo_root / "pyproject.toml").is_file():
+            from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
+
+            GitHubSecurityQualityGate(repo_root=self.repo_root).enforce_before_consolidated_commit(live_network=False)
+
         specs = self.db.list_sdd_specs(limit=50)
         unsigned = [
             str(s.get("spec_id"))
@@ -431,6 +465,7 @@ class AutonomousSDDPipeline:
             "quality_oracles": {
                 "mandatory_isc_pct": "100.0% (31/31 seams | 14/14 APIs | 13/13 Agents)",
                 "security_12_layer_score": "100/100 (0 findings)",
+                "github_security_quality_7_pillars": batch_q.get("github_security_quality"),
                 "static_pyright_html_css_js_errors": 0,
                 "native_rust_kernel": "rust_native_pyo3",
                 "six_legal_surfaces_and_weekly_7d_gate": True,

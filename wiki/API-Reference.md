@@ -404,7 +404,7 @@ Lists all `@agent` slash commands across active agents or executes a Unified `Ct
 ```
 
 <!-- AUTO-API-ROUTES:START -->
-## 🔄 Complete Live REST API Route Inventory (`324` Endpoints — `v2.27.0`)
+## 🔄 Complete Live REST API Route Inventory (`326` Endpoints — `v2.27.1`)
 
 This table is **automatically introspected from `fleet/api/*.py` AST decorators** on every release by `fleet.tools.doc_wiki_enhancer`:
 
@@ -620,6 +620,8 @@ This table is **automatically introspected from `fleet/api/*.py` AST decorators*
 | `GET` | `/api/sdd/github/issues_projects` | `get_sdd_github_issues_projects` ([`fleet/api/sdd_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/sdd_api.py)) | Handler `get_sdd_github_issues_projects` in `fleet/api/sdd_api.py`. |
 | `POST` | `/api/sdd/github/issues_projects/sync` | `post_sdd_github_issues_projects_sync` ([`fleet/api/sdd_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/sdd_api.py)) | Handler `post_sdd_github_issues_projects_sync` in `fleet/api/sdd_api.py`. |
 | `POST` | `/api/sdd/github/issues_projects/triage` | `post_sdd_github_issues_projects_triage` ([`fleet/api/sdd_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/sdd_api.py)) | Handler `post_sdd_github_issues_projects_triage` in `fleet/api/sdd_api.py`. |
+| `GET` | `/api/sdd/github/security_quality` | `get_sdd_github_security_quality` ([`fleet/api/sdd_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/sdd_api.py)) | Handler `get_sdd_github_security_quality` in `fleet/api/sdd_api.py`. |
+| `POST` | `/api/sdd/github/security_quality/audit` | `post_sdd_github_security_quality_audit` ([`fleet/api/sdd_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/sdd_api.py)) | Handler `post_sdd_github_security_quality_audit` in `fleet/api/sdd_api.py`. |
 | `GET` | `/api/settings` | `get_fleet_settings` ([`fleet/api/settings_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/settings_api.py)) | Returns global fleet settings, preferences, and all discovered agents with activation state. |
 | `POST` | `/api/settings` | `update_fleet_settings` ([`fleet/api/settings_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/settings_api.py)) | Updates global fleet settings and preferences in the database. |
 | `POST` | `/api/settings/agents/toggle` | `toggle_agent_activation` ([`fleet/api/settings_api.py`](https://github.com/macazaka/personal-agentic-fleet/blob/main/fleet/api/settings_api.py)) | Activates or deactivates an agent by ID at runtime and persists state. |

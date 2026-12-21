@@ -2,7 +2,7 @@
 
 Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operations Wiki**!
 
-[![Release: v2.27.0](https://img.shields.io/badge/Release-v2.27.0-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
+[![Release: v2.27.1](https://img.shields.io/badge/Release-v2.27.1-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
 [![GitHub Wiki: 17 Deep-Dive Guides](https://img.shields.io/badge/GitHub%20Wiki-17%20Deep--Dive%20Guides-0284c7.svg?logo=github&logoColor=white)](Home)
 [![Python: 3.10 | 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-10b981.svg?logo=apache&logoColor=white)](https://opensource.org/licenses/Apache-2.0)
@@ -61,24 +61,12 @@ Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operat
 | **[[Release-Notes]]** | Complete semantic version history and categorized changelog notes (synchronized with `CHANGELOG.md` at `v2.8.6`). |
 
 <!-- AUTO-LATEST-RELEASE:START -->
-## 🆕 Latest Release Highlights (`v2.27.0`)
+## 🆕 Latest Release Highlights (`v2.27.1`)
 
-> **Live Codebase Inventory**: `13` Built-In Agents • `324` REST API Endpoints • `48` Core Microkernel Modules • `23` Automation Tools • `740` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
+> **Live Codebase Inventory**: `13` Built-In Agents • `326` REST API Endpoints • `48` Core Microkernel Modules • `23` Automation Tools • `752` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
 
-### Added
-- **Ultra-Low-Latency Voice-to-Antigravity Streaming API, Persistent Warm Daemon Pool & Complexity Router (`SDD-VOICE-TURBO-008`, `20.3x` Speedup)**:
-  - Added [`voice_turbo_router.py`](fleet/core/voice_turbo_router.py) (`score_voice_prompt_complexity`, `build_compact_voice_llm_prompt`, `UrgentClauseStreamAccumulator`, `VoiceSemanticCache`, `DirectStreamingHTTPAdapter`, `WarmAntigravityDaemonPool`, `VoiceTurboRouter`) and single-hop `POST /api/voice/antigravity_stream`, `POST /api/voice/antigravity_fast`, `POST /api/voice/turbo/prewarm`, and `GET /api/voice/turbo/status` in [`antigravity_api.py`](fleet/api/antigravity_api.py) & [`antigravity.js`](fleet/web/static/js/antigravity.js).
-  - Eliminates the `43.0 s` per-turn `agy.exe` cold-spawn bottleneck by keeping a persistent warm `--input-format stream-json --output-format stream-json` pipe alive (`218 ms` first event / `2,122 ms` first spoken text delta) while routing queries dynamically across `FAST_VOICE` (`low` effort), `BALANCED_VOICE` (`medium`), and `DEEP_VOICE` (`high`).
-- **Mandatory Objective-Complexity Stage Deep Research (`LLR`, `HLD`, `LLD`) & 3-Gate Bidirectional Verification (`SDD-BIVERIFY-009`, $0.00 / 0 Tokens)**:
-  - Added [`complexity_and_biverify.py`](fleet/sdd/complexity_and_biverify.py) (`ObjectiveComplexityEngine` & `BidirectionalSpecVerifier`), `GET/POST /api/sdd/biverify`, Pure-SVG visualizer in [`sdd.js`](fleet/web/static/js/sdd.js), Mahadev Voice `sdd:biverify`, and Article VII of [`specs/CONSTITUTION.md`](specs/CONSTITUTION.md).
-  - Computes an 8-dimension Specification Complexity Index (`SCI in [0, 1]`, Tiers `OCT-1..OCT-4`) mandating `1..4` Stage Deep Research rounds across `LLR`, `HLD`, and `LLD`, plus 3 bidirectional verification gates (`LLR ↔ HLR`, `HLD ↔ LLR`, `LLD ↔ HLD`).
-- **Multi-Upgrade Batched SDD Execution & On-Demand Consolidated GitHub Commits (`SDD-BATCH-RELEASE-010`)**:
-  - Upgraded [`autonomous_pipeline.py`](fleet/sdd/autonomous_pipeline.py), multi-spec [`hook_runner.py`](fleet/sdd/hook_runner.py), `/api/sdd/batch/*` in [`sdd_api.py`](fleet/api/sdd_api.py), Polar-Obsidian Batch Queue bar in [`sdd.js`](fleet/web/static/js/sdd.js), and Mahadev Voice `sdd:batch_status`.
-  - Defaults to `manual_batch` cadence so multiple upgrades stack cleanly at `VERIFIED` locally without forced Git commits, unlocking consolidated GitHub Go-Live only upon explicit user batch `PRE_COMMIT_SIGNOFF`.
-- **14-Feature GitHub Issues (Epics, Native Sub-Issues, CPG Dependencies, `/sdd` Triage) & GitHub Projects v2 (`ProjectV2` GraphQL 11 Custom Fields & 6-Column Kanban) (`SDD-GH-ISSUES-PROJECTS-011`)**:
-  - Added [`github_issues_projects.py`](fleet/sdd/github_issues_projects.py), [`paf-sdd-project-v2-schema.json`](.github/projects/paf-sdd-project-v2-schema.json), upgraded [`sdd_spec_feature.yml`](.github/ISSUE_TEMPLATE/sdd_spec_feature.yml) & [`config.yml`](.github/ISSUE_TEMPLATE/config.yml), `/api/sdd/github/issues_projects*`, Polar-Obsidian 6-Column Kanban & Sub-Issue Progress UI in [`sdd.js`](fleet/web/static/js/sdd.js), and Mahadev Voice `sdd:issues_projects` ($0.00).
-- **8-Metric Counterfactual Deterministic Token Savings (`T_saved`) vs. PAF LLM Token Spend (`T_spent`) Efficiency Ledger (`SDD-TOKEN-EFFICIENCY-012`)**:
-  - Added [`token_efficiency.py`](fleet/core/token_efficiency.py) (`TokenEfficiencyEngine`), `/api/observability/token_efficiency*` in [`observability_api.py`](fleet/api/observability_api.py), auto-instrumentation across [`omnibar_dispatcher.py`](fleet/core/omnibar_dispatcher.py) & [`voice_turbo_router.py`](fleet/core/voice_turbo_router.py), Observability & SDD Lead/Lag KPI cards (`TER%`, `DER%`, `DLM`, `TPMO`, `CTR%`, `PCR%`, USD & Latency Dividends), and Mahadev Voice `observability:token_efficiency`.
-- **Multi-System CPG + GraphSAGE GNN + Contextual RL Backlog Fast-Track Accelerator (`SDD-BACKLOG-FASTTRACK-013`, $0.00 / 0 Tokens)**:
-  - Enhanced [`cpg_store.py`](fleet/sdd/cpg_store.py) (Test-Case Prioritization slashing inner-loop test runs by `~85–95%`), [`gnn_engine.py`](fleet/sdd/gnn_engine.py) (multi-file changeset risk & conformal lane routing), [`rl_engine.py`](fleet/sdd/rl_engine.py) (6-feature contextual bandit), and added [`backlog_fasttrack.py`](fleet/sdd/backlog_fasttrack.py) (Spec-Code GraphRAG localization, `FastTrackIndex`, Welsh-Powell Zero-Conflict Wave Coloring, and 1-click `FROZEN_DESIGN` 3-Gate Bi-Verified promotion via `/api/backlog/fasttrack/*`, [`backlog.js`](fleet/web/static/js/backlog.js), [`sdd.js`](fleet/web/static/js/sdd.js), and Mahadev Voice `backlog:fasttrack`).
+### Security & Quality
+- **7-Pillar GitHub Security & Quality Consolidated Commit Gate & PyO3 `0.30.1` Remediation (`SDD-GH-SECQUALITY-014`, $0.00 / 0 Tokens)**:
+  - Resolved both GitHub Dependabot Rust vulnerabilities in [`rust/paf_sdd_core/Cargo.toml`](rust/paf_sdd_core/Cargo.toml), [`Cargo.lock`](rust/paf_sdd_core/Cargo.lock), and [`lib.rs`](rust/paf_sdd_core/src/lib.rs) by upgrading `pyo3` from `0.24.2` to `0.30.1` (`Python::detach`), eliminating **`GHSA-36hh-v3qg-5jq4` (`RUSTSEC-2026-0176`, High)** and **`GHSA-chgr-c6px-7xpp` (`RUSTSEC-2026-0177`, Moderate)**.
+  - Added [`github_security_quality.py`](fleet/sdd/github_security_quality.py) (`GitHubSecurityQualityGate`) enforcing all 7 GitHub Security & Quality pillars before and during consolidated SDD commits (`AutonomousSDDPipeline`, `SDDGitHubDevOpsGate`, `preflight_gate.py`, `ci.yml`, `security.yml`): (1) Multi-ecosystem Dependabot + zero-auth Google OSV.dev Batch API (`Cargo.lock`, `pyproject.toml`, `requirements*.txt`, `package*.json`, `.github/workflows/*.yml`) + SSH `git push` banner parsing, (2) Automated manifest vulnerability remediator, (3) 100% `.github/dependabot.yml` ecosystem coverage (`github-actions`, `pip`, `cargo`) & `MAL-*` Malware guard, (4) CodeQL `queries: security-and-quality` & `#![deny(unsafe_op_in_unsafe_fn)]`, (5) Secret Scanning & Push Protection (`0` leaks), (6) Root [`SECURITY.md`](SECURITY.md) policy & private advisory SLA, and (7) Code Quality + CycloneDX v1.5 SBOM `pkg:cargo/` & `pkg:pypi/` PURLs ([`sbom_generator.py`](fleet/tools/sbom_generator.py)), plus `/api/sdd/github/security_quality*`, Polar-Obsidian SDD Cockpit card, and Mahadev Voice `sdd:security_quality`.
 <!-- AUTO-LATEST-RELEASE:END -->

@@ -41,3 +41,7 @@ jobs:
       - name: Run Deterministic 12-Layer Security & Privacy Scanner
         run: |
           python -m fleet.tools.security_scanner --strict
+
+      - name: Enforce 7-Pillar SDD GitHub Security, Dependabot/OSV & Quality Gate
+        run: |
+          python -m fleet.sdd.github_security_quality --live-osv --enforce

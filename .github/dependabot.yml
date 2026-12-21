@@ -14,3 +14,9 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
 
+  # Automated weekly security updates for Rust + PyO3 SDD native CPG/GNN kernel
+  - package-ecosystem: "cargo"
+    directory: "/rust/paf_sdd_core"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

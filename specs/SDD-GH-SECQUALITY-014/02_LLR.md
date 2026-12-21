@@ -1,0 +1,27 @@
+# Stage 2 — Low-Level Requirements (`SDD-GH-SECQUALITY-014`)
+
+## Mandatory Stage-Creation Deep Research (`OCT-4` • 4 Rounds)
+- **Round 1 (Quantitative SLA & Boundary Math)**: Local deterministic lockfile + secret + policy + quality audit MUST finish in `<= 120 ms` (`0` network) and `<= 2500 ms` with live `api.osv.dev/v1/querybatch` batching (`1` HTTP POST for all crates + PyPI packages), consuming `0` LLM tokens (`$0.00`) and `<= 8 MB` transient RAM on Intel Core i3-4005U.
+- **Round 2 (Standards, OSV/GHSA/RUSTSEC & CycloneDX v1.5 Taxonomy)**: Align vulnerability records with OSV Schema v1.6 (`GHSA-*`, `RUSTSEC-*`, `PYSEC-*`, `CVE-*`, `MAL-*`) and CycloneDX v1.5 Package URL specification (`pkg:cargo/<name>@<version>`, `pkg:pypi/<name>@<version>`).
+- **Round 3 (SSH-Only Laptop Failure-Mode Taxonomy)**: Eliminate false-green `vulnerabilities: []` when `GITHUB_TOKEN` is absent by combining OSV.dev zero-auth batch queries, offline minimum-safe-version floor checks, and regex parsing of `git push` stderr (`GitHub found <N> vulnerabilities`).
+- **Round 4 (i3-4005U CPU/RAM & Zero-Token Feasibility)**: Cache security-quality snapshots with `mtime`-keyed lockfile hashing (`60s` TTL) so `/api/sdd/visualize` remains `< 250 ms` cold and `< 15 ms` warm.
+
+## Functional & Non-Functional Low-Level Requirements
+- `LLR-GHSQ-001A` -> `REQ-GHSQ-001`: Parse `rust/*/Cargo.lock` (`crates.io`), `pyproject.toml` & `requirements*.txt` (`PyPI`), `package*.json` (`npm`), and `.github/workflows/*.yml` (`GitHub Actions`) in `<= 25 ms` with `0` subprocess spawns.
+- `LLR-GHSQ-001B` -> `REQ-GHSQ-001`: Query `https://api.osv.dev/v1/querybatch` (timeout `<= 6.0 s`) + authenticated GitHub `/dependabot/alerts?state=open` + offline minimum-safe-version ledger (`pyo3 >= 0.29.0`, `cryptography >= 44.0.1`, `requests >= 2.32.4`, `urllib3 >= 2.5.0`, `starlette >= 0.47.2`), and parse `git push` remote stderr vulnerability banners (`100%` detection accuracy).
+- `LLR-GHSQ-002A` -> `REQ-GHSQ-002`: Upgrade `rust/paf_sdd_core/Cargo.toml` & `Cargo.lock` to `pyo3 >= 0.30.0`, migrate `Python::allow_threads` to `Python::detach` in `rust/paf_sdd_core/src/lib.rs`, rebuild `paf_sdd_core` (`0` compiler warnings), and achieve `0` OSV/GHSA/RUSTSEC vulnerabilities across all `>= 30` locked crates.
+- `LLR-GHSQ-002B` -> `REQ-GHSQ-002`: Implement `build_remediation_plan()` and `auto_remediate_manifest_versions()` mapping every detected vulnerability to its minimum fixed version (`>= 100%` actionable upgrade coverage for patched advisories).
+- `LLR-GHSQ-003A` -> `REQ-GHSQ-003`: Update `.github/dependabot.yml` to declare `github-actions` (`/`), `pip` (`/`), and `cargo` (`/rust/paf_sdd_core`), and fail audit if `covered_ecosystems_pct < 100.0%`.
+- `LLR-GHSQ-003B` -> `REQ-GHSQ-003`: Flag `100%` of `MAL-*` OSV malware advisories, untrusted `curl ... | bash` workflow steps, and copyleft/non-permissive dependency licenses (`0` GPL/AGPL allowed).
+- `LLR-GHSQ-004A` -> `REQ-GHSQ-004`: Configure `.github/workflows/codeql.yml` with `queries: security-and-quality` and verify `0` CodeQL SARIF alerts + `100/100` local 12-Layer Security score + `#![deny(unsafe_op_in_unsafe_fn)]` in Rust crates.
+- `LLR-GHSQ-005A` -> `REQ-GHSQ-005`: Scan tracked files, staged git diffs, and `specs/` for hardcoded credential tokens (`ghp_`, `github_pat_`, `sk-`, `AKIA`, `AIza`, `xox[baprs]-`, PEM private keys) in `<= 80 ms` (`0` leaks allowed).
+- `LLR-GHSQ-005B` -> `REQ-GHSQ-005`: Verify root `SECURITY.md` and `docs/SECURITY.md` define supported versions, private GitHub Security Advisory reporting, and `<= 48 hours` response SLA.
+- `LLR-GHSQ-006A` -> `REQ-GHSQ-006`: Extend `fleet/tools/sbom_generator.py` so `fleet/data/sbom.cdx.json` includes `100%` of `Cargo.lock` (`pkg:cargo/...`) and `pyproject.toml` (`pkg:pypi/...`) dependency components alongside SHA-256 module/agent digests.
+- `LLR-GHSQ-006B` -> `REQ-GHSQ-006`: Enforce `0` Pyright errors, `0` Polar-Obsidian raw-hex token drift violations, CPG/GNN `mean_risk < 0.35`, and `100.0%` `@req` & ISC parity inside the Code Quality pillar.
+- `LLR-GHSQ-007A` -> `REQ-GHSQ-007`: Enforce `GitHubSecurityQualityGate.enforce_before_consolidated_commit()` inside `AutonomousSDDPipeline.batch_signoff_verified_specs()`, `execute_batch_post_signoff_github_golive()`, `SDDGitHubDevOpsGate.sync_github_ci_and_online_issues()`, `run_online_ci_sdd_gate()`, `preflight_gate.py`, `.github/workflows/ci.yml`, and `.github/workflows/security.yml`.
+- `LLR-GHSQ-008A` -> `REQ-GHSQ-008`: Expose `GET /api/sdd/github/security_quality` and `POST /api/sdd/github/security_quality/audit` (`<= 120 ms` local response) and render the 7-pillar Polar-Obsidian card in `fleet/web/static/js/sdd.js` (`0` raw `#hex`, `0.0%` hidden CPU).
+- `LLR-GHSQ-008B` -> `REQ-GHSQ-008`: Dispatch Mahadev Voice & Omnibar queries (*"check GitHub security and quality"*, *"resolve Dependabot vulnerabilities"*) to `sdd:security_quality` in `<= 50 ms` at `0` LLM tokens (`$0.00`).
+
+## Gate 1 (`LLR <-> HLR`) Bidirectional Verification Deep Research
+- **Forward Research (`HLR -> LLR`)**: All `8/8` High-Level Requirements (`REQ-GHSQ-001` .. `REQ-GHSQ-008`) decompose into `14` testable `LLR-GHSQ-*` clauses with explicit quantitative bounds (`<= 120 ms`, `0` vulns, `100.0%` ecosystem parity, `<= 48 hours` SLA, `$0.00`).
+- **Reverse Research (`LLR -> HLR`)**: Every `LLR-GHSQ-*` traces directly to an authorized `REQ-GHSQ-*` (`0` orphan LLRs, `0` gold-plated cloud dependencies, `0` threshold contradictions).

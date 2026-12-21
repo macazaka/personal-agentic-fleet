@@ -313,6 +313,20 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
             print(f"    - [{f['severity']}] {f['file']}:{f['line']} -> {f['detail']}")
         return 1
     print(f"[OK] 12-Layer Security Scanner Passed (Score: 100/100, 0 findings)")
+    if (repo_root / "rust").is_dir() and (repo_root / ".github" / "dependabot.yml").is_file():
+        from fleet.sdd.github_security_quality import GitHubSecurityQualityGate
+
+        sq_res = GitHubSecurityQualityGate(repo_root=repo_root).evaluate_full_gate(live_network=False)
+        if not sq_res["all_passed"]:
+            print(
+                f"[-] GitHub Security & Quality Gate FAILED ({sq_res['passed_pillars']}/{sq_res['total_pillars']} pillars; "
+                f"vulns={sq_res['vulnerabilities_count']}, secrets={sq_res['secrets_detected_count']})"
+            )
+            return 1
+        print(
+            f"[OK] 7-Pillar GitHub Security & Quality Gate Passed "
+            f"({sq_res['passed_pillars']}/{sq_res['total_pillars']} pillars, {sq_res['dependencies_total']} lockfile deps verified)"
+        )
 
     # 3. Enforce Agent Package Isolation & Strict Manifest Audit
     print("[3/7] Verifying Agent Package Isolation & Strict Manifest Contracts...")
