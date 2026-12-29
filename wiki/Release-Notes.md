@@ -1,4 +1,4 @@
-# Release Notes & Version History (Current: `v2.27.1`)
+# Release Notes & Version History (Current: `v2.27.2`)
 
 This page is **automatically synchronized** from [`CHANGELOG.md`](https://github.com/macazaka/personal-agentic-fleet/blob/main/CHANGELOG.md) by `fleet.tools.doc_wiki_enhancer` whenever release versions or release notes are updated.
 
@@ -8,6 +8,16 @@ All notable changes to the **Personal Agentic Fleet** project will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.27.2] - 2026-12-29
+
+### Fixed & Enhanced
+- **CI Fresh-Checkout SBOM PURL Fallback, Zero-Alert CodeQL Hygiene & Live GitHub Issues/Projects v2 SDD Publishing (`SDD-GH-SECQUALITY-014` + `SDD-GH-ISSUES-PROJECTS-011`)**:
+  - Updated [`github_security_quality.py`](fleet/sdd/github_security_quality.py) (`GH_SQ_07_CODE_QUALITY_AND_SBOM`) to synthesize in-memory CycloneDX `pkg:cargo/` and `pkg:pypi/` PURLs when `.gitignore`-excluded `fleet/data/sbom.cdx.json` is absent on fresh GitHub Actions runners, and eliminated `py/clear-text-logging-sensitive-data` CodeQL false-positives across CLI summaries.
+  - Upgraded [`github_issues_projects.py`](fleet/sdd/github_issues_projects.py) and [`backlog_sdd_sync.yml`](.github/workflows/backlog_sdd_sync.yml) (`--mode sync_live --ci-go-live --epics-only` + `actions/upload-artifact@v7`) to idempotently publish and update all `[SDD-EPIC]` specification issues, the `[EPIC] PAF Spec-Driven Development (SDD) Master Portfolio & Live Ledger` issue on GitHub Issues, and user-level GitHub Projects v2 items (when `PAF_PROJECTS_PAT` is set).
+  - Stabilized the Mahadev Voice Cockpit HUD geometry (`SDD-VOICE-STABLE-015`, [`dashboard.html`](fleet/web/templates/dashboard.html) & [`antigravity.js`](fleet/web/static/js/antigravity.js)) with fixed `168x22px` canvas bounds, non-wrapping `tabular-nums` telemetry pills, constant-width `SNR/F0/VTL` formatting, and reserved `3px` VAD progress track (`0px` vertical jitter during speech), plus 3-attempt network-reset retries in [`sync_wiki.py`](fleet/tools/sync_wiki.py).
 
 ---
 

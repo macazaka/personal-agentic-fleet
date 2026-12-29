@@ -213,6 +213,25 @@ def test_code_quality_and_multi_ecosystem_sbom_purls() -> None:
     assert qual["sbom_has_pypi_purls"] is True
 
 
+@req("REQ-GHSQ-006")
+def test_fresh_ci_checkout_without_disk_sbom_synthesizes_purls_in_memory(tmp_path: Path) -> None:
+    (tmp_path / "rust" / "paf_sdd_core").mkdir(parents=True)
+    (tmp_path / "rust" / "paf_sdd_core" / "Cargo.lock").write_text(
+        'version = 4\n\n[[package]]\nname = "pyo3"\nversion = "0.30.1"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "1.0.0"\ndependencies = ["cryptography>=50.0.0"]\n',
+        encoding="utf-8",
+    )
+    # Intentionally omit tmp_path/fleet/data/sbom.cdx.json (simulating .gitignore on fresh GitHub Actions runner)
+    ci_gate = GitHubSecurityQualityGate(repo_root=tmp_path)
+    qual = ci_gate.audit_code_quality_and_sbom()
+    assert qual["passed"] is True
+    assert qual["sbom_has_cargo_purls"] is True
+    assert qual["sbom_has_pypi_purls"] is True
+
+
 @req("REQ-GHSQ-007")
 def test_consolidated_commit_batch_signoff_blocks_on_unresolved_vulnerabilities(tmp_path: Path) -> None:
     db = FleetDatabase(db_path=tmp_path / "test_sec_gate.db")
@@ -293,3 +312,26 @@ def test_rest_endpoints_sdd_ui_tokens_and_mahadev_voice_parity() -> None:
 def test_biverify_all_three_gates_pass_for_sdd_gh_secquality_014() -> None:
     rep = BidirectionalSpecVerifier().audit_spec_full_biverification("SDD-GH-SECQUALITY-014")
     assert rep["all_passed"] is True, f"Bidirectional verification failed: {json.dumps(rep, indent=2)}"
+
+
+@req("REQ-VSTB-001")
+def test_mahadev_voice_hud_zero_layout_shift_and_wiki_sync_resilience() -> None:
+    dash_html = (PROJECT_ROOT / "fleet" / "web" / "templates" / "dashboard.html").read_text(encoding="utf-8")
+    ag_js = (PROJECT_ROOT / "fleet" / "web" / "static" / "js" / "antigravity.js").read_text(encoding="utf-8")
+    wiki_py = (PROJECT_ROOT / "fleet" / "tools" / "sync_wiki.py").read_text(encoding="utf-8")
+
+    # 1. Fixed non-wrapping telemetry pill row & tabular-nums so voice bars never bounce the panel
+    assert 'id="voiceHudTelemetryPillsRow"' in dash_html
+    assert "flex-wrap: nowrap" in dash_html
+    assert "font-variant-numeric: tabular-nums" in dash_html
+    assert "flex: 0 0 168px" in dash_html
+    assert "visibility: hidden; opacity: 0" in dash_html
+
+    # 2. Constant-width tabular SNR/F0/VTL DSP badge formatting & zero display:none<->block jumps
+    assert "padStart(3, '0') : '---'" in ag_js
+    assert "vadBar.style.visibility = 'visible'" in ag_js
+    assert "vadBar.style.display = 'block'" not in ag_js
+
+    # 3. Resilient 3-attempt wiki clone/push retry on transient network resets
+    assert "HEAD:{wiki_branch}" in wiki_py
+    assert "for attempt in range(1, 4):" in wiki_py

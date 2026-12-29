@@ -2,7 +2,7 @@
 
 Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operations Wiki**!
 
-[![Release: v2.27.1](https://img.shields.io/badge/Release-v2.27.1-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
+[![Release: v2.27.2](https://img.shields.io/badge/Release-v2.27.2-00b4d8.svg?logo=github&logoColor=white)](Release-Notes)
 [![GitHub Wiki: 17 Deep-Dive Guides](https://img.shields.io/badge/GitHub%20Wiki-17%20Deep--Dive%20Guides-0284c7.svg?logo=github&logoColor=white)](Home)
 [![Python: 3.10 | 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-10b981.svg?logo=apache&logoColor=white)](https://opensource.org/licenses/Apache-2.0)
@@ -61,12 +61,13 @@ Welcome to the official **Personal Agentic Fleet Technical Encyclopedia & Operat
 | **[[Release-Notes]]** | Complete semantic version history and categorized changelog notes (synchronized with `CHANGELOG.md` at `v2.8.6`). |
 
 <!-- AUTO-LATEST-RELEASE:START -->
-## 🆕 Latest Release Highlights (`v2.27.1`)
+## 🆕 Latest Release Highlights (`v2.27.2`)
 
-> **Live Codebase Inventory**: `13` Built-In Agents • `326` REST API Endpoints • `48` Core Microkernel Modules • `23` Automation Tools • `752` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
+> **Live Codebase Inventory**: `13` Built-In Agents • `326` REST API Endpoints • `48` Core Microkernel Modules • `23` Automation Tools • `754` Passing Unit Tests (`$0.00` Token Spend) — See **[[Release-Notes]]**
 
-### Security & Quality
-- **7-Pillar GitHub Security & Quality Consolidated Commit Gate & PyO3 `0.30.1` Remediation (`SDD-GH-SECQUALITY-014`, $0.00 / 0 Tokens)**:
-  - Resolved both GitHub Dependabot Rust vulnerabilities in [`rust/paf_sdd_core/Cargo.toml`](rust/paf_sdd_core/Cargo.toml), [`Cargo.lock`](rust/paf_sdd_core/Cargo.lock), and [`lib.rs`](rust/paf_sdd_core/src/lib.rs) by upgrading `pyo3` from `0.24.2` to `0.30.1` (`Python::detach`), eliminating **`GHSA-36hh-v3qg-5jq4` (`RUSTSEC-2026-0176`, High)** and **`GHSA-chgr-c6px-7xpp` (`RUSTSEC-2026-0177`, Moderate)**.
-  - Added [`github_security_quality.py`](fleet/sdd/github_security_quality.py) (`GitHubSecurityQualityGate`) enforcing all 7 GitHub Security & Quality pillars before and during consolidated SDD commits (`AutonomousSDDPipeline`, `SDDGitHubDevOpsGate`, `preflight_gate.py`, `ci.yml`, `security.yml`): (1) Multi-ecosystem Dependabot + zero-auth Google OSV.dev Batch API (`Cargo.lock`, `pyproject.toml`, `requirements*.txt`, `package*.json`, `.github/workflows/*.yml`) + SSH `git push` banner parsing, (2) Automated manifest vulnerability remediator, (3) 100% `.github/dependabot.yml` ecosystem coverage (`github-actions`, `pip`, `cargo`) & `MAL-*` Malware guard, (4) CodeQL `queries: security-and-quality` & `#![deny(unsafe_op_in_unsafe_fn)]`, (5) Secret Scanning & Push Protection (`0` leaks), (6) Root [`SECURITY.md`](SECURITY.md) policy & private advisory SLA, and (7) Code Quality + CycloneDX v1.5 SBOM `pkg:cargo/` & `pkg:pypi/` PURLs ([`sbom_generator.py`](fleet/tools/sbom_generator.py)), plus `/api/sdd/github/security_quality*`, Polar-Obsidian SDD Cockpit card, and Mahadev Voice `sdd:security_quality`.
+### Fixed & Enhanced
+- **CI Fresh-Checkout SBOM PURL Fallback, Zero-Alert CodeQL Hygiene & Live GitHub Issues/Projects v2 SDD Publishing (`SDD-GH-SECQUALITY-014` + `SDD-GH-ISSUES-PROJECTS-011`)**:
+  - Updated [`github_security_quality.py`](fleet/sdd/github_security_quality.py) (`GH_SQ_07_CODE_QUALITY_AND_SBOM`) to synthesize in-memory CycloneDX `pkg:cargo/` and `pkg:pypi/` PURLs when `.gitignore`-excluded `fleet/data/sbom.cdx.json` is absent on fresh GitHub Actions runners, and eliminated `py/clear-text-logging-sensitive-data` CodeQL false-positives across CLI summaries.
+  - Upgraded [`github_issues_projects.py`](fleet/sdd/github_issues_projects.py) and [`backlog_sdd_sync.yml`](.github/workflows/backlog_sdd_sync.yml) (`--mode sync_live --ci-go-live --epics-only` + `actions/upload-artifact@v7`) to idempotently publish and update all `[SDD-EPIC]` specification issues, the `[EPIC] PAF Spec-Driven Development (SDD) Master Portfolio & Live Ledger` issue on GitHub Issues, and user-level GitHub Projects v2 items (when `PAF_PROJECTS_PAT` is set).
+  - Stabilized the Mahadev Voice Cockpit HUD geometry (`SDD-VOICE-STABLE-015`, [`dashboard.html`](fleet/web/templates/dashboard.html) & [`antigravity.js`](fleet/web/static/js/antigravity.js)) with fixed `168x22px` canvas bounds, non-wrapping `tabular-nums` telemetry pills, constant-width `SNR/F0/VTL` formatting, and reserved `3px` VAD progress track (`0px` vertical jitter during speech), plus 3-attempt network-reset retries in [`sync_wiki.py`](fleet/tools/sync_wiki.py).
 <!-- AUTO-LATEST-RELEASE:END -->

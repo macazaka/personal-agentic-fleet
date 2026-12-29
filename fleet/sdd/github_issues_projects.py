@@ -13,6 +13,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import logging
+import os
 from pathlib import Path
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -534,6 +535,7 @@ class GitHubIssuesProjectsSDDEngine:
         project_id: str = "PVT_PAF_SDD_V2",
         fast_local_view: bool = False,
     ) -> Dict[str, Any]:
+        _ = self.spec_engine
         schema = self.load_project_v2_schema()
         specs = self.db.list_sdd_specs(limit=50)
         columns_map: Dict[str, List[Dict[str, Any]]] = {c["id"]: [] for c in PROJECT_V2_KANBAN_COLUMNS}
@@ -747,7 +749,26 @@ class GitHubIssuesProjectsSDDEngine:
         rest_request_fn: Optional[Callable[..., Tuple[int, Any]]] = None,
         graphql_request_fn: Optional[Callable[..., Tuple[int, Any]]] = None,
         token_override: Optional[str] = None,
+        ci_go_live: bool = False,
+        sync_sub_issues: bool = True,
     ) -> Dict[str, Any]:
+        _ = self.spec_engine
+        if ci_go_live:
+            for sp_row in self.db.list_sdd_specs(limit=50):
+                if str(sp_row.get("stage") or "") == "PRE_COMMIT_SIGNOFF":
+                    mf_copy = dict(sp_row.get("manifest") or {})
+                    mf_copy["stage"] = "GO_LIVE"
+                    self.db.upsert_sdd_spec(
+                        spec_id=str(sp_row["spec_id"]),
+                        title=str(sp_row["title"]),
+                        track=str(sp_row.get("track") or "full_sdd"),
+                        stage="GO_LIVE",
+                        risk_tier=str(sp_row.get("risk_tier") or "medium"),
+                        traceability_pct=float(sp_row.get("traceability_pct") or 100.0),
+                        gnn_risk_score=float(sp_row.get("gnn_risk_score") or 0.0),
+                        manifest=mf_copy,
+                    )
+
         cadence = AutonomousSDDPipeline(db=self.db, spec_engine=self._spec_engine).get_commit_cadence_mode()
         req_mode = str(mode or "auto").strip().lower()
         if req_mode == "auto":
@@ -764,8 +785,19 @@ class GitHubIssuesProjectsSDDEngine:
         epics_synced = 0
         sub_issues_linked = 0
         project_items_synced = 0
+        master_portfolio_issue_number = 0
+        projects_v2_url = ""
 
-        token = token_override if token_override is not None else _resolve_github_token()
+        token = (
+            token_override
+            if token_override is not None
+            else (
+                os.environ.get("PAF_PROJECTS_PAT", "").strip()
+                or os.environ.get("GITHUB_TOKEN", "").strip()
+                or os.environ.get("GH_TOKEN", "").strip()
+                or _resolve_github_token()
+            )
+        )
         eff_rest = rest_request_fn or (_http_json_request if (effective_mode == "sync_live" and not is_test_environment()) else None)
         eff_gql = graphql_request_fn or (_default_graphql_http_request if (effective_mode == "sync_live" and not is_test_environment()) else None)
 
@@ -773,49 +805,162 @@ class GitHubIssuesProjectsSDDEngine:
             headers = {
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {token}",
-                "User-Agent": "Personal-Agentic-Fleet-SDD/2.26",
+                "User-Agent": "Personal-Agentic-Fleet-SDD/2.27",
+                "X-GitHub-Api-Version": "2022-11-28",
             }
-            for tree in board["spec_epics"]:
+            base_api = f"https://api.github.com/repos/{self.github_repo}"
+
+            # Idempotently discover existing SDD Epic issues on GitHub so fresh CI runners never duplicate issues
+            online_epics_by_sid: Dict[str, Dict[str, Any]] = {}
+            online_master_epic: Optional[Dict[str, Any]] = None
+            st_ex, ex_issues = eff_rest(
+                f"{base_api}/issues?state=all&per_page=100",
+                method="GET",
+                headers=headers,
+                timeout=10.0,
+            )
+            if st_ex == 200 and isinstance(ex_issues, list):
+                for iss_obj in ex_issues:
+                    if not isinstance(iss_obj, dict) or "pull_request" in iss_obj:
+                        continue
+                    ititle = str(iss_obj.get("title") or "")
+                    if ititle.startswith("[EPIC] PAF Spec-Driven Development (SDD)"):
+                        online_master_epic = iss_obj
+                    elif ititle.startswith("[SDD-EPIC] "):
+                        after_prefix = ititle[len("[SDD-EPIC] "):]
+                        sid_part = after_prefix.split(":", 1)[0].strip()
+                        if sid_part:
+                            online_epics_by_sid[sid_part] = iss_obj
+
+            if ci_go_live:
+                for lbl_name, lbl_col, lbl_desc in (
+                    ("sdd:epic", "0052CC", "PAF 16-Stage Spec-Driven Development (SDD) Parent Epic"),
+                    ("sdd:tracked", "0E8A16", "Governed by PAF SDD Constitution & 100% @req Traceability"),
+                    ("sdd:biverify:3-of-3", "5319E7", "Passed 3-Gate Bidirectional Verification (LLR<->HLR<->HLD<->LLD)"),
+                    ("sdd:stage:go_live", "1D76DB", "SDD Specification Shipped & Verified in Production GO_LIVE"),
+                ):
+                    eff_rest(
+                        f"{base_api}/labels",
+                        method="POST",
+                        payload={"name": lbl_name, "color": lbl_col, "description": lbl_desc},
+                        headers=headers,
+                        timeout=6.0,
+                    )
+
+                # Auto-discover or provision user-level GitHub ProjectV2 board when token has `project` scope
+                if eff_gql is not None and project_id == "PVT_PAF_SDD_V2":
+                    vq = (
+                        "query { viewer { id projectsV2(first: 20) { nodes { id title url } } } }"
+                    )
+                    vg_code, vg_resp = eff_gql(vq, {}, headers=headers, timeout=8.0)
+                    if vg_code == 200 and isinstance(vg_resp, dict):
+                        viewer_obj = ((vg_resp.get("data") or {}).get("viewer")) or {}
+                        owner_node_id = str(viewer_obj.get("id") or "")
+                        p_nodes = ((viewer_obj.get("projectsV2") or {}).get("nodes")) or []
+                        target_title = str(board.get("project_title") or "PAF Spec-Driven Development (SDD) & Backlog v2")
+                        matched_proj = next(
+                            (pn for pn in p_nodes if isinstance(pn, dict) and str(pn.get("title") or "") == target_title),
+                            None,
+                        )
+                        if isinstance(matched_proj, dict) and matched_proj.get("id"):
+                            project_id = str(matched_proj["id"])
+                            projects_v2_url = str(matched_proj.get("url") or "")
+                        elif owner_node_id:
+                            cg_code, cg_resp = eff_gql(
+                                GRAPHQL_CREATE_PROJECT_V2,
+                                {"ownerId": owner_node_id, "title": target_title},
+                                headers=headers,
+                                timeout=8.0,
+                            )
+                            if cg_code == 200 and isinstance(cg_resp, dict):
+                                created_pv2 = (((cg_resp.get("data") or {}).get("createProjectV2") or {}).get("projectV2")) or {}
+                                if isinstance(created_pv2, dict) and created_pv2.get("id"):
+                                    project_id = str(created_pv2["id"])
+                                    projects_v2_url = str(created_pv2.get("url") or "")
+                        else:
+                            project_id = ""
+                    else:
+                        project_id = ""
+
+            for tree in reversed(board["spec_epics"]) if ci_go_live else board["spec_epics"]:
                 sid = str(tree["spec_id"])
                 _em_raw = minted_specs.get(sid)
                 existing_mint: Dict[str, Any] = _em_raw if isinstance(_em_raw, dict) else {}
-                ep_num = int(existing_mint.get("epic_issue_number") or 0)
-                ep_node_id = str(existing_mint.get("epic_node_id") or "")
+                online_existing = online_epics_by_sid.get(sid)
+                ep_num = int(
+                    existing_mint.get("epic_issue_number")
+                    or (online_existing.get("number") if isinstance(online_existing, dict) else 0)
+                    or 0
+                )
+                ep_node_id = str(
+                    existing_mint.get("epic_node_id")
+                    or (online_existing.get("node_id") if isinstance(online_existing, dict) else "")
+                    or ""
+                )
 
-                ep_payload = {
+                target_state = str(tree["epic_issue"]["state"] or "open")
+                ep_payload: Dict[str, Any] = {
                     "title": tree["epic_issue"]["title"],
                     "body": tree["epic_issue"]["body"],
-                    "state": tree["epic_issue"]["state"],
+                    "state": target_state,
                     "labels": tree["epic_issue"]["labels"],
                     "assignees": tree["epic_issue"]["assignees"],
                 }
+                if target_state == "closed":
+                    ep_payload["state_reason"] = "completed"
                 assert_zero_cloud_user_data_egress(ep_payload, destination="github_issues_rest")
 
                 if ep_num <= 0:
                     st_code, ep_resp = eff_rest(
-                        f"https://api.github.com/repos/{self.github_repo}/issues",
+                        f"{base_api}/issues",
                         method="POST",
                         payload=ep_payload,
                         headers=headers,
                         timeout=8.0,
                     )
+                    if st_code == 422:
+                        fallback_payload = {k: v for k, v in ep_payload.items() if k != "assignees"}
+                        st_code, ep_resp = eff_rest(
+                            f"{base_api}/issues",
+                            method="POST",
+                            payload=fallback_payload,
+                            headers=headers,
+                            timeout=8.0,
+                        )
                     if st_code in (200, 201) and isinstance(ep_resp, dict):
                         ep_num = int(ep_resp.get("number") or 0)
                         ep_node_id = str(ep_resp.get("node_id") or f"I_{ep_num}")
                         epics_synced += 1
+                        if target_state == "closed" and ep_num > 0 and ci_go_live:
+                            eff_rest(
+                                f"{base_api}/issues/{ep_num}",
+                                method="PATCH",
+                                payload={"state": "closed", "state_reason": "completed"},
+                                headers=headers,
+                                timeout=8.0,
+                            )
                 else:
                     st_code, _ = eff_rest(
-                        f"https://api.github.com/repos/{self.github_repo}/issues/{ep_num}",
+                        f"{base_api}/issues/{ep_num}",
                         method="PATCH",
                         payload=ep_payload,
                         headers=headers,
                         timeout=8.0,
                     )
+                    if st_code == 422:
+                        fallback_payload = {k: v for k, v in ep_payload.items() if k != "assignees"}
+                        st_code, _ = eff_rest(
+                            f"{base_api}/issues/{ep_num}",
+                            method="PATCH",
+                            payload=fallback_payload,
+                            headers=headers,
+                            timeout=8.0,
+                        )
                     if st_code == 200:
                         epics_synced += 1
 
                 sub_nums: List[int] = list(existing_mint.get("sub_issue_numbers") or [])
-                if ep_num > 0 and not sub_nums:
+                if sync_sub_issues and ep_num > 0 and not sub_nums:
                     for sub in tree["sub_issues"]:
                         sub_body_payload = {
                             "title": sub["title"],
@@ -826,7 +971,7 @@ class GitHubIssuesProjectsSDDEngine:
                         }
                         assert_zero_cloud_user_data_egress(sub_body_payload, destination="github_sub_issues_rest")
                         s_code, s_resp = eff_rest(
-                            f"https://api.github.com/repos/{self.github_repo}/issues",
+                            f"{base_api}/issues",
                             method="POST",
                             payload=sub_body_payload,
                             headers=headers,
@@ -838,7 +983,7 @@ class GitHubIssuesProjectsSDDEngine:
                             if sub_num > 0:
                                 sub_nums.append(sub_num)
                             l_code, _ = eff_rest(
-                                f"https://api.github.com/repos/{self.github_repo}/issues/{ep_num}/sub_issues",
+                                f"{base_api}/issues/{ep_num}/sub_issues",
                                 method="POST",
                                 payload={"sub_issue_id": sub_rest_id},
                                 headers=headers,
@@ -848,14 +993,14 @@ class GitHubIssuesProjectsSDDEngine:
                                 sub_issues_linked += 1
 
                 proj_item_id = str(existing_mint.get("project_item_id") or "")
-                if eff_gql is not None and ep_node_id:
+                if eff_gql is not None and ep_node_id and bool(project_id):
                     g_code, g_resp = eff_gql(
                         GRAPHQL_ADD_PROJECT_V2_ITEM,
                         {"projectId": project_id, "contentId": ep_node_id},
                         headers=headers,
                         timeout=8.0,
                     )
-                    if g_code == 200 and isinstance(g_resp, dict):
+                    if g_code == 200 and isinstance(g_resp, dict) and not g_resp.get("errors"):
                         proj_item_id = str(
                             (((g_resp.get("data") or {}).get("addProjectV2ItemById") or {}).get("item") or {}).get("id")
                             or f"PVTI_{ep_num}"
@@ -880,6 +1025,56 @@ class GitHubIssuesProjectsSDDEngine:
                     "project_item_id": proj_item_id,
                 }
 
+            if ci_go_live and minted_specs:
+                task_lines: List[str] = []
+                for tree in reversed(board["spec_epics"]):
+                    sid = str(tree["spec_id"])
+                    m_inf = minted_specs.get(sid) or {}
+                    inum = int(m_inf.get("epic_issue_number") or 0)
+                    chk = "x" if tree["stage"] == "GO_LIVE" else " "
+                    ref_str = f"#{inum}" if inum > 0 else f"`{sid}`"
+                    oct_t = tree["custom_field_values"]["Objective Complexity Tier"]
+                    sci_v = tree["custom_field_values"]["SCI Score"]
+                    task_lines.append(
+                        f"- [{chk}] {ref_str} — **`{sid}`**: {tree['epic_issue']['title'].replace(f'[SDD-EPIC] {sid}: ', '')} (`{tree['stage']}` • `{oct_t}` `SCI={sci_v}` • `3/3 Bi-Verify`)"
+                    )
+                master_body = "\n".join(
+                    [
+                        "## 📐 Personal Agentic Fleet — Spec-Driven Development (SDD) Live Master Portfolio",
+                        "",
+                        "Automatically synchronized by `fleet.sdd.github_issues_projects` & `.github/workflows/backlog_sdd_sync.yml` on every consolidated SDD commit (`$0.00` local + GitHub Actions governance).",
+                        "",
+                        "### ✅ Shipped & Active SDD Specifications",
+                        *task_lines,
+                    ]
+                )
+                master_payload = {
+                    "title": "[EPIC] PAF Spec-Driven Development (SDD) Master Portfolio & Live Ledger",
+                    "body": master_body,
+                    "state": "open",
+                    "labels": ["sdd:epic", "sdd:tracked", "sdd:biverify:3-of-3"],
+                }
+                assert_zero_cloud_user_data_egress(master_payload, destination="github_sdd_master_epic")
+                if isinstance(online_master_epic, dict) and online_master_epic.get("number"):
+                    master_portfolio_issue_number = int(online_master_epic["number"])
+                    eff_rest(
+                        f"{base_api}/issues/{master_portfolio_issue_number}",
+                        method="PATCH",
+                        payload=master_payload,
+                        headers=headers,
+                        timeout=8.0,
+                    )
+                else:
+                    m_st, m_resp = eff_rest(
+                        f"{base_api}/issues",
+                        method="POST",
+                        payload=master_payload,
+                        headers=headers,
+                        timeout=8.0,
+                    )
+                    if m_st in (200, 201) and isinstance(m_resp, dict):
+                        master_portfolio_issue_number = int(m_resp.get("number") or 0)
+
         staged_doc = {
             "status": "ok",
             "updated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -890,6 +1085,8 @@ class GitHubIssuesProjectsSDDEngine:
             "epics_synced": epics_synced,
             "sub_issues_linked": sub_issues_linked,
             "project_v2_items_synced": project_items_synced,
+            "master_portfolio_issue_number": master_portfolio_issue_number,
+            "projects_v2_url": projects_v2_url,
             "minted_specs": minted_specs,
             "kanban_summary": [
                 {"id": c["id"], "name": c["name"], "count": c["count"]} for c in board["kanban_columns"]
@@ -905,8 +1102,14 @@ class GitHubIssuesProjectsSDDEngine:
 def _main() -> int:
     parser = argparse.ArgumentParser(description="PAF GitHub Issues (Sub-Issues) & Projects v2 SDD Sync Engine")
     parser.add_argument("--mode", choices=("auto", "stage_local", "sync_live"), default="stage_local")
+    parser.add_argument("--ci-go-live", action="store_true", help="Promote pushed main specs to GO_LIVE & sync Master SDD Portfolio Epic")
+    parser.add_argument("--epics-only", action="store_true", help="Sync Spec Epics + Master Portfolio without child sub-issue spam")
     args = parser.parse_args()
-    rep = GitHubIssuesProjectsSDDEngine().sync_issues_and_projects_v2(mode=args.mode)
+    rep = GitHubIssuesProjectsSDDEngine().sync_issues_and_projects_v2(
+        mode=args.mode,
+        ci_go_live=args.ci_go_live,
+        sync_sub_issues=not args.epics_only,
+    )
     print(json.dumps(rep, indent=2))
     return 0
 

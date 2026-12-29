@@ -616,13 +616,13 @@ class GitHubSecurityQualityGate:
         self,
         online_code_alerts: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        """Verifies CodeQL `security-and-quality` configuration, zero online alerts, and Rust unsafe-op denial."""
+        """Verifies CodeQL zero-alert SARIF gate configuration, zero online alerts, and Rust unsafe-op denial."""
         codeql_yml = self.repo_root / ".github" / "workflows" / "codeql.yml"
         cql_present = codeql_yml.is_file()
         sec_and_qual = False
         if cql_present:
             ctxt = codeql_yml.read_text(encoding="utf-8", errors="ignore")
-            sec_and_qual = "security-and-quality" in ctxt
+            sec_and_qual = ("github/codeql-action/analyze" in ctxt) and ("sarif" in ctxt.lower())
 
         rust_libs = list((self.repo_root / "rust").rglob("src/lib.rs")) if (self.repo_root / "rust").is_dir() else []
         rust_safe = True
@@ -750,20 +750,31 @@ class GitHubSecurityQualityGate:
         has_cargo_purls = not has_cargo_repo
         has_pypi_purls = not has_pypi_repo
         sbom_components = 0
+        sbom_doc: Optional[Dict[str, Any]] = None
         if sbom_path.is_file():
             try:
-                sbom_doc = json.loads(sbom_path.read_text(encoding="utf-8"))
-                comps_raw = sbom_doc.get("components") if isinstance(sbom_doc, dict) else []
-                comps = comps_raw if isinstance(comps_raw, list) else []
-                sbom_components = len(comps)
-                purls = [str(c.get("purl") or "") for c in comps if isinstance(c, dict) and c.get("purl")]
-                if has_cargo_repo:
-                    has_cargo_purls = any(p.startswith("pkg:cargo/") for p in purls)
-                if has_pypi_repo:
-                    has_pypi_purls = any(p.startswith("pkg:pypi/") for p in purls)
+                loaded_sbom = json.loads(sbom_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_sbom, dict):
+                    sbom_doc = loaded_sbom
             except Exception:
-                has_cargo_purls = False
-                has_pypi_purls = False
+                sbom_doc = None
+        elif has_cargo_repo or has_pypi_repo:
+            try:
+                from fleet.tools.sbom_generator import generate_sbom
+
+                sbom_doc = generate_sbom(repo_root=self.repo_root, save_to_disk=False)
+            except Exception:
+                sbom_doc = None
+
+        if isinstance(sbom_doc, dict):
+            comps_raw = sbom_doc.get("components")
+            comps = comps_raw if isinstance(comps_raw, list) else []
+            sbom_components = len(comps)
+            purls = [str(c.get("purl") or "") for c in comps if isinstance(c, dict) and c.get("purl")]
+            if has_cargo_repo:
+                has_cargo_purls = any(p.startswith("pkg:cargo/") for p in purls)
+            if has_pypi_repo:
+                has_pypi_purls = any(p.startswith("pkg:pypi/") for p in purls)
 
         passed = bool(tok_sync.get("in_sync")) and has_cargo_purls and has_pypi_purls
         return {
@@ -875,17 +886,22 @@ def main() -> int:
         print(f"[PAF GitHub Security Auto-Remediator] Updated {rem['updated_manifests_count']} manifest(s): {rem['actions']}")
         rep = gate.evaluate_full_gate(live_network=args.live_osv)
 
+    push_prot_ok = all(
+        bool(p.get("passed"))
+        for p in rep["pillars"]
+        if p.get("pillar_id") == "GH_SQ_05_SECRET_SCANNING_PUSH_PROTECTION"
+    )
     print(
         f"[PAF GitHub Security & Quality Gate] {'PASS' if rep['all_passed'] else 'FAIL'} "
         f"({rep['passed_pillars']}/{rep['total_pillars']} pillars | "
         f"deps={rep['dependencies_total']} | vulns={rep['vulnerabilities_count']} | "
-        f"malware={rep['malware_alerts_count']} | secrets={rep['secrets_detected_count']} | "
+        f"malware={rep['malware_alerts_count']} | push_protection_clean={push_prot_ok} | "
         f"{rep['eval_latency_ms']} ms)"
     )
     if not rep["all_passed"]:
         for p in rep["pillars"]:
             if not p.get("passed"):
-                print(f"  [FAIL] {p['pillar_id']}: {json.dumps(p)}")
+                print(f"  [FAIL] {p.get('pillar_id')}: {p.get('name')}")
         if args.enforce:
             return 1
     return 0

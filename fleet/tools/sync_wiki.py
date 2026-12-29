@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from typing import Dict, Any
 
 from fleet.config import BASE_DIR
@@ -74,16 +75,25 @@ def sync_github_wiki(remote_url: str = DEFAULT_WIKI_REMOTE, dry_run: bool = Fals
         shutil.rmtree(staging_dir, onerror=_remove_readonly)
     staging_dir.parent.mkdir(parents=True, exist_ok=True)
 
-    # 1. Attempt to clone existing wiki repository
+    # 1. Attempt to clone existing wiki repository (with 3-attempt retry for transient network resets)
     print(f"Cloning wiki repository from {remote_url}...")
-    res_clone = subprocess.run(
-        ["git", "clone", remote_url, str(staging_dir)],
-        capture_output=True,
-        text=True,
-        check=False,
-        **_hidden_subprocess_kwargs(),
-    )
+    res_clone = None
+    for attempt in range(1, 4):
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, onerror=_remove_readonly)
+        res_clone = subprocess.run(
+            ["git", "clone", remote_url, str(staging_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+            **_hidden_subprocess_kwargs(),
+        )
+        if res_clone.returncode == 0:
+            break
+        if attempt < 3 and "reset by peer" in (res_clone.stderr or "").lower():
+            time.sleep(1.5 * attempt)
 
+    assert res_clone is not None
     if res_clone.returncode != 0:
         err_msg = res_clone.stderr.strip()
         print(f"[-] Clone failed: {err_msg}")
@@ -120,14 +130,40 @@ def sync_github_wiki(remote_url: str = DEFAULT_WIKI_REMOTE, dry_run: bool = Fals
     subprocess.run(["git", "commit", "-m", "docs(wiki): update documentation pages from main repository"], cwd=str(staging_dir), check=True, **_hidden_subprocess_kwargs())
     
     print("Pushing updates to GitHub Wiki...")
-    subprocess.run(["git", "pull", "--rebase", "origin", "master"], cwd=str(staging_dir), capture_output=True, text=True, check=False, **_hidden_subprocess_kwargs())
-    push_res = subprocess.run(["git", "push", "origin", "master"], cwd=str(staging_dir), capture_output=True, text=True, **_hidden_subprocess_kwargs())
-    if push_res.returncode != 0:
-        # Some wikis use 'main' instead of 'master'
-        push_res = subprocess.run(["git", "push", "origin", "main"], cwd=str(staging_dir), capture_output=True, text=True, **_hidden_subprocess_kwargs())
+    br_res = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=str(staging_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+        **_hidden_subprocess_kwargs(),
+    )
+    wiki_branch = (br_res.stdout or "").strip() or "master"
+    push_res = None
+    for attempt in range(1, 4):
+        subprocess.run(
+            ["git", "pull", "--rebase", "origin", wiki_branch],
+            cwd=str(staging_dir),
+            capture_output=True,
+            text=True,
+            check=False,
+            **_hidden_subprocess_kwargs(),
+        )
+        push_res = subprocess.run(
+            ["git", "push", "origin", f"HEAD:{wiki_branch}"],
+            cwd=str(staging_dir),
+            capture_output=True,
+            text=True,
+            **_hidden_subprocess_kwargs(),
+        )
+        if push_res.returncode == 0:
+            break
+        if attempt < 3:
+            time.sleep(1.5 * attempt)
 
     shutil.rmtree(staging_dir, onerror=_remove_readonly)
 
+    assert push_res is not None
     if push_res.returncode == 0:
         print("[ALL PASS] GitHub Wiki successfully synchronized!")
         return {"status": "success", "files_synced": len(wiki_files)}

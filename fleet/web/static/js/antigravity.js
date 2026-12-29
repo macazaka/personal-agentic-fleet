@@ -3667,9 +3667,12 @@ async function ensureJarvisAudioDspPipeline() {
         }
 
         const nmBadge = curNoiseMode === 'noisy' ? ' 🔊' : '';
-        const nextBadgeText = pitchHz > 0
-          ? `SNR ${snrDb}dB • F0 ${pitchHz}Hz • VTL ${fineFeat.vtlCm}cm${nmBadge}`
-          : `SNR ${snrDb}dB • 65-3800Hz${nmBadge}`;
+        const snrFixed = String(Math.max(0, Math.min(99, Math.round(snrDb || 0)))).padStart(2, '0');
+        const f0Fixed = pitchHz > 0 ? String(Math.min(999, Math.round(pitchHz))).padStart(3, '0') : '---';
+        const vtlFixed = (pitchHz > 0 && fineFeat && fineFeat.vtlCm)
+          ? Number(fineFeat.vtlCm).toFixed(1).padStart(4, '0')
+          : '--.-';
+        const nextBadgeText = `SNR ${snrFixed}dB • F0 ${f0Fixed}Hz • VTL ${vtlFixed}cm${nmBadge}`;
         if (window.AFCCVoice._lastDspBadgeText !== nextBadgeText) {
           window.AFCCVoice._lastDspBadgeText = nextBadgeText;
           const dspBadge = document.getElementById('voiceDspStatusBadge');
@@ -5082,9 +5085,13 @@ function verifySpeakerBiometrics(transcript, alternatives) {
       const isoTag = (uttSample.noisyClusterIsolated && uttSample.backgroundFramesFiltered > 0)
         ? ` • 🔊Isolated (${uttSample.backgroundFramesFiltered} bg cut)`
         : '';
-      bioBadge.textContent = check.allowed
+      const fullBioDetail = check.allowed
         ? `Verified: ${check.matchPct}%${varTag}${isoTag} (${uttSample.pitchMeanHz}Hz • ${uttSample.vtlCm}cm)`
         : `Rejected: ${check.matchPct}% (${uttSample.pitchMeanHz}Hz)`;
+      bioBadge.title = fullBioDetail;
+      bioBadge.textContent = check.allowed
+        ? `Owner ${check.matchPct}% (${uttSample.pitchMeanHz}Hz)`
+        : `Blocked ${check.matchPct}% (${uttSample.pitchMeanHz}Hz)`;
       bioBadge.style.color = check.allowed ? '#34d399' : '#fb7185';
     }
 
@@ -7820,7 +7827,8 @@ async function startBrowserSpeechRecognition(recOpts) {
       if (window.AFCCVoicePipeline && typeof window.AFCCVoicePipeline.evaluateSmartTurn === 'function' && preview) {
         const st = window.AFCCVoicePipeline.evaluateSmartTurn(preview, silenceMs, sawFinal, isExplicitCmd);
         if (vadBar && vadFill) {
-          vadBar.style.display = 'block';
+          vadBar.style.visibility = 'visible';
+          vadBar.style.opacity = '1';
           vadFill.style.width = st.state === 'commit_now' ? '100%' : (st.state === 'complete_fast' ? '82%' : (st.state === 'incomplete_hold' ? '35%' : '55%'));
         }
         // Trigger LiveKit-style pre-emptive speculative prefetch on strictly read-only complete thoughts while user finishes pausing!
@@ -7842,14 +7850,16 @@ async function startBrowserSpeechRecognition(recOpts) {
         }
       } else if (sawFinal && finalTranscript.trim()) {
         if (vadBar && vadFill) {
-          vadBar.style.display = 'block';
+          vadBar.style.visibility = 'visible';
+          vadBar.style.opacity = '1';
           vadFill.style.width = '100%';
         }
         earlyEndpointTimer = setTimeout(commitVoiceUtteranceNow, 40);
       } else if (isExplicitCmd) {
         const waitMs = silenceMs >= 130 ? 180 : 260;
         if (vadBar && vadFill) {
-          vadBar.style.display = 'block';
+          vadBar.style.visibility = 'visible';
+          vadBar.style.opacity = '1';
           vadFill.style.width = '75%';
         }
         earlyEndpointTimer = setTimeout(commitVoiceUtteranceNow, waitMs);
@@ -7894,7 +7904,10 @@ async function startBrowserSpeechRecognition(recOpts) {
       }
       if (window.AFCCVoice.isCalibrating || window.AFCCVoice.isSandboxTesting) return;
       const vadBar = document.getElementById('voiceVadLockProgressBar');
-      if (vadBar) vadBar.style.display = 'none';
+      if (vadBar) {
+        vadBar.style.opacity = '0';
+        vadBar.style.visibility = 'hidden';
+      }
       window.AFCCVoice.isListening = false;
       updateVoiceCopilotUI();
       if (uttrDispatched) return;

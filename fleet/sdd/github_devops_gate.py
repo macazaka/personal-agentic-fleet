@@ -381,7 +381,20 @@ class SDDGitHubDevOpsGate:
                     live_network=sq_live,
                     online_code_alerts=code_alerts,
                 )
-                sq_report = _sq
+                sq_report = {
+                    "all_passed": bool(_sq.get("all_passed")),
+                    "passed_pillars": int(_sq.get("passed_pillars") or 0),
+                    "total_pillars": int(_sq.get("total_pillars") or 7),
+                    "dependencies_total": int(_sq.get("dependencies_total") or 0),
+                    "vulnerabilities_count": int(_sq.get("vulnerabilities_count") or 0),
+                    "malware_alerts_count": int(_sq.get("malware_alerts_count") or 0),
+                    "code_alerts_count": int(_sq.get("code_alerts_count") or 0),
+                    "push_protection_passed": all(
+                        bool(p.get("passed"))
+                        for p in _sq.get("pillars", [])
+                        if p.get("pillar_id") == "GH_SQ_05_SECRET_SCANNING_PUSH_PROTECTION"
+                    ),
+                }
                 for p in _sq.get("pillars", []):
                     if p.get("pillar_id") == "GH_SQ_01_DEPENDABOT_VULNS":
                         for v in p.get("vulnerabilities", []):

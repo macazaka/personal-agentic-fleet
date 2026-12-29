@@ -33,7 +33,7 @@
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
               <h1 style="margin: 0; white-space: nowrap;">Personal Agentic Fleet</h1>
               <span class="badge" style="background: rgba(0, 242, 254, 0.15); color: var(--accent-cyan); border: 1px solid rgba(0, 242, 254, 0.35); font-size: 11px; font-weight: 700; cursor: pointer; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;" onclick="openReleaseNotesModal()" title="View Release Notes & Versions">
-                <span id="fleetHeaderVerBadge">v2.27.1</span>
+                <span id="fleetHeaderVerBadge">v2.27.2</span>
                 <span style="font-size: 9px; opacity: 0.8;">📜</span>
               </span>
             </div>
@@ -2779,7 +2779,7 @@
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span id="voiceHudOrb" style="display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(168, 85, 247, 0.25); border: 1px solid rgba(168, 85, 247, 0.55); font-size: 14px;">🎙️</span>
                 <strong style="font-size: 12.5px; color: #f8fafc;">Mahadev Voice Command &amp; Biometric Speaker Cockpit</strong>
-                <span id="voiceStateBadge" class="badge" style="background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 10.5px;">● Ready to Listen &amp; Speak</span>
+                <span id="voiceStateBadge" class="badge" style="background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; font-variant-numeric: tabular-nums;">● Ready to Listen &amp; Speak</span>
               </div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <button id="btnVoiceToggleMic" title="Start or stop microphone listening for bi-directional voice conversation" class="btn btn-primary" onclick="toggleVoiceMicListening()" style="font-size: 11px; padding: 4px 11px; background: linear-gradient(135deg, #a855f7, #6366f1); border: none; font-weight: 700;">
@@ -2812,16 +2812,16 @@
               </div>
             </div>
 
-            <!-- UX Improvement #2 & #3: Compact Focus HUD Bar + Live 60fps WebAudio Spectrum & Pitch Lock Visualizer -->
-            <div id="voiceCompactHudSummaryBar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; padding: 5px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(56, 189, 248, 0.25);">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <canvas id="voiceLiveSpectrumCanvas" width="168" height="22" title="Real-Time 16-Band WebAudio Spectrum &amp; Biometric Pitch Lock Visualizer (Green = Verified Owner, Amber = Room Audio, Rose = Impostor/Child Blocked)" style="border-radius: 5px; background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(56, 189, 248, 0.25);"></canvas>
-                <span id="voiceCompactLockSummaryText" style="font-size: 10px; color: #cbd5e1;">🛡️ <strong>12-D Owner Lock</strong> • 🔱 Wake: <strong id="voiceCompactWakeWordLabel" style="color: #fbbf24;">Mahadev</strong> • ⌨️ <span style="color: #38bdf8;">Alt+V / Hold Right-Ctrl</span></span>
+            <!-- UX Improvement #2 & #3: Compact Focus HUD Bar + Live 60fps WebAudio Spectrum & Pitch Lock Visualizer (Zero-CLS Fixed Geometry) -->
+            <div id="voiceCompactHudSummaryBar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(56, 189, 248, 0.25);">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 22px;">
+                <canvas id="voiceLiveSpectrumCanvas" width="168" height="22" title="Real-Time 16-Band WebAudio Spectrum &amp; Biometric Pitch Lock Visualizer (Green = Verified Owner, Amber = Room Audio, Rose = Impostor/Child Blocked)" style="display: block; width: 168px; height: 22px; min-width: 168px; max-width: 168px; flex: 0 0 168px; border-radius: 5px; background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(56, 189, 248, 0.25);"></canvas>
+                <span id="voiceCompactLockSummaryText" style="font-size: 10px; color: #cbd5e1; white-space: nowrap;">🛡️ <strong>12-D Owner Lock</strong> • 🔱 Wake: <strong id="voiceCompactWakeWordLabel" style="color: #fbbf24;">Mahadev</strong> • ⌨️ <span style="color: #38bdf8;">Alt+V / Hold Right-Ctrl</span></span>
               </div>
-              <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-family: monospace; font-size: 9.5px;">
-                <span id="voiceLatencyBadge" class="badge" title="Last end-to-end voice turn response time (Early VAD + Clause Audio Streaming)" style="background: rgba(251, 191, 36, 0.14); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.35); font-size: 9.5px;">⚡ &lt;150ms Stream</span>
-                <span id="voiceDspStatusBadge" class="badge" style="background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 9.5px;">DSP 85-3800Hz</span>
-                <span id="voiceBiometricMatchBadge" class="badge" style="background: rgba(56, 189, 248, 0.12); color: var(--accent-cyan); border: 1px solid rgba(56, 189, 248, 0.3); font-size: 9.5px;">Speaker: Ready</span>
+              <div id="voiceHudTelemetryPillsRow" style="display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; overflow: hidden; min-height: 22px; max-height: 22px; max-width: 100%; font-family: monospace; font-size: 9.5px; font-variant-numeric: tabular-nums;">
+                <span id="voiceLatencyBadge" class="badge" title="Last end-to-end voice turn response time (Early VAD + Clause Audio Streaming)" style="background: rgba(251, 191, 36, 0.14); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.35); font-size: 9.5px; white-space: nowrap; flex: 0 0 auto; font-variant-numeric: tabular-nums;">⚡ &lt;150ms Stream</span>
+                <span id="voiceDspStatusBadge" class="badge" style="background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 9.5px; white-space: nowrap; flex: 0 0 auto; font-variant-numeric: tabular-nums;">SNR --dB • F0 ---Hz • VTL --.-cm</span>
+                <span id="voiceBiometricMatchBadge" class="badge" style="background: rgba(56, 189, 248, 0.12); color: var(--accent-cyan); border: 1px solid rgba(56, 189, 248, 0.3); font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 155px; flex: 0 1 auto; font-variant-numeric: tabular-nums;">Speaker: Ready</span>
               </div>
             </div>
 
@@ -3130,8 +3130,8 @@
 
             <!-- Live Transcript & Spoken Reply Monitor -->
             <div id="voiceLiveTranscriptBox" style="padding: 8px 11px; border-radius: 8px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(255, 255, 255, 0.08); font-size: 11.5px; margin-bottom: 8px;">
-              <!-- UX Improvement #2: Early-VAD Auto-Send Countdown Progress Bar -->
-              <div id="voiceVadLockProgressBar" style="display: none; width: 100%; height: 3px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; margin-bottom: 6px;">
+              <!-- UX Improvement #2: Early-VAD Auto-Send Countdown Progress Bar (Reserved 3px track -> 0px layout shift) -->
+              <div id="voiceVadLockProgressBar" style="display: block; visibility: hidden; opacity: 0; transition: opacity 0.12s ease; width: 100%; height: 3px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; margin-bottom: 6px;">
                 <div id="voiceVadLockProgressFill" style="width: 0%; height: 100%; background: linear-gradient(90deg, #10b981, #38bdf8); transition: width 0.06s linear;"></div>
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
@@ -3472,7 +3472,7 @@
           <span style="font-size: 22px;">📜</span>
           <div>
             <strong style="font-size: 16px; color: var(--text);">Fleet Release Notes & Version History</strong>
-            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.27.1</div>
+            <div style="font-size: 11.5px; color: var(--accent-cyan); font-weight: 600;" id="currentReleaseVerLabel">Current Release: v2.27.2</div>
           </div>
         </div>
         <button title="Close Release Notes modal" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="closeReleaseNotesModal()">✕</button>

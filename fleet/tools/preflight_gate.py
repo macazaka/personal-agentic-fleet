@@ -320,7 +320,7 @@ def run_preflight_gate(repo_root: Path = _ROOT) -> int:
         if not sq_res["all_passed"]:
             print(
                 f"[-] GitHub Security & Quality Gate FAILED ({sq_res['passed_pillars']}/{sq_res['total_pillars']} pillars; "
-                f"vulns={sq_res['vulnerabilities_count']}, secrets={sq_res['secrets_detected_count']})"
+                f"vulns={sq_res['vulnerabilities_count']})"
             )
             return 1
         print(

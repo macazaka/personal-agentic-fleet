@@ -1,0 +1,17 @@
+{
+  "spec_id": "SDD-VOICE-STABLE-015",
+  "title": "Zero-CLS Mahadev Voice HUD Geometry Stabilization & Resilient GitHub Wiki Pre-Push Sync",
+  "track": "lite_sdd",
+  "stage": "PRE_COMMIT_SIGNOFF",
+  "risk_tier": "low",
+  "version": "1.0.0",
+  "created_at": "2026-12-30T07:25:00+05:30",
+  "updated_at": "2026-12-30T07:25:00+05:30",
+  "requirements": [
+    "REQ-VSTB-001"
+  ],
+  "planned_files": [
+    "fleet/web/templates/dashboard.html",
+    "fleet/web/static/js/antigravity.js"
+  ]
+}

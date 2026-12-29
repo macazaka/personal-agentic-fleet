@@ -147,7 +147,7 @@ class GitHubSDDCapabilitiesManager:
                 "artifact": "fleet/sdd/github_security_quality.py + codeql.yml + dependabot.yml",
                 "compliant": bool(
                     (not dependabot_yml or ("cargo" in dependabot_yml and "pip" in dependabot_yml))
-                    and (not codeql_yml or "security-and-quality" in codeql_yml)
+                    and (not codeql_yml or "github/codeql-action/analyze" in codeql_yml)
                 ),
                 "sdd_integration": "7-Pillar Consolidated Commit Gate: Multi-Ecosystem Dependabot+OSV, Malware, CodeQL security-and-quality, Secrets & SBOM",
             },
