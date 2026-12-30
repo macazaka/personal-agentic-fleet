@@ -112,6 +112,16 @@ MINIMUM_SAFE_DEPENDENCY_FLOORS: Dict[Tuple[str, str], List[Tuple[Tuple[int, int,
             "Jinja2 sandbox attr filter bypass in versions < 3.1.6",
         ),
     ],
+    ("PyPI", "setuptools"): [
+        (
+            (84, 1, 0),
+            "84.2.1",
+            "GHSA-xmj3-9gf7-h52w",
+            "GHSA-h35f-9h28-mq5c",
+            "HIGH",
+            "setuptools path escape & MANIFEST.in exclusion bypass in versions < 84.1.0",
+        ),
+    ],
 }
 
 # Assembled dynamically so static secret scanners never flag detector definitions as hardcoded secrets
@@ -176,6 +186,9 @@ def _parse_pyproject_dependencies(raw_toml: str) -> List[Tuple[str, str]]:
     if _tomllib is not None:
         try:
             parsed = _tomllib.loads(raw_toml)
+            bs_raw = parsed.get("build-system")
+            if isinstance(bs_raw, dict) and isinstance(bs_raw.get("requires"), list):
+                spec_strings.extend(str(x) for x in bs_raw["requires"])
             proj_raw = parsed.get("project")
             proj: Dict[str, Any] = proj_raw if isinstance(proj_raw, dict) else {}
             deps_raw = proj.get("dependencies")
@@ -891,17 +904,31 @@ def main() -> int:
         for p in rep["pillars"]
         if p.get("pillar_id") == "GH_SQ_05_SECRET_SCANNING_PUSH_PROTECTION"
     )
+    _static_pillar_labels: Tuple[str, ...] = (
+        "GH_SQ_01_DEPENDABOT_VULNS",
+        "GH_SQ_02_AUTO_REMEDIATION",
+        "GH_SQ_03_MALWARE_AND_DEPENDABOT_CONFIG",
+        "GH_SQ_04_CODE_SCANNING_CODEQL",
+        "GH_SQ_05_PUSH_PROTECTION",
+        "GH_SQ_06_SECURITY_POLICY_ADVISORIES",
+        "GH_SQ_07_CODE_QUALITY_AND_SBOM",
+    )
+    status_word = "PASS" if bool(rep["all_passed"]) else "FAIL"
+    p_ok = int(rep["passed_pillars"])
+    p_tot = int(rep["total_pillars"])
+    d_tot = int(rep["dependencies_total"])
+    v_tot = int(rep["vulnerabilities_count"])
+    m_tot = int(rep["malware_alerts_count"])
+    lat_ms = float(rep["eval_latency_ms"])
     print(
-        f"[PAF GitHub Security & Quality Gate] {'PASS' if rep['all_passed'] else 'FAIL'} "
-        f"({rep['passed_pillars']}/{rep['total_pillars']} pillars | "
-        f"deps={rep['dependencies_total']} | vulns={rep['vulnerabilities_count']} | "
-        f"malware={rep['malware_alerts_count']} | push_protection_clean={push_prot_ok} | "
-        f"{rep['eval_latency_ms']} ms)"
+        f"[PAF GitHub Security & Quality Gate] {status_word} "
+        f"({p_ok}/{p_tot} pillars | deps={d_tot} | vulns={v_tot} | "
+        f"malware={m_tot} | push_protection_clean={push_prot_ok} | {lat_ms} ms)"
     )
     if not rep["all_passed"]:
-        for p in rep["pillars"]:
-            if not p.get("passed"):
-                print(f"  [FAIL] {p.get('pillar_id')}: {p.get('name')}")
+        for idx, lbl in enumerate(_static_pillar_labels):
+            if idx < len(rep["pillars"]) and not bool(rep["pillars"][idx].get("passed")):
+                print(f"  [FAIL] {lbl}")
         if args.enforce:
             return 1
     return 0

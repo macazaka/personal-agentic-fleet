@@ -90,6 +90,9 @@ def _extract_pypi_components(repo_root: Path) -> List[Dict[str, Any]]:
     if _tomllib is not None:
         try:
             parsed = _tomllib.loads(raw)
+            bs = parsed.get("build-system") if isinstance(parsed, dict) else {}
+            if isinstance(bs, dict) and isinstance(bs.get("requires"), list):
+                specs.extend(str(x) for x in bs["requires"])
             proj = parsed.get("project") if isinstance(parsed, dict) else {}
             if isinstance(proj, dict):
                 deps = proj.get("dependencies")

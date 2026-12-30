@@ -1,6 +1,6 @@
 # ⚡ Personal Agentic Fleet
 
-[![Release: v2.27.2](https://img.shields.io/badge/Release-v2.27.2-00b4d8.svg?logo=github&logoColor=white)](CHANGELOG.md)
+[![Release: v2.27.3](https://img.shields.io/badge/Release-v2.27.3-00b4d8.svg?logo=github&logoColor=white)](CHANGELOG.md)
 [![GitHub Wiki: 17 Deep-Dive Guides](https://img.shields.io/badge/GitHub%20Wiki-17%20Deep--Dive%20Guides-0284c7.svg?logo=github&logoColor=white)](https://github.com/macazaka/personal-agentic-fleet/wiki)
 [![Python: 3.10 | 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-10b981.svg?logo=apache&logoColor=white)](https://opensource.org/licenses/Apache-2.0)
@@ -119,15 +119,14 @@ Personal Agentic Fleet is engineered with first-class native Windows architectur
 ## 🌟 Key Highlights
 
 <!-- AUTO-LATEST-RELEASE:START -->
-### 🆕 What's New in Release `v2.27.2` (Auto-Synchronized)
+### 🆕 What's New in Release `v2.27.3` (Auto-Synchronized)
 
 > **Live Telemetry**: `13` Core Agents • `326` REST API Endpoints • `48` Microkernel Engines • `23` Automation Tools • `754` Automated Unit Tests (`100%` Pass) • **[Full Release Notes (`CHANGELOG.md`)](CHANGELOG.md)** | **[Wiki Release Notes](https://github.com/macazaka/personal-agentic-fleet/wiki/Release-Notes)**
 
-### Fixed & Enhanced
-- **CI Fresh-Checkout SBOM PURL Fallback, Zero-Alert CodeQL Hygiene & Live GitHub Issues/Projects v2 SDD Publishing (`SDD-GH-SECQUALITY-014` + `SDD-GH-ISSUES-PROJECTS-011`)**:
-  - Updated [`github_security_quality.py`](fleet/sdd/github_security_quality.py) (`GH_SQ_07_CODE_QUALITY_AND_SBOM`) to synthesize in-memory CycloneDX `pkg:cargo/` and `pkg:pypi/` PURLs when `.gitignore`-excluded `fleet/data/sbom.cdx.json` is absent on fresh GitHub Actions runners, and eliminated `py/clear-text-logging-sensitive-data` CodeQL false-positives across CLI summaries.
-  - Upgraded [`github_issues_projects.py`](fleet/sdd/github_issues_projects.py) and [`backlog_sdd_sync.yml`](.github/workflows/backlog_sdd_sync.yml) (`--mode sync_live --ci-go-live --epics-only` + `actions/upload-artifact@v7`) to idempotently publish and update all `[SDD-EPIC]` specification issues, the `[EPIC] PAF Spec-Driven Development (SDD) Master Portfolio & Live Ledger` issue on GitHub Issues, and user-level GitHub Projects v2 items (when `PAF_PROJECTS_PAT` is set).
-  - Stabilized the Mahadev Voice Cockpit HUD geometry (`SDD-VOICE-STABLE-015`, [`dashboard.html`](fleet/web/templates/dashboard.html) & [`antigravity.js`](fleet/web/static/js/antigravity.js)) with fixed `168x22px` canvas bounds, non-wrapping `tabular-nums` telemetry pills, constant-width `SNR/F0/VTL` formatting, and reserved `3px` VAD progress track (`0px` vertical jitter during speech), plus 3-attempt network-reset retries in [`sync_wiki.py`](fleet/tools/sync_wiki.py).
+### Security & Quality
+- **Setuptools `>= 84.2.1` Build-System Vulnerability Remediation & Zero-Taint CodeQL CLI Output (`SDD-GH-SECQUALITY-014`)**:
+  - Upgraded `[build-system] requires = ["setuptools>=84.2.1"]` in [`pyproject.toml`](pyproject.toml) (resolving `GHSA-xmj3-9gf7-h52w` & `GHSA-h35f-9h28-mq5c`) and unified `[build-system].requires` scanning across Python `3.10–3.14` in [`github_security_quality.py`](fleet/sdd/github_security_quality.py) and [`sbom_generator.py`](fleet/tools/sbom_generator.py).
+  - Replaced dynamic dictionary CLI logging in [`github_security_quality.py`](fleet/sdd/github_security_quality.py) and [`github_devops_gate.py`](fleet/sdd/github_devops_gate.py) with static constant/integer summaries (`0` CodeQL SARIF alerts).
 <!-- AUTO-LATEST-RELEASE:END -->
 
 - **🔌 Modular Plug-and-Play Agents**: Every dashboard view is a standalone, self-contained agent package inside `fleet/agents/` with least-privilege capability manifests (`manifest.json`) enforced by `ScopedDatabaseProxy`. See **[Wiki: 7 Built-in Agents](https://github.com/macazaka/personal-agentic-fleet/wiki/Built-in-Agents)** and **[Wiki: Customizing Agents](https://github.com/macazaka/personal-agentic-fleet/wiki/Customizing-Agents)**.

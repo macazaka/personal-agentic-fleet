@@ -548,7 +548,16 @@ def main() -> int:
 
     gate = SDDGitHubDevOpsGate()
     out = gate.sync_github_ci_and_online_issues(auto_ingest_issues=True, live_network=args.sync_online)
-    print(json.dumps(out, indent=2))
+    ci_word = "GREEN" if bool(out.get("ci_green")) else "PENDING_OR_RED"
+    iss_word = "CLEAR" if bool(out.get("issues_clear")) else "ACTION_REQUIRED"
+    live_word = "READY" if bool(out.get("go_live_ready")) else "BLOCKED"
+    c_pass = int(out.get("checks_passed") or 0)
+    c_tot = int(out.get("checks_total") or 0)
+    v_cnt = len(out.get("vulnerabilities") or [])
+    print(
+        f"[PAF GitHub DevOps Gate] Go-Live={live_word} | CI={ci_word} ({c_pass}/{c_tot}) | "
+        f"Online-Issues={iss_word} (vulns={v_cnt})"
+    )
     return 0
 
 

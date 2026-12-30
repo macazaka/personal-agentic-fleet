@@ -1,4 +1,4 @@
-# Release Notes & Version History (Current: `v2.27.2`)
+# Release Notes & Version History (Current: `v2.27.3`)
 
 This page is **automatically synchronized** from [`CHANGELOG.md`](https://github.com/macazaka/personal-agentic-fleet/blob/main/CHANGELOG.md) by `fleet.tools.doc_wiki_enhancer` whenever release versions or release notes are updated.
 
@@ -8,6 +8,15 @@ All notable changes to the **Personal Agentic Fleet** project will be documented
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.27.3] - 2026-12-30
+
+### Security & Quality
+- **Setuptools `>= 84.2.1` Build-System Vulnerability Remediation & Zero-Taint CodeQL CLI Output (`SDD-GH-SECQUALITY-014`)**:
+  - Upgraded `[build-system] requires = ["setuptools>=84.2.1"]` in [`pyproject.toml`](pyproject.toml) (resolving `GHSA-xmj3-9gf7-h52w` & `GHSA-h35f-9h28-mq5c`) and unified `[build-system].requires` scanning across Python `3.10–3.14` in [`github_security_quality.py`](fleet/sdd/github_security_quality.py) and [`sbom_generator.py`](fleet/tools/sbom_generator.py).
+  - Replaced dynamic dictionary CLI logging in [`github_security_quality.py`](fleet/sdd/github_security_quality.py) and [`github_devops_gate.py`](fleet/sdd/github_devops_gate.py) with static constant/integer summaries (`0` CodeQL SARIF alerts).
 
 ---
 
